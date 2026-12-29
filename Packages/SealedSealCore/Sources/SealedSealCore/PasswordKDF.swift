@@ -5,6 +5,12 @@ import Sodium
 /// Argon2id parameters. They are stored with the vault, so they can be raised over time. They are not secret.
 public struct KDFParameters: Sendable, Equatable, Codable {
     static let saltLength = 16
+    /// The accepted costs. A header comes from CloudKit, so a damaged one must not start an absurdly expensive
+    /// derivation. The lower bounds are the minimums of libsodium. Raising the parameters of new vaults above
+    /// the upper bounds requires a new header version, so that an older app reports `unsupportedVersion`
+    /// instead of a corrupted header.
+    private static let opsLimits = 1...20
+    private static let memLimitsBytes = 8192...(1024 * 1024 * 1024)
 
     /// 16 random bytes, new for every wrapping.
     public let salt: Data
@@ -25,9 +31,10 @@ public struct KDFParameters: Sendable, Equatable, Codable {
         return KDFParameters(salt: salt, opsLimit: 3, memLimitBytes: 64 * 1024 * 1024)
     }
 
-    /// Whether the values make sense at all. Whether the device can afford them is up to the library.
+    /// Whether the values are within the accepted bounds. The device may still not have enough memory for them.
     var isValid: Bool {
-        salt.count == Self.saltLength && opsLimit > 0 && memLimitBytes > 0
+        salt.count == Self.saltLength && Self.opsLimits.contains(opsLimit)
+            && Self.memLimitsBytes.contains(memLimitBytes)
     }
 }
 
@@ -47,7 +54,7 @@ public struct Argon2idHasher: PasswordHashing {
     /// Throws `CoreError.kdfFailed` when the library refuses the parameters or cannot get enough memory.
     public func deriveKey(password: String, parameters: KDFParameters) throws -> SymmetricKey {
         // Swift-Sodium 0.11.0 crashes on negative limits, so they must not reach it.
-        guard parameters.isValid,
+        guard parameters.opsLimit >= 0, parameters.memLimitBytes >= 0,
             let key = Sodium().pwHash.hash(
                 outputLength: Self.keyLength,
                 passwd: Array(password.precomposedStringWithCanonicalMapping.utf8),

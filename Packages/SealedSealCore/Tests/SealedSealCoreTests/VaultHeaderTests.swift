@@ -199,3 +199,31 @@ private func altered(
     #expect(throws: CoreError.invalidKeyLength) { try RecoveryKey(rawBytes: Data(count: 31)) }
     #expect(throws: CoreError.invalidKeyLength) { try RecoveryKey(rawBytes: Data(count: 33)) }
 }
+
+/// Returns a constant key at once, so that expensive parameters can be tested without the derivation.
+private struct InstantHasher: PasswordHashing {
+    func deriveKey(password: String, parameters: KDFParameters) throws -> SymmetricKey {
+        SymmetricKey(data: Data(count: 32))
+    }
+}
+
+@Test(arguments: [(20, 1 << 30), (1, 8192)])
+func kdfLimitsAtTheBoundsAreAccepted(opsLimit: Int, memLimitBytes: Int) throws {
+    let kdf = KDFParameters(salt: Data(count: 16), opsLimit: opsLimit, memLimitBytes: memLimitBytes)
+    let (h, vk, _) = try VaultHeader.create(password: "a", hasher: InstantHasher(), kdf: kdf)
+    #expect(try h.unlock(password: "a", hasher: InstantHasher()).rawBytes == vk.rawBytes)
+}
+
+/// The working hasher proves that the header is refused before the derivation, not by it.
+@Test(arguments: [(21, 1 << 30), (20, (1 << 30) + 1), (0, 8192), (-1, 8192), (1, 8191), (1, 0), (1, -1)])
+func kdfLimitsOutsideTheBoundsAreRefused(opsLimit: Int, memLimitBytes: Int) throws {
+    let (h, vk, _) = try VaultHeader.create(password: "a", hasher: InstantHasher(), kdf: fast())
+    let kdf = KDFParameters(salt: h.kdf.salt, opsLimit: opsLimit, memLimitBytes: memLimitBytes)
+    #expect(throws: CoreError.corruptedHeader) {
+        try altered(h, kdf: kdf).unlock(password: "a", hasher: InstantHasher())
+    }
+    // A header that could not be opened again must not be created either.
+    #expect(throws: CoreError.malformed) {
+        try h.changingPassword(to: "b", vaultKey: vk, hasher: InstantHasher(), kdf: kdf)
+    }
+}
