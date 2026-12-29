@@ -30,7 +30,8 @@ struct MainWindowRenderings {
         let video = try #require(browser.items.first { $0.kind == .video })
         browser.select(lease.id)
         await service.setStatus(ItemStatus(state: .missing), of: video.id)
-        try await OffscreenRenderer.render(MainWindowView(model: browser, layout: .constant(.list)), named: "main-1-list")
+        try await OffscreenRenderer.render(
+            MainWindowView(model: browser, layout: .constant(.list)), named: "main-1-list")
         browser.importProgress = ImportProgress(
             fileName: "vypis-z-uctu.pdf", finishedFiles: 1, totalFiles: 3, fraction: 0.5)
         let grid = MainWindowView(model: browser, layout: .constant(.grid))
@@ -54,13 +55,16 @@ struct MainWindowRenderings {
     @Test func emptyStates() async throws {
         let (service, browser) = try await makeVault()
         await browser.reload()
-        try await OffscreenRenderer.render(MainWindowView(model: browser, layout: .constant(.list)), named: "main-5-empty")
+        try await OffscreenRenderer.render(
+            MainWindowView(model: browser, layout: .constant(.list)), named: "main-5-empty")
         await browser.go(to: .trash)
-        try await OffscreenRenderer.render(MainWindowView(model: browser, layout: .constant(.list)), named: "main-6-trash")
+        try await OffscreenRenderer.render(
+            MainWindowView(model: browser, layout: .constant(.list)), named: "main-6-trash")
         await service.setFailure(.storage(code: 11), for: .children)
         await browser.go(to: .folder(nil))
         browser.problem = nil
-        try await OffscreenRenderer.render(MainWindowView(model: browser, layout: .constant(.list)), named: "main-7-failed")
+        try await OffscreenRenderer.render(
+            MainWindowView(model: browser, layout: .constant(.list)), named: "main-7-failed")
     }
 
     private func makeVault() async throws -> (InMemoryVaultService, VaultBrowser) {

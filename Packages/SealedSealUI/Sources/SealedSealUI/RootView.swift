@@ -12,11 +12,11 @@ public struct RootView: View {
 
     public var body: some View {
         screen
-        .background(Theme.Colors.background)
-        .modifier(PrivacyCover(isCovered: model.isCovered))
-        .preferredColorScheme(.dark)
-        .tint(Theme.Colors.accent)
-        .task { await model.start() }
+            .background(Theme.Colors.background)
+            .modifier(PrivacyCover(isCovered: model.isCovered))
+            .preferredColorScheme(.dark)
+            .tint(Theme.Colors.accent)
+            .task { await model.start() }
     }
 
     @ViewBuilder private var screen: some View {

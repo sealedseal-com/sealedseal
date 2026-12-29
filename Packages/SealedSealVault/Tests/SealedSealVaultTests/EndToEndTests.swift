@@ -1,0 +1,242 @@
+import Foundation
+import SealedSealCore
+import SealedSealStorage
+import SealedSealUI
+import Testing
+
+@testable import SealedSealVault
+
+/// The vault as the app uses it, on the real storage with the real encryption, without a window.
+@Suite struct EndToEndTests {
+    private let password = "correct horse battery"
+    private let marker = Data("READABLE-CONTENT-MARKER".utf8)
+    private let place = TemporaryPlace()
+
+    /// Random content with a marker in every megabyte, to be searched for in the vault.
+    private func makeSource(_ name: String, length: Int) throws -> (url: URL, content: Data) {
+        var generator = SystemRandomNumberGenerator()
+        var content = Data(capacity: length + 8)
+        while content.count < length { withUnsafeBytes(of: generator.next()) { content.append(contentsOf: $0) } }
+        content = content.prefix(length)
+        for start in stride(from: 0, to: length - marker.count, by: 1 << 20) {
+            content.replaceSubrange(start..<start + marker.count, with: marker)
+        }
+        let folder = place.directory.appending(path: "Sources", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appending(path: name)
+        try content.write(to: url)
+        return (url, content)
+    }
+
+    private func readAll(_ id: FileID, from service: StoredVaultService) async throws -> Data {
+        let reader = try await service.openContent(id)
+        return try await reader.read(0..<reader.length)
+    }
+
+    private func expectNothingReadable(names: [String]) throws {
+        let contents = try place.contents()
+        let secrets = [marker, Data(password.utf8)] + names.map { Data($0.utf8) }
+        for (path, data) in contents {
+            for secret in secrets { #expect(data.range(of: secret) == nil, "\(path)") }
+            #expect(!names.contains { path.contains($0) }, "\(path)")
+        }
+        #expect(contents.values.reduce(0) { $0 + $1.count } > 13 << 20)
+    }
+
+    @Test func wholeLifeOfVault() async throws {
+        // One file of each type; the video has four chunks, the text is empty.
+        let sizes = [
+            ("Dovolena-u-more.jpg", 300_000), ("Rodinny-portret.heic", 5 << 20), ("Narozeniny-babicky.mp4", 13 << 20),
+            ("Prvni-kroky.mov", 4 << 20), ("Najemni-smlouva.pdf", 70_001), ("Soukrome-poznamky.txt", 0),
+        ]
+        let names = sizes.map(\.0) + ["Rodinne-dokumenty"]
+        var contents: [FileID: Data] = [:]
+        let folder: CatalogEntry
+        let recoveryKey: RecoveryKeyCode
+        let service = StoredVaultService(root: place.root)
+
+        recoveryKey = try await service.createVault(password: password)
+        folder = try await service.createFolder(named: "Rodinne-dokumenty", in: nil)
+        for (name, size) in sizes {
+            let source = try makeSource(name, length: size)
+            let progress = ProgressRecorder()
+            let entry = try await service.importFile(at: source.url, into: folder.id) { progress.add($0) }
+            #expect(entry.name == name)
+            #expect(progress.values == progress.values.sorted() && progress.values.last == 1, "\(name)")
+            contents[entry.id] = source.content
+        }
+        let total = Int64(sizes.reduce(0) { $0 + $1.1 })
+        #expect(try await service.usage() == StorageUsage(vaultBytes: total, localBytes: total))
+        try expectNothingReadable(names: names)
+        await service.lock()
+        try expectNothingReadable(names: names)
+
+        await #expect(throws: VaultError.wrongPassword) { try await service.unlock(password: "wrong") }
+        await #expect(throws: VaultError.locked) { try await service.children(of: folder.id) }
+        try await service.unlock(password: password)
+        #expect(Set(try await service.children(of: folder.id).map(\.id)) == Set(contents.keys))
+        for (id, content) in contents {
+            #expect(try await readAll(id, from: service) == content)
+            #expect(try await service.status(of: id) == ItemStatus(state: .onDevice))
+        }
+        await service.lock()
+
+        try await service.unlock(recoveryKey: recoveryKey, newPassword: "another long password")
+        await service.lock()
+        await #expect(throws: VaultError.wrongPassword) { try await service.unlock(password: password) }
+        try await service.unlock(password: "another long password")
+
+        let video = try #require(try await service.children(of: folder.id).first { $0.kind == .video })
+        try await service.moveToTrash(folder.id)
+        #expect(try await service.children(of: nil).isEmpty)
+        #expect(try await service.trash().map(\.id) == [folder.id])
+        // Only what is listed in the trash can be restored or removed.
+        await #expect(throws: VaultError.itemNotFound) { try await service.deletePermanently(video.id) }
+        await #expect(throws: VaultError.itemNotFound) { try await service.restore(video.id) }
+        _ = try await service.restore(folder.id)
+
+        for (id, content) in contents {
+            let target = place.directory.appending(path: "export-\(try await service.item(id).name)")
+            try Data("an older and longer file".utf8).write(to: target)
+            try await service.export(id, to: target)
+            #expect(try Data(contentsOf: target) == content)
+        }
+
+        try await service.moveToTrash(video.id)
+        try await service.deletePermanently(video.id)
+        await #expect(throws: VaultError.itemNotFound) { try await service.openContent(video.id) }
+        #expect(try await service.children(of: folder.id).count == 5)
+    }
+
+    // MARK: Reading
+
+    private struct OpenVault {
+        let service: StoredVaultService
+        let entry: CatalogEntry
+        let content: Data
+    }
+
+    private func openVault(length: Int) async throws -> OpenVault {
+        let service = StoredVaultService(root: place.root)
+        _ = try await service.createVault(password: password)
+        let source = try makeSource("a.mov", length: length)
+        let entry = try await service.importFile(at: source.url, into: nil) { _ in }
+        return OpenVault(service: service, entry: entry, content: source.content)
+    }
+
+    @Test func rangesAcrossChunks() async throws {
+        let vault = try await openVault(length: 9 << 20)
+        let (service, entry) = (vault.service, vault.entry)
+        let content = vault.content
+        let reader = try await service.openContent(entry.id)
+        let chunk = 4 << 20
+        for range in [0..<1, chunk - 1..<chunk + 1, 5..<9 << 20, (9 << 20) - 1..<9 << 20, 3..<3] {
+            #expect(try await reader.read(Int64(range.lowerBound)..<Int64(range.upperBound)) == content[range])
+        }
+        await #expect(throws: VaultError.invalidRange) { try await reader.read(0..<Int64(content.count + 1)) }
+        await #expect(throws: VaultError.invalidRange) { try await reader.read(-1..<1) }
+    }
+
+    /// Small reads must not decrypt the chunk again, and nothing decrypted may outlive the lock.
+    @Test func chunksAreKeptOnlyWhileUnlocked() async throws {
+        let vault = try await openVault(length: 5 << 20)
+        let (service, entry) = (vault.service, vault.entry)
+        let content = vault.content
+        let reader = try await service.openContent(entry.id)
+        #expect(try await reader.read(0..<10) == content[0..<10])
+        try FileManager.default.removeItem(at: place.root.appending(path: "chunks"))
+        #expect(try await reader.read(100..<200) == content[100..<200])
+        await #expect(throws: VaultError.contentNotLocal) { try await reader.read((4 << 20)..<(4 << 20) + 1) }
+        #expect(try await service.status(of: entry.id) == ItemStatus(state: .missing))
+
+        await service.lock()
+        await #expect(throws: VaultError.locked) { try await reader.read(100..<200) }
+        await #expect(throws: VaultError.locked) { try await reader.read(0..<0) }
+        try await service.unlock(password: password)
+        await #expect(throws: VaultError.locked) { try await reader.read(100..<200) }
+    }
+
+    @Test func cacheKeepsTwoChunksUsedLast() throws {
+        let cache = ChunkCache()
+        let (first, second) = (UUID(), UUID())
+        var decrypted: [Int] = []
+        func read(_ index: Int, _ reader: UUID) throws {
+            _ = try cache.chunk(index, of: reader) {
+                decrypted.append(index)
+                return Data([UInt8(index)])
+            }
+        }
+        for index in [0, 1, 0, 2, 0, 1] { try read(index, first) }
+        #expect(decrypted == [0, 1, 2, 1])
+        #expect(cache.count == 2)
+        try read(0, second)
+        cache.removeAll(of: first)
+        #expect(cache.count == 1)
+        cache.close()
+        #expect(cache.isEmpty)
+        #expect(throws: VaultError.locked) { try read(0, second) }
+    }
+
+    // MARK: Failures
+
+    @Test func failedExportLeavesNoReadablePart() async throws {
+        let vault = try await openVault(length: 9 << 20)
+        let (service, entry) = (vault.service, vault.entry)
+        let chunks = place.root.appending(path: "chunks")
+        let directory = try #require(try FileManager.default.contentsOfDirectory(atPath: chunks.path).first)
+        let target = place.directory.appending(path: "export.mov")
+        let original = Data("an older file".utf8)
+
+        // A damage in the middle is found only during the export.
+        let last = chunks.appending(path: "\(directory)/2")
+        var sealed = try Data(contentsOf: last)
+        sealed[sealed.count - 1] ^= 1
+        try sealed.write(to: last)
+        await #expect(throws: VaultError.contentDamaged(chunk: 2)) { try await service.export(entry.id, to: target) }
+        #expect(!FileManager.default.fileExists(atPath: target.path))
+
+        // With a missing beginning the existing file is not touched.
+        try FileManager.default.removeItem(at: chunks.appending(path: "\(directory)/0"))
+        try original.write(to: target)
+        await #expect(throws: VaultError.contentNotLocal) { try await service.export(entry.id, to: target) }
+        #expect(try Data(contentsOf: target) == original)
+        #expect(
+            try await service.status(of: entry.id) == ItemStatus(state: .partial(localChunks: 2, totalChunks: 3)))
+        let missing = place.directory.appending(path: "missing/export.mov")
+        await #expect(throws: (any Error).self) { try await service.export(entry.id, to: missing) }
+    }
+
+    @Test func lockAndCancellationEndImport() async throws {
+        let service = StoredVaultService(root: place.root)
+        _ = try await service.createVault(password: password)
+        let source = try makeSource("a.mov", length: 13 << 20).url
+
+        let (started, continuation) = AsyncStream.makeStream(of: Void.self)
+        var iterator = started.makeAsyncIterator()
+        let importing = Task { try await service.importFile(at: source, into: nil) { _ in slowly(continuation) } }
+        await iterator.next()
+        await service.lock()
+        await #expect(throws: VaultError.locked) { try await importing.value }
+
+        try await service.unlock(password: password)
+        let cancelled = Task { try await service.importFile(at: source, into: nil) { _ in slowly(continuation) } }
+        await iterator.next()
+        cancelled.cancel()
+        await #expect(throws: CancellationError.self) { try await cancelled.value }
+        #expect(try await service.children(of: nil).isEmpty)
+        #expect(try await service.usage() == StorageUsage(vaultBytes: 0, localBytes: 0))
+    }
+}
+
+/// Gives the test time to act before the next chunk.
+private func slowly(_ continuation: AsyncStream<Void>.Continuation) {
+    continuation.yield()
+    Thread.sleep(forTimeInterval: 0.1)
+}
+
+private final class ProgressRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var recorded: [Double] = []
+    var values: [Double] { lock.withLock { recorded } }
+    func add(_ value: Double) { lock.withLock { recorded.append(value) } }
+}

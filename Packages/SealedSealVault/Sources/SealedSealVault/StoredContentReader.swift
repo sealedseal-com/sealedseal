@@ -61,6 +61,7 @@ final class ChunkCache: Sendable {
     }
 
     var count: Int { state.withLock { $0.entries.count } }
+    var isEmpty: Bool { state.withLock { $0.entries.isEmpty } }
 }
 
 /// Random access for the viewers and for the export.
@@ -88,7 +89,8 @@ final class StoredContentReader: SealedSealUI.ContentReader {
         guard range.lowerBound >= 0, range.upperBound <= layout.plaintextLength else { throw VaultError.invalidRange }
         guard !range.isEmpty else { return Data() }
         var result = Data(capacity: range.count)
-        let indexes = layout.chunkIndex(forOffset: range.lowerBound)...layout.chunkIndex(forOffset: range.upperBound - 1)
+        let indexes =
+            layout.chunkIndex(forOffset: range.lowerBound)...layout.chunkIndex(forOffset: range.upperBound - 1)
         for index in indexes {
             let chunkRange = layout.plaintextRange(ofChunk: index)
             let chunk = try cache.chunk(index, of: id) { try mappingErrors { try reader.read(chunkRange) } }

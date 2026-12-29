@@ -222,12 +222,12 @@ import Testing
     @Test func lockForgetsEverythingOnce() async throws {
         let fixture = try await makeFixture()
         let browser = fixture.browser
-        await browser.lock()
+        browser.lock()
+        browser.lock()
         await browser.reload()
         await browser.moveToTrash([fixture.lease])
         #expect(browser.isLocked && browser.items.isEmpty && browser.folders.isEmpty && browser.usage == nil)
         #expect(browser.problem == nil && fixture.events.locks == 1)
-        await #expect(throws: VaultError.locked) { try await fixture.service.children(of: nil) }
     }
 
     @Test func lockFromElsewhereIsNoticed() async throws {

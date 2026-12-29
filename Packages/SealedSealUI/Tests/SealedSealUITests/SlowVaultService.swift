@@ -16,6 +16,7 @@ actor SlowVaultService: VaultService {
     let vault: InMemoryVaultService
     nonisolated let finishedLocks = Counter()
     private var isStarted = false
+    var hasStarted: Bool { isStarted }
     private var isFinished = false
     private var startWaiters: [CheckedContinuation<Void, Never>] = []
     private var finishWaiters: [CheckedContinuation<Void, Never>] = []
