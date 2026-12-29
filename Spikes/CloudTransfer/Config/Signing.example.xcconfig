@@ -1,0 +1,4 @@
+// Copy to Signing.local.xcconfig (ignored by git) and fill in your values. Never commit the copy.
+DEVELOPMENT_TEAM = 
+SPIKE_BUNDLE_ID = com.example.cloudtransfer
+CLOUD_CONTAINER = iCloud.com.example.cloudtransfer
