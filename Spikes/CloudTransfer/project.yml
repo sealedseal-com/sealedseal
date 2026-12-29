@@ -1,0 +1,78 @@
+# Throwaway prototype of phase 0, see docs/spikes/cloud-transfer.md.
+# The .xcodeproj, Info.plist and entitlements are generated and never committed. The team, bundle ID and container
+# come from Config/Signing.local.xcconfig, which is not committed either.
+name: CloudTransfer
+options:
+  deploymentTarget:
+    iOS: "26.0"
+    macOS: "26.0"
+configFiles:
+  Debug: Config/Base.xcconfig
+  Release: Config/Base.xcconfig
+packages:
+  CloudTransferKit:
+    path: Kit
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "0.1"
+    CODE_SIGN_STYLE: Automatic
+    PRODUCT_NAME: CloudTransfer
+targetTemplates:
+  App:
+    type: application
+    sources: [App]
+    dependencies:
+      - package: CloudTransferKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(SPIKE_BUNDLE_ID)
+targets:
+  CloudTransfer-iOS:
+    templates: [App]
+    platform: iOS
+    settings:
+      base:
+        TARGETED_DEVICE_FAMILY: "1,2"
+    info:
+      path: Generated/iOS-Info.plist
+      properties:
+        CFBundleDisplayName: Cloud Spike
+        CloudContainer: $(CLOUD_CONTAINER)
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        BGTaskSchedulerPermittedIdentifiers: [$(PRODUCT_BUNDLE_IDENTIFIER).transfer.*]
+    entitlements:
+      path: Generated/iOS.entitlements
+      properties: &cloud
+        com.apple.developer.icloud-container-identifiers: [$(CLOUD_CONTAINER)]
+        com.apple.developer.icloud-services: [CloudKit]
+  CloudTransfer-macOS:
+    templates: [App]
+    platform: macOS
+    settings:
+      base:
+        ENABLE_HARDENED_RUNTIME: YES
+    info:
+      path: Generated/macOS-Info.plist
+      properties:
+        CFBundleDisplayName: Cloud Spike
+        CloudContainer: $(CLOUD_CONTAINER)
+    entitlements:
+      path: Generated/macOS.entitlements
+      properties:
+        <<: *cloud
+        # The real app will be sandboxed, so the measurement should be too.
+        com.apple.security.app-sandbox: true
+        com.apple.security.network.client: true
+# Release, so that generating and hashing made-up data does not slow down the measurement.
+schemes:
+  CloudTransfer-iOS:
+    build: { targets: { CloudTransfer-iOS: all } }
+    run: { config: Release }
+  CloudTransfer-macOS:
+    build: { targets: { CloudTransfer-macOS: all } }
+    run: { config: Release }
