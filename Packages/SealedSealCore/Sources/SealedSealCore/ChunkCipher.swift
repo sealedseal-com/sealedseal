@@ -13,12 +13,14 @@ public struct ChunkCipher: Sendable {
     private let key: SymmetricKey
     private let fileID: FileID
 
+    /// The key must have 256 bits; `seal` and `open` throw `CoreError.invalidKeyLength` for any other.
     public init(key: SymmetricKey, fileID: FileID) {
         self.key = key
         self.fileID = fileID
     }
 
     public func seal(_ plaintext: Data, index: UInt64, isFinal: Bool) throws -> Data {
+        try checkKeyLength()
         // Without an explicit nonce CryptoKit generates a random one.
         let box = try AES.GCM.seal(
             plaintext, using: key, authenticating: authenticatedData(index: index, isFinal: isFinal))
@@ -31,6 +33,7 @@ public struct ChunkCipher: Sendable {
     }
 
     public func open(_ sealed: Data, index: UInt64, isFinal: Bool) throws -> Data {
+        try checkKeyLength()
         guard sealed.count >= Self.overhead, let version = sealed.first else { throw CoreError.malformed }
         guard version == Self.formatVersion else { throw CoreError.unsupportedVersion(version) }
         do {
@@ -40,6 +43,11 @@ public struct ChunkCipher: Sendable {
         } catch {
             throw CoreError.authenticationFailed
         }
+    }
+
+    /// CryptoKit would silently use AES-128 or AES-192 with a shorter key.
+    private func checkKeyLength() throws {
+        guard key.bitCount == 256 else { throw CoreError.invalidKeyLength }
     }
 
     private func authenticatedData(index: UInt64, isFinal: Bool) -> Data {

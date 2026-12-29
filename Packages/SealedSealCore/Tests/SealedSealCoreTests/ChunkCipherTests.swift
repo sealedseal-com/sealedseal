@@ -73,6 +73,14 @@ func cipher(_ id: UInt8 = 1) throws -> ChunkCipher {
     #expect(throws: CoreError.malformed) { try cipher().open(Data(), index: 0, isFinal: true) }
 }
 
+/// CryptoKit would silently use AES-128 or AES-192.
+@Test(arguments: [0, 128, 192, 512])
+func rejectsKeyOtherThan256Bits(bits: Int) throws {
+    let c = ChunkCipher(key: SymmetricKey(data: Data(count: bits / 8)), fileID: FileID())
+    #expect(throws: CoreError.invalidKeyLength) { try c.seal(Data(count: 8), index: 0, isFinal: true) }
+    #expect(throws: CoreError.invalidKeyLength) { try c.open(Data(count: 64), index: 0, isFinal: true) }
+}
+
 @Test func emptyPlaintextRoundTrips() throws {
     let c = try cipher()
     let s = try c.seal(Data(), index: 0, isFinal: true)
