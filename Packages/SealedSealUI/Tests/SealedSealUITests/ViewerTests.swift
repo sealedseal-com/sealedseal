@@ -32,6 +32,25 @@ import UniformTypeIdentifiers
             onClose: { [calls] in calls.closed += 1 }, onLocked: { [calls] in calls.locked += 1 })
     }
 
+    /// The window can be closed and opened again with the vault still unlocked. A closed viewer would then stay blank.
+    @Test func disappearingViewLeavesViewer() async throws {
+        let vault = try await unlockedVault()
+        let model = viewer(try await vault.addFile(named: "a.txt", content: Data("made up".utf8)), in: vault)
+        let host = NSHostingView(rootView: AnyView(ViewerView(model: model)))
+        host.frame = CGRect(x: 0, y: 0, width: 800, height: 600)
+        host.layoutSubtreeIfNeeded()
+        #expect(calls.closed == 0)
+        host.rootView = AnyView(EmptyView())
+        host.layoutSubtreeIfNeeded()
+        let deadline = ContinuousClock.now + .seconds(5)
+        while calls.closed == 0, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(calls.closed == 1)
+        guard case .closed = model.content else {
+            Issue.record("The content was not released")
+            return
+        }
+    }
+
     /// Noise, which does not compress, so that the file has a realistic size.
     static func photo(
         width: Int, height: Int, type: UTType = .jpeg, orientation: CGImagePropertyOrientation = .up
