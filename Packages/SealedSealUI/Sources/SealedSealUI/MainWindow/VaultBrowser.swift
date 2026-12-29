@@ -43,6 +43,8 @@ public final class VaultBrowser {
     public private(set) var usage: StorageUsage?
     /// The items belong to `location`. Until then nothing is known about them, not even that there are none.
     public private(set) var isLoaded = false
+    /// The last load failed and there is nothing to show.
+    public private(set) var loadFailed = false
     /// Grows with every finished load, so that rows know when to ask for their status again.
     public private(set) var revision = 0
     public private(set) var selection: Set<FileID> = []
@@ -58,7 +60,7 @@ public final class VaultBrowser {
 
     @ObservationIgnored let service: any VaultService
     @ObservationIgnored let trashOriginal: @Sendable (URL) throws -> Void
-    @ObservationIgnored private let onOpenFile: (CatalogEntry) -> Void
+    @ObservationIgnored private let onOpenFile: ((CatalogEntry) -> Void)?
     @ObservationIgnored private let onLocked: () -> Void
     @ObservationIgnored private var anchor: FileID?
     @ObservationIgnored private var loadNumber = 0
@@ -68,13 +70,14 @@ public final class VaultBrowser {
     /// - Parameters:
     ///   - trashOriginal: Moves an imported original to the Trash of the Mac.
     ///   - onOpenFile: The one entry point for viewers. It gets a file, never a folder.
+    ///     Without it, opening files is not offered.
     ///   - onLocked: Called once, after the Lock button or when the vault turns out to be locked.
     public init(
         service: any VaultService,
         trashOriginal: @escaping @Sendable (URL) throws -> Void = {
             try FileManager.default.trashItem(at: $0, resultingItemURL: nil)
         },
-        onOpenFile: @escaping (CatalogEntry) -> Void,
+        onOpenFile: ((CatalogEntry) -> Void)? = nil,
         onLocked: @escaping () -> Void
     ) {
         self.service = service
@@ -116,15 +119,20 @@ public final class VaultBrowser {
             self.location = location
             items = []
             isLoaded = false
+            loadFailed = false
             clearSelection()
         }
         await reload()
     }
 
+    public func canOpen(_ entry: CatalogEntry) -> Bool {
+        location != .trash && (entry.kind == .folder || onOpenFile != nil)
+    }
+
     /// Opens a folder here and a file in a viewer. Items in the trash have to be restored first.
     public func open(_ id: FileID) async {
         guard location != .trash, let entry = entry(id) else { return }
-        if entry.kind == .folder { await go(to: .folder(id)) } else { onOpenFile(entry) }
+        if entry.kind == .folder { await go(to: .folder(id)) } else { onOpenFile?(entry) }
     }
 
     /// Loads everything again. When the open folder is gone, its nearest remaining parent opens.
@@ -148,10 +156,13 @@ public final class VaultBrowser {
             items = newItems
             usage = newUsage
             isLoaded = true
+            loadFailed = false
             revision += 1
             keepSelection(of: Set(newItems.map(\.id)))
         } catch {
-            if number == loadNumber { report(error) }
+            guard number == loadNumber else { return }
+            loadFailed = !isLoaded
+            report(error)
         }
     }
 
@@ -250,15 +261,14 @@ public final class VaultBrowser {
     public func lock() async {
         // First the window, so that no name stays visible while the vault wipes its keys.
         forgetEverything()
-        await service.lock()
         onLocked()
+        await service.lock()
     }
 
     /// Shows the error, unless it only says that somebody cancelled the work or locked the vault.
     func report(_ error: any Error) {
         guard !isLocked, !(error is CancellationError) else { return }
-        // The vault throws nothing but `VaultError`; an unknown error must not show its own text.
-        let error = error as? VaultError ?? .storage(code: -1)
+        let error = VaultError(error)
         guard error == .locked else {
             problem = .vault(error)
             return
@@ -279,6 +289,7 @@ public final class VaultBrowser {
         items = []
         usage = nil
         isLoaded = false
+        loadFailed = false
         location = .folder(nil)
         clearSelection()
     }
