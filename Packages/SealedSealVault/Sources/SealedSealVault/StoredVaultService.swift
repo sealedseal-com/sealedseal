@@ -22,6 +22,8 @@ public actor StoredVaultService: VaultService {
     private var folderLock: FolderLock?
     /// `nil` while the vault is locked.
     private var store: VaultStore?
+    /// Replaced by every lock, so that a reader from before it stays closed.
+    private var cache = ChunkCache()
     /// Grows with every `lock()`, so that an unlocking that was already running does not leave the vault open.
     private var lockCount = 0
 
@@ -49,7 +51,7 @@ public actor StoredVaultService: VaultService {
         }
     }
 
-    public func unlock(password: String) throws {
+    public func unlock(password: String) async throws {
         try mappingErrors {
             guard let header = try storedHeader() else { throw VaultError.vaultNotFound }
             let vaultKey = try header.unlock(password: password, hasher: hasher)
@@ -57,6 +59,7 @@ public actor StoredVaultService: VaultService {
             guard store == nil else { return }
             store = try VaultStore.open(at: root, vaultKey: vaultKey, configuration: Self.configuration)
         }
+        await removeExpiredTrash()
     }
 
     public func unlock(recoveryKey: RecoveryKeyCode, newPassword: String) async throws {
@@ -84,6 +87,7 @@ public actor StoredVaultService: VaultService {
         // Other calls could run during the `await`. The password is changed in any case.
         guard lockCount == startedAt, store == nil else { return await opened.close() }
         store = opened
+        await removeExpiredTrash()
     }
 
     public func lock() async {
@@ -91,6 +95,8 @@ public actor StoredVaultService: VaultService {
         let closing = store
         // First, so that nothing can start using the vault during the `await`.
         store = nil
+        cache.close()
+        cache = ChunkCache()
         await closing?.close()
     }
 
@@ -128,29 +134,98 @@ public actor StoredVaultService: VaultService {
         return try await mappingErrors { try await store.move(id, into: parent) }
     }
 
-    // MARK: Waiting for the storage
-
-    // The storage cannot do these yet; they come with the second part of
-    // https://github.com/sealedseal-com/sealedseal/issues/25. Until then the app does not use this service.
-
-    public func status(of id: FileID) throws -> ItemStatus { throw try notConnected() }
-    public func usage() throws -> StorageUsage { throw try notConnected() }
+    /// Reports progress by the sealed bytes, whose total is known from the size of the source.
     public func importFile(
         at source: URL, into parent: FileID?, progress: @escaping @Sendable (Double) -> Void
-    ) throws -> CatalogEntry { throw try notConnected() }
-    public func export(_ id: FileID, to target: URL) throws { throw try notConnected() }
-    public func moveToTrash(_ id: FileID) throws { throw try notConnected() }
-    public func trash() throws -> [CatalogEntry] { throw try notConnected() }
-    public func restore(_ id: FileID) throws -> CatalogEntry { throw try notConnected() }
-    public func deletePermanently(_ id: FileID) throws { throw try notConnected() }
-    public func openContent(_ id: FileID) throws -> any ContentReader { throw try notConnected() }
+    ) async throws -> CatalogEntry {
+        let store = try openStore()
+        let size = (try? FileManager.default.attributesOfItem(atPath: source.path)[.size] as? Int64) ?? 0
+        let total = size + Int64(ChunkLayout(plaintextLength: size).chunkCount * ChunkCipher.overhead)
+        return try await mappingErrors {
+            try await store.importFile(at: source, into: parent) { progress(min(Double($0) / Double(total), 1)) }
+        }
+    }
 
-    private func notConnected() throws -> VaultError {
-        _ = try openStore()
-        return .storage(code: ENOTSUP)
+    public func export(_ id: FileID, to target: URL) async throws {
+        let reader = try await openReader(id)
+        try await SealedSealVault.export(reader, to: target)
+    }
+
+    // MARK: Status
+
+    /// Without iCloud a file that is not whole on this device is damaged. The status of a folder says nothing about
+    /// the files in it yet.
+    public func status(of id: FileID) async throws -> ItemStatus {
+        let store = try openStore()
+        return try await mappingErrors {
+            guard try await store.item(id).kind != .folder else { return ItemStatus(state: .onDevice) }
+            let count = try await store.chunkCounts(of: id)
+            if count.local == count.total { return ItemStatus(state: .onDevice) }
+            guard count.local > 0 else { return ItemStatus(state: .missing) }
+            return ItemStatus(state: .partial(localChunks: count.local, totalChunks: count.total))
+        }
+    }
+
+    public func usage() async throws -> StorageUsage {
+        let store = try openStore()
+        return try await mappingErrors {
+            let usage = try await store.usage()
+            return StorageUsage(vaultBytes: usage.vaultBytes, localBytes: usage.localBytes)
+        }
+    }
+
+    // MARK: Trash
+
+    public func moveToTrash(_ id: FileID) async throws {
+        let store = try openStore()
+        try await mappingErrors { try await store.moveToTrash(id) }
+    }
+
+    public func trash() async throws -> [CatalogEntry] {
+        let store = try openStore()
+        return try await mappingErrors { try await store.trash() }
+    }
+
+    public func restore(_ id: FileID) async throws -> CatalogEntry {
+        let store = try openStore()
+        return try await mappingErrors {
+            try await Self.checkIsListedInTrash(id, of: store)
+            return try await store.restore(id)
+        }
+    }
+
+    public func deletePermanently(_ id: FileID) async throws {
+        let store = try openStore()
+        try await mappingErrors {
+            try await Self.checkIsListedInTrash(id, of: store)
+            try await store.deletePermanently(id)
+        }
+    }
+
+    /// The storage also accepts an item inside a folder in the trash, which `VaultService` does not allow.
+    private static func checkIsListedInTrash(_ id: FileID, of store: VaultStore) async throws {
+        guard try await store.item(id).trashedAt != nil else { throw VaultError.itemNotFound }
+    }
+
+    // MARK: Content
+
+    public func openContent(_ id: FileID) async throws -> any SealedSealUI.ContentReader {
+        try await openReader(id)
+    }
+
+    private func openReader(_ id: FileID) async throws -> StoredContentReader {
+        let store = try openStore()
+        // Of this session: after a lock it stays closed.
+        let cache = cache
+        return try await mappingErrors { StoredContentReader(try await store.openContent(id), cache: cache) }
     }
 
     // MARK: Helpers
+
+    /// The vault is already open and stays so when this fails; the next unlocking tries it again.
+    private func removeExpiredTrash() async {
+        _ = try? await store?.removeExpiredTrash()
+    }
 
     private func openStore() throws -> VaultStore {
         guard let store else { throw VaultError.locked }

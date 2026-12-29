@@ -8,7 +8,7 @@ struct MainWindowView: View {
     }
 
     let model: VaultBrowser
-    @State var layout = ItemLayout.list
+    @Binding var layout: ItemLayout
     @State private var prompt: Prompt?
     @State private var name = ""
     @State private var isChoosingFiles = false

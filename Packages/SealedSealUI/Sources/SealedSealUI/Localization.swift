@@ -13,4 +13,8 @@ extension LocalizedStringResource {
     static func setup(_ key: String.LocalizationValue) -> LocalizedStringResource {
         LocalizedStringResource(key, table: "Setup", bundle: .module)
     }
+
+    static func viewers(_ key: String.LocalizationValue) -> LocalizedStringResource {
+        LocalizedStringResource(key, table: "Viewers", bundle: .module)
+    }
 }

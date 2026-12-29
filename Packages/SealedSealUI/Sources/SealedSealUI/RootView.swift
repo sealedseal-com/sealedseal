@@ -3,26 +3,15 @@ import SwiftUI
 /// The whole content of the window.
 public struct RootView: View {
     private let model: AppModel
-    private let showsMemoryOnlyNotice: Bool
+    /// Here, so that it survives an open viewer.
+    @State private var layout = MainWindowView.ItemLayout.list
 
-    /// `showsMemoryOnlyNotice` warns that the vault is not stored; for builds without the real storage.
-    public init(model: AppModel, showsMemoryOnlyNotice: Bool = false) {
+    public init(model: AppModel) {
         self.model = model
-        self.showsMemoryOnlyNotice = showsMemoryOnlyNotice
     }
 
     public var body: some View {
-        VStack(spacing: 0) {
-            if showsMemoryOnlyNotice {
-                Text(.setup("Test version: the vault exists only in memory and disappears when you quit the app."))
-                    .font(Theme.Fonts.bodyEmphasized)
-                    .foregroundStyle(Theme.Colors.onAccent)
-                    .padding(.vertical, 8)
-                    .frame(maxWidth: .infinity)
-                    .background(Theme.Colors.accent)
-            }
-            screen
-        }
+        screen
         .background(Theme.Colors.background)
         .modifier(PrivacyCover(isCovered: model.isCovered))
         .preferredColorScheme(.dark)
@@ -46,7 +35,16 @@ public struct RootView: View {
         case .recoveryKey(let recoveryKey): RecoveryKeyView(model: recoveryKey)
         case .locked(let unlock): UnlockView(model: unlock)
         case .recovery(let recovery): RecoveryView(model: recovery)
-        case .unlocked(let browser): MainWindowView(model: browser)
+        case .unlocked(let browser):
+            #if os(macOS)
+            if let viewer = model.viewer {
+                ViewerView(model: viewer).id(ObjectIdentifier(viewer))
+            } else {
+                MainWindowView(model: browser, layout: $layout)
+            }
+            #else
+            MainWindowView(model: browser, layout: $layout)
+            #endif
         }
     }
 }

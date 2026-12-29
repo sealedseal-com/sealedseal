@@ -30,7 +30,7 @@ import Testing
         let trash = try await reopened.trash()
         #expect(trash.map(\.id) == [file.id])
         #expect(trash.first?.trashedAt == clock.now)
-        #expect(try vault.storedPlaintext(#require(trash.first)) == Data(contentsOf: source))
+        #expect(try await vault.storedPlaintext(#require(trash.first)) == Data(contentsOf: source))
     }
 
     @Test func trashingTwiceKeepsDate() async throws {

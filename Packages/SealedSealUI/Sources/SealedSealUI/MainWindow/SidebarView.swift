@@ -75,7 +75,7 @@ struct SidebarView: View {
                 .accessibilityElement(children: .combine)
             }
             Button {
-                Task { await model.lock() }
+                model.lock()
             } label: {
                 Label {
                     Text(.common("Lock"))

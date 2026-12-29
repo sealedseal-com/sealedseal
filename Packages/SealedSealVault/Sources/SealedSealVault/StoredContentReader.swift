@@ -1,0 +1,145 @@
+import Foundation
+import SealedSealCore
+import SealedSealStorage
+import SealedSealUI
+import Synchronization
+
+/// The last decrypted chunks of one unlocked session, only in memory. Viewers read in small pieces, and without it
+/// every piece would decrypt a whole chunk again.
+final class ChunkCache: Sendable {
+    private struct Entry {
+        let reader: UUID
+        let index: Int
+        let data: Data
+    }
+
+    private struct State {
+        var isClosed = false
+        var entries: [Entry] = []
+    }
+
+    private static let capacity = 2
+    private let state = Mutex(State())
+
+    /// Drops everything for good, so that nothing decrypted outlives the lock.
+    func close() {
+        state.withLock {
+            $0.isClosed = true
+            $0.entries = []
+        }
+    }
+
+    func removeAll(of reader: UUID) {
+        state.withLock { $0.entries.removeAll { $0.reader == reader } }
+    }
+
+    func chunk(_ index: Int, of reader: UUID, decrypt: () throws -> Data) throws -> Data {
+        let cached = try state.withLock { state in
+            guard !state.isClosed else { throw VaultError.locked }
+            guard let position = state.entries.firstIndex(where: { $0.reader == reader && $0.index == index })
+            else { return Data?.none }
+            // The chunk used last is at the end.
+            let entry = state.entries.remove(at: position)
+            state.entries.append(entry)
+            return entry.data
+        }
+        if let cached { return cached }
+        // Outside the lock, so that a long decryption does not delay locking the vault.
+        let data = try decrypt()
+        try state.withLock { state in
+            guard !state.isClosed else { throw VaultError.locked }
+            // Another thread may have read the same chunk meanwhile.
+            state.entries.removeAll { $0.reader == reader && $0.index == index }
+            state.entries.append(Entry(reader: reader, index: index, data: data))
+            if state.entries.count > Self.capacity { state.entries.removeFirst() }
+        }
+        return data
+    }
+
+    func checkOpen() throws {
+        try state.withLock { if $0.isClosed { throw VaultError.locked } }
+    }
+
+    var count: Int { state.withLock { $0.entries.count } }
+}
+
+/// Random access for the viewers and for the export.
+final class StoredContentReader: SealedSealUI.ContentReader {
+    var entry: CatalogEntry { reader.entry }
+
+    private let reader: SealedSealStorage.ContentReader
+    private let cache: ChunkCache
+    private let id = UUID()
+
+    init(_ reader: SealedSealStorage.ContentReader, cache: ChunkCache) {
+        self.reader = reader
+        self.cache = cache
+    }
+
+    deinit {
+        cache.removeAll(of: id)
+    }
+
+    /// Runs outside the actor of the caller, because decrypting blocks the thread.
+    @concurrent
+    func read(_ range: Range<Int64>) async throws -> Data {
+        try cache.checkOpen()
+        guard let layout = entry.layout else { throw VaultError.itemNotFound }
+        guard range.lowerBound >= 0, range.upperBound <= layout.plaintextLength else { throw VaultError.invalidRange }
+        guard !range.isEmpty else { return Data() }
+        var result = Data(capacity: range.count)
+        let indexes = layout.chunkIndex(forOffset: range.lowerBound)...layout.chunkIndex(forOffset: range.upperBound - 1)
+        for index in indexes {
+            let chunkRange = layout.plaintextRange(ofChunk: index)
+            let chunk = try cache.chunk(index, of: id) { try mappingErrors { try reader.read(chunkRange) } }
+            let part = range.clamped(to: chunkRange)
+            let start = chunk.startIndex + Int(part.lowerBound - chunkRange.lowerBound)
+            result.append(chunk[start..<start + part.count])
+        }
+        return result
+    }
+}
+
+/// Writes the readable content of one file outside the vault.
+///
+/// Directly to the target: a temporary copy would be another readable file on the disk, and the sandbox allows
+/// nothing next to the chosen file. When the export fails, the unfinished file is removed.
+@concurrent
+func export(_ reader: StoredContentReader, to target: URL) async throws {
+    guard let layout = reader.entry.layout else { throw VaultError.itemNotFound }
+    // Before the target is touched, so that a locked vault or a damaged beginning does not destroy an existing file.
+    let first = try await reader.read(layout.plaintextRange(ofChunk: 0))
+    let file = open(target.path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0o600)
+    guard file >= 0 else { throw VaultError(exportErrno: errno) }
+    defer { close(file) }
+    do {
+        try write(first, to: file)
+        for index in 1..<max(layout.chunkCount, 1) {
+            try write(try await reader.read(layout.plaintextRange(ofChunk: index)), to: file)
+        }
+        guard fsync(file) == 0 else { throw VaultError(exportErrno: errno) }
+    } catch {
+        unlink(target.path)
+        throw error
+    }
+}
+
+private func write(_ data: Data, to file: Int32) throws {
+    try data.withUnsafeBytes { bytes in
+        var written = 0
+        while written < bytes.count {
+            let count = Darwin.write(file, bytes.baseAddress?.advanced(by: written), bytes.count - written)
+            guard count >= 0 else {
+                if errno == EINTR { continue }
+                throw VaultError(exportErrno: errno)
+            }
+            written += count
+        }
+    }
+}
+
+extension VaultError {
+    fileprivate init(exportErrno code: Int32) {
+        self = code == ENOSPC || code == EDQUOT ? .diskFull : .exportFailed
+    }
+}

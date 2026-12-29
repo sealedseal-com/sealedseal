@@ -20,6 +20,8 @@ settings:
 packages:
   SealedSealUI:
     path: Packages/SealedSealUI
+  SealedSealVault:
+    path: Packages/SealedSealVault
 
 targets:
   SealedSeal-macOS:
@@ -31,8 +33,8 @@ targets:
     dependencies:
       - package: SealedSealUI
         product: SealedSealUI
-      - package: SealedSealUI
-        product: SealedSealInMemoryVault
+      - package: SealedSealVault
+        product: SealedSealVault
     settings:
       base:
         PRODUCT_NAME: SealedSeal
