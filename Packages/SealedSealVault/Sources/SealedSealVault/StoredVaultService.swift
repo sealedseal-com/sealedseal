@@ -133,8 +133,8 @@ public actor StoredVaultService: VaultService {
     // The storage cannot do these yet; they come with the second part of
     // https://github.com/sealedseal-com/sealedseal/issues/25. Until then the app does not use this service.
 
-    public func status(of id: FileID) throws -> ItemStatus { throw try notConnected() }
-    public func usage() throws -> StorageUsage { throw try notConnected() }
+    public func status(of id: FileID) throws -> SealedSealUI.ItemStatus { throw try notConnected() }
+    public func usage() throws -> SealedSealUI.StorageUsage { throw try notConnected() }
     public func importFile(
         at source: URL, into parent: FileID?, progress: @escaping @Sendable (Double) -> Void
     ) throws -> CatalogEntry { throw try notConnected() }
@@ -143,7 +143,7 @@ public actor StoredVaultService: VaultService {
     public func trash() throws -> [CatalogEntry] { throw try notConnected() }
     public func restore(_ id: FileID) throws -> CatalogEntry { throw try notConnected() }
     public func deletePermanently(_ id: FileID) throws { throw try notConnected() }
-    public func openContent(_ id: FileID) throws -> any ContentReader { throw try notConnected() }
+    public func openContent(_ id: FileID) throws -> any SealedSealUI.ContentReader { throw try notConnected() }
 
     private func notConnected() throws -> VaultError {
         _ = try openStore()
