@@ -1,0 +1,111 @@
+import Foundation
+import SealedSealCore
+
+/// Everything the interface needs from the vault. The interface never touches storage or keys directly.
+///
+/// Implementations do their work outside the main actor, so every method may be called from it.
+/// Methods throw `VaultError`. Only `importFile` can be cancelled: it then throws `CancellationError`. The other
+/// methods ignore the cancellation of the calling task, so a change either happens or throws a `VaultError`.
+/// Everything except `vaultExists`, `createVault`, both `unlock` methods and `lock` throws `VaultError.locked`
+/// while the vault is locked. A folder of `nil` is the top level of the vault.
+public protocol VaultService: Sendable {
+    // MARK: Setup and lock
+
+    func vaultExists() async throws -> Bool
+    /// Creates a vault and leaves it unlocked. The returned recovery key cannot be obtained again.
+    func createVault(password: String) async throws -> RecoveryKeyCode
+    func unlock(password: String) async throws
+    /// Unlocks the vault and replaces the forgotten password. When this fails, the vault stays locked and
+    /// the old password valid. The recovery key does not change.
+    func unlock(recoveryKey: RecoveryKeyCode, newPassword: String) async throws
+    /// Wipes keys from memory. Open readers and a running import end with `VaultError.locked`.
+    func lock() async
+
+    // MARK: Browsing
+
+    func item(_ id: FileID) async throws -> CatalogEntry
+    /// Sorted by name, without items in the trash.
+    func children(of folder: FileID?) async throws -> [CatalogEntry]
+    /// The folders above an item, from the top level down, without the item itself.
+    func path(to id: FileID) async throws -> [CatalogEntry]
+    func status(of id: FileID) async throws -> ItemStatus
+    func usage() async throws -> StorageUsage
+
+    // MARK: Changes
+
+    func createFolder(named name: String, in parent: FileID?) async throws -> CatalogEntry
+    /// Allows a name that a sibling already has.
+    func rename(_ id: FileID, to name: String) async throws -> CatalogEntry
+    func move(_ id: FileID, into parent: FileID?) async throws -> CatalogEntry
+    /// Returns only when the file is stored durably, so the original may be deleted afterwards.
+    /// On any error nothing is left in the vault. A name already used in the folder gets a number.
+    ///
+    /// The caller holds the access to a security-scoped `source` for the whole call.
+    /// `progress` gets the finished part from 0 to 1, never falling, on any thread.
+    func importFile(
+        at source: URL, into parent: FileID?, progress: @escaping @Sendable (Double) -> Void
+    ) async throws -> CatalogEntry
+    /// Writes the readable content of one file to `target`, which it replaces. A folder is `.itemNotFound`.
+    func export(_ id: FileID, to target: URL) async throws
+
+    // MARK: Trash
+
+    func moveToTrash(_ id: FileID) async throws
+    /// Items moved to the trash, newest first. The content of a trashed folder is not listed separately.
+    func trash() async throws -> [CatalogEntry]
+    /// Returns the item to its folder, or to the top level when the folder is in the trash or gone.
+    func restore(_ id: FileID) async throws -> CatalogEntry
+    /// Only for an item listed in `trash()`; anything else is `.itemNotFound`.
+    func deletePermanently(_ id: FileID) async throws
+
+    // MARK: Content
+
+    /// Opens a file for reading. A folder is `.itemNotFound`.
+    func openContent(_ id: FileID) async throws -> any ContentReader
+}
+
+/// Random access to the content of one file, decrypted only into memory. Release it when the viewer closes.
+public protocol ContentReader: Sendable {
+    var entry: CatalogEntry { get }
+    /// `range` must lie within `0..<length`; otherwise `VaultError.invalidRange`.
+    /// Throws `VaultError.locked` once the vault is locked and `.contentDamaged` for a damaged chunk.
+    func read(_ range: Range<Int64>) async throws -> Data
+}
+
+extension ContentReader {
+    /// The size of the content in bytes.
+    public var length: Int64 { entry.layout?.plaintextLength ?? 0 }
+}
+
+/// Where the content of an item is stored.
+public enum LocalState: Sendable, Equatable {
+    case onDevice
+    case partial(localChunks: Int, totalChunks: Int)
+    case inCloudOnly
+    /// The content is neither on this device nor in iCloud: a damage the user must see.
+    case missing
+}
+
+public struct ItemStatus: Sendable, Equatable {
+    public let state: LocalState
+    public let isPinned: Bool
+    public let isWaitingForUpload: Bool
+
+    public init(state: LocalState, isPinned: Bool = false, isWaitingForUpload: Bool = false) {
+        self.state = state
+        self.isPinned = isPinned
+        self.isWaitingForUpload = isWaitingForUpload
+    }
+}
+
+public struct StorageUsage: Sendable, Equatable {
+    /// The size of all files in the vault, including the trash.
+    public let vaultBytes: Int64
+    /// How much of it is stored on this device.
+    public let localBytes: Int64
+
+    public init(vaultBytes: Int64, localBytes: Int64) {
+        self.vaultBytes = vaultBytes
+        self.localBytes = localBytes
+    }
+}
