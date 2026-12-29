@@ -121,10 +121,51 @@ final class ProtectedPDFView: PDFView {
         forSendType sendType: NSPasteboard.PasteboardType?, returnType: NSPasteboard.PasteboardType?
     ) -> Any? { nil }
 }
+#else
+struct PDFDocumentView: UIViewRepresentable {
+    let model: PDFViewerModel
+
+    func makeUIView(context: Context) -> ProtectedPDFView {
+        let view = ProtectedPDFView()
+        view.displayMode = .singlePageContinuous
+        view.autoScales = true
+        view.backgroundColor = UIColor(Theme.Colors.player)
+        view.delegate = model
+        view.document = model.document
+        model.view = view
+        return view
+    }
+
+    func updateUIView(_ view: ProtectedPDFView, context: Context) {}
+
+    static func dismantleUIView(_ view: ProtectedPDFView, coordinator: ()) {
+        view.highlightedSelections = nil
+        view.document = nil
+    }
+}
+
+/// A PDF view that gives the content to nobody. Without a selection there is nothing to copy, drag, share or look up;
+/// the search only highlights.
+final class ProtectedPDFView: PDFView {
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(dropSelection), name: .PDFViewSelectionChanged, object: self)
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { nil }
+
+    @objc private func dropSelection() {
+        if currentSelection != nil { clearSelection() }
+    }
+
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool { false }
+    override func copy(_ sender: Any?) {}
+}
+#endif
 
 // Not the view itself: PDFKit calls its own methods through the delegate and would never return.
 extension PDFViewerModel: @MainActor PDFViewDelegate {
     /// Without this method PDFKit would open the address in the browser.
     func pdfViewWillClick(onLink sender: PDFView, with url: URL) {}
 }
-#endif

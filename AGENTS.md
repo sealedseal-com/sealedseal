@@ -25,6 +25,7 @@ export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 - `make test` – tests of all packages; one package: `make test TEST_PACKAGES=Packages/<Package>`.
 - `make lint` – SwiftLint and swift-format; `make format` fixes the formatting.
 - `make build-macos` – generates `SealedSeal.xcodeproj` from `project.yml` with XcodeGen and builds the Mac app, unsigned. To sign, copy `Config/Local.xcconfig.example` to `Config/Local.xcconfig`. `make generate` only generates the project; it is never committed.
+- `make build-ios` – builds the iPhone and iPad app for the simulator SDK, unsigned. It does not start a simulator.
 - Run every other build or test through `scripts/safetest.sh <command>`, which stops it above 8 GB of memory or after 30 minutes. If it kills something (exit code 137), stop and report it.
 
 The repository is public. Never commit a Team ID, personal data, absolute home paths or a personal e-mail address; commit with a GitHub noreply address.

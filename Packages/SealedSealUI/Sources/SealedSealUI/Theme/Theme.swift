@@ -29,12 +29,27 @@ public enum Theme {
     }
 
     public enum Fonts {
+        #if os(macOS)
         public static let title = Font.system(size: 22, weight: .semibold)
         public static let body = Font.system(size: 13)
         public static let bodyEmphasized = Font.system(size: 13, weight: .semibold)
         public static let caption = Font.system(size: 12)
         /// Headings of columns and sections; shown in capitals with `sectionHeadingTracking`.
         public static let sectionHeading = Font.system(size: 11, weight: .semibold)
+        static let viewerTitle = Font.system(size: 15, weight: .semibold)
+        static let recoveryKey = Font.system(size: 17, weight: .medium, design: .monospaced)
+        static let typedRecoveryKey = Font.system(size: 13, design: .monospaced)
+        #else
+        // Text styles, because only they follow the text size chosen in the system.
+        public static let title = Font.title2.weight(.semibold)
+        public static let body = Font.body
+        public static let bodyEmphasized = Font.body.weight(.semibold)
+        public static let caption = Font.footnote
+        public static let sectionHeading = Font.caption.weight(.semibold)
+        static let viewerTitle = Font.headline
+        static let recoveryKey = Font.system(.body, design: .monospaced, weight: .medium)
+        static let typedRecoveryKey = Font.system(.footnote, design: .monospaced)
+        #endif
         public static let sectionHeadingTracking: CGFloat = 0.66
     }
 
@@ -44,7 +59,11 @@ public enum Theme {
         /// Buttons and fields.
         public static let controlRadius: CGFloat = 9
         public static let controlHeight: CGFloat = 44
+        #if os(macOS)
         public static let sidebarWidth: CGFloat = 232
+        #else
+        public static let sidebarWidth: CGFloat = 280
+        #endif
     }
 }
 
@@ -91,6 +110,7 @@ extension ButtonStyle where Self == SecondaryButtonStyle {
 
 private struct ThemedButton: View {
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.isTouch) private var isTouch
     let configuration: ButtonStyleConfiguration
     let font: Font
     let foreground: Color
@@ -103,7 +123,10 @@ private struct ThemedButton: View {
         configuration.label
             .font(font)
             .foregroundStyle(foreground)
+            .multilineTextAlignment(isTouch ? .center : .leading)
             .padding(.horizontal, 16)
+            // Large text can need more lines.
+            .padding(.vertical, isTouch ? 6 : 0)
             .frame(minHeight: Theme.Metrics.controlHeight)
             .background(background, in: shape)
             .overlay(shape.strokeBorder(border))

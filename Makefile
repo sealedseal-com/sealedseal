@@ -9,7 +9,7 @@ JOBS ?= 4
 CONFIGURATION ?= Debug
 PROJECT := SealedSeal.xcodeproj
 
-.PHONY: test lint format generate build-macos clean
+.PHONY: test lint format generate build-macos build-ios clean
 
 test:
 	@set -e; for p in $(TEST_PACKAGES); do \
@@ -40,6 +40,13 @@ build-macos: generate
 	scripts/safetest.sh xcodebuild build -quiet -project $(PROJECT) -scheme SealedSeal-macOS \
 		-configuration $(CONFIGURATION) -destination "platform=macOS" -derivedDataPath build/DerivedData \
 		-onlyUsePackageVersionsFromResolvedFile -jobs 3
+
+# For the simulator SDK and never signed; no simulator is started.
+build-ios: generate
+	scripts/safetest.sh xcodebuild build -quiet -project $(PROJECT) -scheme SealedSeal-iOS \
+		-configuration $(CONFIGURATION) -destination "generic/platform=iOS Simulator" \
+		-derivedDataPath build/DerivedData -onlyUsePackageVersionsFromResolvedFile -jobs 3 \
+		ARCHS=arm64 CODE_SIGNING_ALLOWED=NO
 
 clean:
 	rm -rf build $(PROJECT)

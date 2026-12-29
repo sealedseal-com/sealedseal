@@ -1,4 +1,3 @@
-#if os(macOS)
 import PDFKit
 import SealedSealCore
 import SwiftUI
@@ -43,7 +42,7 @@ public struct ViewerView: View {
             .foregroundStyle(Theme.Colors.textSecondary)
             .keyboardShortcut(.cancelAction)
             Text(verbatim: model.entry.name)
-                .font(.system(size: 15, weight: .semibold))
+                .font(Theme.Fonts.viewerTitle)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .accessibilityAddTraits(.isHeader)
@@ -268,6 +267,7 @@ private struct PhotoPaging: View {
 private struct PDFControls: View {
     @Bindable var model: PDFViewerModel
     @State private var searchFocus = ProtectedSearchField.Focus()
+    @Environment(\.isTouch) private var isTouch
 
     var body: some View {
         if let count = model.currentMatch {
@@ -286,7 +286,7 @@ private struct PDFControls: View {
             text: $model.query, prompt: .viewers("Search in Document"), focus: searchFocus
         ) { model.search() }
         .padding(.horizontal, 10)
-        .frame(width: 200, height: 32)
+        .frame(width: 200, height: isTouch ? Theme.Metrics.controlHeight : 32)
         .background(Theme.Colors.control, in: RoundedRectangle(cornerRadius: Theme.Metrics.controlRadius))
         .background {
             Button("") { searchFocus.take() }.keyboardShortcut("f").opacity(0).accessibilityHidden(true)
@@ -306,6 +306,7 @@ private struct PDFControls: View {
 
 // MARK: Text
 
+#if os(macOS)
 /// A text view of the system, because it lays out only the visible part of a long text.
 struct PlainTextView: NSViewRepresentable {
     let text: String
@@ -329,6 +330,31 @@ struct PlainTextView: NSViewRepresentable {
 
     static func dismantleNSView(_ scrollView: NSScrollView, coordinator: ()) {
         (scrollView.documentView as? NSTextView)?.string = ""
+    }
+}
+#else
+/// A text view of the system, because it lays out only the visible part of a long text.
+struct PlainTextView: UIViewRepresentable {
+    let text: String
+
+    func makeUIView(context: Context) -> UITextView {
+        let view = UITextView()
+        view.isEditable = false
+        // Without a selection nothing can be copied, dragged out, translated or looked up.
+        view.isSelectable = false
+        view.backgroundColor = .clear
+        view.textContainerInset = UIEdgeInsets(top: 56, left: 16, bottom: 24, right: 16)
+        view.font = .preferredFont(forTextStyle: .body)
+        view.adjustsFontForContentSizeCategory = true
+        view.textColor = UIColor(Theme.Colors.textPrimary)
+        view.text = text
+        return view
+    }
+
+    func updateUIView(_ view: UITextView, context: Context) {}
+
+    static func dismantleUIView(_ view: UITextView, coordinator: ()) {
+        view.text = ""
     }
 }
 #endif

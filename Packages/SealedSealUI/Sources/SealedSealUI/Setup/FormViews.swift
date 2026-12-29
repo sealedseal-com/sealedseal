@@ -6,8 +6,26 @@ struct FormScreen<Content: View>: View {
     let title: LocalizedStringResource
     let text: LocalizedStringResource?
     @ViewBuilder let content: Content
+    @Environment(\.isTouch) private var isTouch
 
     var body: some View {
+        Group {
+            if isTouch {
+                // Scrolls when the text is large or the software keyboard takes half of the screen.
+                ScrollView {
+                    column.frame(maxWidth: 440).padding(24).frame(maxWidth: .infinity)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .scrollDismissesKeyboard(.interactively)
+            } else {
+                column.frame(width: 400).padding(28)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.Colors.background)
+    }
+
+    private var column: some View {
         VStack(alignment: .leading, spacing: 16) {
             Image(systemName: icon)
                 .font(.system(size: 28))
@@ -22,10 +40,6 @@ struct FormScreen<Content: View>: View {
         .font(Theme.Fonts.body)
         .foregroundStyle(Theme.Colors.textPrimary)
         .fixedSize(horizontal: false, vertical: true)
-        .frame(width: 400)
-        .padding(28)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.Colors.background)
     }
 }
 

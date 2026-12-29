@@ -8,6 +8,7 @@ struct ItemMenu: View {
     let entries: [CatalogEntry]
     let isInTrash: Bool
     let onPrompt: (Prompt) -> Void
+    @Environment(\.isTouch) private var isTouch
 
     private var ids: [FileID] { entries.map(\.id) }
 
@@ -21,7 +22,7 @@ struct ItemMenu: View {
                     Button(.mainWindow("Open")) { Task { await model.open(entry.id) } }
                 }
                 Button(.mainWindow("Rename…")) { onPrompt(.rename(entry)) }
-                if entry.kind != .folder {
+                if entry.kind != .folder, !isTouch {
                     Button(.mainWindow("Export…")) { onPrompt(.export(entry)) }.disabled(model.isExporting)
                 }
             }
@@ -38,6 +39,7 @@ struct ItemInteractions: ViewModifier {
     let entry: CatalogEntry
     let onPrompt: (Prompt) -> Void
     let onClick: () -> Void
+    @Environment(\.isTouch) private var isTouch
 
     /// The whole selection when the item is part of it, otherwise only the item.
     private var targets: [CatalogEntry] {
@@ -46,19 +48,21 @@ struct ItemInteractions: ViewModifier {
 
     func body(content: Content) -> some View {
         let isInTrash = model.location == .trash
+        // Items in the trash cannot be opened, so a tap selects them for the menu in the header.
+        let opensAtOnce = isTouch && !isInTrash
         let item =
             content
             .contentShape(Rectangle())
             .onTapGesture {
                 onClick()
-                model.select(entry.id, Self.selectionMode)
+                if opensAtOnce { open() } else { model.select(entry.id, Self.selectionMode) }
             }
             // Simultaneous, so that a single click selects without waiting for a second one.
-            .simultaneousGesture(TapGesture(count: 2).onEnded { open() })
+            .simultaneousGesture(TapGesture(count: 2).onEnded { open() }, including: isTouch ? .subviews : .all)
             .contextMenu { ItemMenu(model: model, entries: targets, isInTrash: isInTrash, onPrompt: onPrompt) }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(model.selection.contains(entry.id) ? [.isButton, .isSelected] : .isButton)
-            .accessibilityAction { model.select(entry.id) }
+            .accessibilityAction { if opensAtOnce { open() } else { model.select(entry.id) } }
             .accessibilityAction(named: Text(.mainWindow("Open"))) { open() }
         if isInTrash {
             item
@@ -123,6 +127,7 @@ private struct FolderDrop: ViewModifier {
     let model: VaultBrowser
     let folder: FileID?
     let isEnabled: Bool
+    @Environment(\.isTouch) private var isTouch
     @State private var isTargeted = false
 
     func body(content: Content) -> some View {
@@ -134,12 +139,14 @@ private struct FolderDrop: ViewModifier {
                         .allowsHitTesting(false)
                 }
             }
-            .onDrop(of: [VaultItemsDrag.type, .fileURL], isTargeted: $isTargeted, perform: drop)
+            .onDrop(
+                of: isTouch ? [VaultItemsDrag.type] : [VaultItemsDrag.type, .fileURL], isTargeted: $isTargeted,
+                perform: drop)
     }
 
     private func drop(_ providers: [NSItemProvider]) -> Bool {
         guard isEnabled else { return false }
-        let files = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
+        let files = isTouch ? [] : providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
         let items = providers.filter { $0.hasItemConformingToTypeIdentifier(VaultItemsDrag.type.identifier) }
         guard !files.isEmpty || !items.isEmpty else { return false }
         Task {

@@ -95,4 +95,85 @@ final class ProtectedFieldEditor: NSTextView {
         forSendType sendType: NSPasteboard.PasteboardType?, returnType: NSPasteboard.PasteboardType?
     ) -> Any? { nil }
 }
+#elseif os(iOS)
+import SwiftUI
+
+/// A visible text field whose text cannot leave it: the user may type a confidential phrase from a document.
+struct ProtectedSearchField: UIViewRepresentable {
+    /// Lets a keyboard shortcut move the focus to the field.
+    @MainActor final class Focus {
+        fileprivate weak var field: UITextField?
+
+        func take() { field?.becomeFirstResponder() }
+    }
+
+    @Binding var text: String
+    let prompt: LocalizedStringResource
+    let focus: Focus
+    let onSubmit: () -> Void
+    @Environment(\.locale) private var locale
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> UITextField {
+        let field = ProtectedTextField()
+        // Limited, because the field has a fixed height.
+        field.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: 17), maximumPointSize: 28)
+        field.adjustsFontForContentSizeCategory = true
+        field.textColor = UIColor(Theme.Colors.textPrimary)
+        field.returnKeyType = .search
+        // The system must neither learn the words nor process them.
+        field.autocorrectionType = .no
+        field.spellCheckingType = .no
+        field.inlinePredictionType = .no
+        field.writingToolsBehavior = .none
+        field.textDragInteraction?.isEnabled = false
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        field.delegate = context.coordinator
+        field.addTarget(context.coordinator, action: #selector(Coordinator.changed), for: .editingChanged)
+        focus.field = field
+        return field
+    }
+
+    func updateUIView(_ field: UITextField, context: Context) {
+        context.coordinator.parent = self
+        if field.text != text { field.text = text }
+        var prompt = prompt
+        prompt.locale = locale
+        field.placeholder = String(localized: prompt)
+        field.accessibilityLabel = field.placeholder
+    }
+
+    static func dismantleUIView(_ field: UITextField, coordinator: Coordinator) {
+        field.text = ""
+    }
+
+    @MainActor final class Coordinator: NSObject, UITextFieldDelegate {
+        fileprivate var parent: ProtectedSearchField
+
+        init(_ parent: ProtectedSearchField) { self.parent = parent }
+
+        @objc fileprivate func changed(_ field: UITextField) { parent.text = field.text ?? "" }
+
+        func textFieldShouldReturn(_ field: UITextField) -> Bool {
+            field.resignFirstResponder()
+            parent.onSubmit()
+            return false
+        }
+
+        /// The menu would offer Look Up, Translate and sharing.
+        func textField(
+            _ textField: UITextField, editMenuForCharactersIn range: NSRange, suggestedActions: [UIMenuElement]
+        ) -> UIMenu? { UIMenu(children: []) }
+    }
+}
+
+/// Text can be typed and pasted, but not copied or cut.
+private final class ProtectedTextField: UITextField {
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        action == #selector(paste(_:)) && super.canPerformAction(action, withSender: sender)
+    }
+    override func copy(_ sender: Any?) {}
+    override func cut(_ sender: Any?) {}
+}
 #endif

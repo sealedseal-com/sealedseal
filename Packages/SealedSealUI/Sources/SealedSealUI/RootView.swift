@@ -36,15 +36,11 @@ public struct RootView: View {
         case .locked(let unlock): UnlockView(model: unlock)
         case .recovery(let recovery): RecoveryView(model: recovery)
         case .unlocked(let browser):
-            #if os(macOS)
             if let viewer = model.viewer {
                 ViewerView(model: viewer).id(ObjectIdentifier(viewer))
             } else {
                 MainWindowView(model: browser, layout: $layout)
             }
-            #else
-            MainWindowView(model: browser, layout: $layout)
-            #endif
         }
     }
 }
