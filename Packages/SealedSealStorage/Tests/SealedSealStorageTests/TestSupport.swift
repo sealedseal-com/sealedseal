@@ -85,23 +85,22 @@ struct TestVault {
         return try PosixFileSystem().names(in: url).sorted()
     }
 
-    /// Reads the chunks directly; they must open with the key derived from the vault key and with the stored layout.
-    func storedPlaintext(_ entry: CatalogEntry) throws -> Data {
+    /// Reads the content through a newly opened vault, so only what is really stored.
+    func storedPlaintext(_ entry: CatalogEntry) async throws -> Data {
         let layout = try #require(entry.layout)
-        let chunks = ChunkStore(root: root, fileSystem: PosixFileSystem())
-        let cipher = ChunkCipher(key: vaultKey.fileKey(for: entry.id), fileID: entry.id)
-        let opener = FileOpener(cipher: cipher, layout: layout)
-        return try (0..<layout.chunkCount).reduce(into: Data()) { content, index in
-            content += try opener.open(chunk: chunks.read(entry.id, index: index), index: index)
-        }
+        let store = try open()
+        let content = try await store.openContent(entry.id).read(0..<layout.plaintextLength)
+        await store.close()
+        return content
     }
 
-    /// Everything an import may change, to compare the states before and after it.
+    /// Everything an import may change, to compare the states before and after it. Without `last_use`, which changes
+    /// also by reading.
     func snapshot() throws -> Snapshot {
         Snapshot(
-            rows: try ["entries", "contents", "chunks", "outbox"].map {
-                try query("SELECT * FROM \($0) ORDER BY 1, 2")
-            },
+            rows: try [
+                "* FROM entries", "file_id, chunk_count, uploaded FROM contents", "* FROM chunks", "* FROM outbox",
+            ].map { try query("SELECT \($0) ORDER BY 1, 2") },
             chunks: try names(in: "chunks").map { [$0] + (try names(in: "chunks/\($0)")) },
             staging: try names(in: "staging"))
     }

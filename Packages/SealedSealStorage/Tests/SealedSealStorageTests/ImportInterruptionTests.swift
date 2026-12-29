@@ -23,7 +23,7 @@ import Testing
             switch result {
             case .success(let entry):
                 #expect(try await reopened.item(entry.id).name == entry.name)
-                #expect(try state.vault.storedPlaintext(entry) == Data(contentsOf: state.newSource))
+                #expect(try await state.vault.storedPlaintext(entry) == Data(contentsOf: state.newSource))
                 // The loop has really covered the import.
                 #expect(operation > 8)
                 return
@@ -46,7 +46,7 @@ import Testing
         // The fourth write would be one more than the import needs.
         let store = try state.vault.open(fileSystem: FaultyFileSystem(.diskFull(atWrite: 4)))
         let entry = try await store.importFile(at: state.newSource)
-        #expect(try state.vault.storedPlaintext(entry) == Data(contentsOf: state.newSource))
+        #expect(try await state.vault.storedPlaintext(entry) == Data(contentsOf: state.newSource))
     }
 
     @Test func fullDatabaseAtCommitIsClean() async throws {
@@ -59,7 +59,7 @@ import Testing
         await store.close()
 
         let entry = try await state.vault.open().importFile(at: source)
-        #expect(try state.vault.storedPlaintext(entry) == Data(contentsOf: source))
+        #expect(try await state.vault.storedPlaintext(entry) == Data(contentsOf: source))
     }
 
     @Test func lowSpaceIsRefusedUpFront() async throws {
@@ -206,7 +206,7 @@ import Testing
         let store = try state.vault.open()
         try await state.expectClean(store)
         let entry = try await store.importFile(at: source)
-        #expect(try state.vault.storedPlaintext(entry) == Data(contentsOf: source))
+        #expect(try await state.vault.storedPlaintext(entry) == Data(contentsOf: source))
     }
     #endif
 }
@@ -237,7 +237,7 @@ private struct VaultWithFile {
         #expect(try vault.snapshot() == before)
         #expect(before.staging.isEmpty)
         #expect(try await store.children(of: nil).map(\.id) == [file.id])
-        #expect(try vault.storedPlaintext(file) == content)
+        #expect(try await vault.storedPlaintext(file) == content)
     }
 
     /// The number of chunks of `newSource` stored when `progress` reports this value.
