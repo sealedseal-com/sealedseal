@@ -527,7 +527,7 @@ Rules:
 
 **Files:**
 - Create: `Packages/SealedSealStorage/Sources/SealedSealStorage/VaultStore+Cache.swift`
-- Modify: `Packages/SealedSealStorage/Sources/SealedSealStorage/VaultStore+Content.swift` (apply the limit after `openContent` and `storeChunk`)
+- Modify: `Packages/SealedSealStorage/Sources/SealedSealStorage/{VaultStore,VaultStore+Catalog,VaultStore+Content,Session}.swift` (apply the limit at the moments listed below)
 - Test: `Packages/SealedSealStorage/Tests/SealedSealStorageTests/CacheTests.swift`
 
 **Interfaces:**
@@ -552,7 +552,7 @@ func enforceCacheLimit() throws
 Rules:
 - An item is pinned when it or any folder above it has a pin, so a file added to a pinned folder is pinned too. In the trash, pins do not count but are kept for a restore.
 - The cache is content that is uploaded and not pinned. Only this counts towards the limit. When it exceeds the limit, whole files are released from the lowest `last_use` until it fits. Files with an open reader are skipped.
-- The limit is applied after: opening content, storing a chunk, `markUploaded`, `release`, `setConfiguration` and moving to the trash (Task 8). With `keepEverythingLocal` nothing is released automatically.
+- The limit is applied after everything that can add to the cache or make a cached file releasable: opening the vault, opening content, storing a chunk, `markUploaded`, `release`, `setConfiguration`, `move` (the item may leave a pinned folder), moving to the trash (Task 8), and when the last reader of a file is gone. For the last one `Session` gets `onLastRelease: @Sendable (FileID) -> Void`, from which the store starts a task. With `keepEverythingLocal` nothing is released automatically.
 - `release` removes the pin and at once the local content of the item, or of all files in a folder, unless a file is pinned on its own, open, or not uploaded yet; such content stays and joins the cache when it may. If the item is pinned only through a folder: `.pinnedByFolder(id of that folder)`. With `keepEverythingLocal` it only removes the pin. (Questions 2 and 3.)
 - Removing content: delete the `chunks` rows in a transaction, then the files; `contents` stays. A failure to delete files is not an error for the user: the next `open` finishes it.
 - Status of a file: all chunks → `.onDevice`; some → `.partial`; none and uploaded, or no `contents` row → `.inCloudOnly`; none and not uploaded → `.missing`, a damage the user must see. Status of a folder: the sum over live files in it; no file → `.onDevice`; `.missing` if any file is missing. The percentage of a running transfer is added by phase 3.
@@ -564,7 +564,8 @@ Rules:
 @Test func oldestContentIsReleasedFirst() async throws { /* a, b, c of 10 chunks, uploaded; open a; limit for two → b in cloud only, a and c on device */ }
 @Test func notUploadedContentIsNeverReleased() async throws { /* limit 0, 3 files not uploaded, release() on each → all still read */ }
 @Test func pinnedContentIsNeverReleased() async throws { /* limit 0, uploaded and pinned → on device; cacheBytes == 0 */ }
-@Test func openContentIsNotReleased() async throws { /* limit 0, reader open → reads; reader gone and limit applied → in cloud only */ }
+@Test func openContentIsNotReleased() async throws { /* limit 0, reader open → reads; reader gone → in cloud only with no other call (wait at most 5 s) */ }
+@Test func movingOutOfPinnedFolderAppliesLimit() async throws { /* limit 0, uploaded files in a subfolder of a pinned folder; move the subfolder to root → all in cloud only */ }
 @Test func folderPinCoversNewAndNestedFiles() async throws { /* pin a folder, import into its subfolder → isPinned; move out → not pinned */ }
 @Test func releaseInsidePinnedFolderNamesFolder() async throws { /* .pinnedByFolder(folder) */ }
 @Test func releaseFreesSpaceAtOnce() async throws { /* uploaded, high limit → directory gone, status in cloud only, entry and name still there */ }
@@ -579,7 +580,7 @@ Rules:
 
 - [ ] **Step 2: Verify the tests fail** – Run: `CacheTests`. Expected: compile error.
 - [ ] **Step 3: Implement `VaultStore+Cache.swift`**
-- [ ] **Step 4: Verify the tests pass** – Run: `CacheTests`. Expected: PASS, 14 tests.
+- [ ] **Step 4: Verify the tests pass** – Run: `CacheTests`. Expected: PASS, 15 tests.
 - [ ] **Step 5: Commit** – `Add pinning, release and cache limit`
 
 ---
