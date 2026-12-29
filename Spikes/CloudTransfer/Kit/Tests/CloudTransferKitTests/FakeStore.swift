@@ -8,6 +8,7 @@ actor FakeStore: CloudStore {
     var chunks: [String: Data] = [:]
     var manifest: TransferPlan?
     var records: [RecordKind: [SmallRecord]] = [:]
+    private var positions: [RecordKind: [String: Int]] = [:]
     /// Names in the order of successful saves; a repeated name means repeated work.
     var saves: [String] = []
     var loads: [String] = []
@@ -57,7 +58,14 @@ actor FakeStore: CloudStore {
 
     func saveRecords(_ new: [SmallRecord], kind: RecordKind) async throws {
         try failIfPrepared(kind.rawValue)
-        records[kind, default: []] += new
+        for record in new {
+            if let position = positions[kind]?[record.name] {
+                records[kind]?[position] = record
+            } else {
+                positions[kind, default: [:]][record.name] = records[kind]?.count ?? 0
+                records[kind, default: []].append(record)
+            }
+        }
     }
 
     func loadPage(kind: RecordKind, after cursor: Data?) async throws -> RecordPage {
