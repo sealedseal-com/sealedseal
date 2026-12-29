@@ -66,40 +66,78 @@ import AppKit
         #expect(!setup.canSubmit)
     }
 
-    /// The service finishes the unlocking only after it was asked to lock.
-    @Test func lockDuringUnlockingWins() async throws {
-        let service = SlowVaultService(InMemoryVaultService(password: password))
-        let model = AppModel(service: service)
-        await model.start()
-        let unlock = try unlockModel(model)
-        unlock.password = password
-        let submitting = Task { await unlock.submit() }
-        await service.waitUntilStarted()
-        await model.lock()
-        await service.finish()
-        await submitting.value
-        #expect(!isUnlocked(model))
-        await waitUntilLocked(service.vault)
+    enum Opening: CaseIterable, Sendable {
+        case creation, password, recoveryKey
     }
 
     /// Otherwise the late lock would close the vault while the app shows it as unlocked.
-    @Test func unlockingWaitsForPendingLocks() async throws {
-        let service = SlowVaultService(InMemoryVaultService(password: password))
+    @Test(arguments: Opening.allCases) func openingWaitsForPendingLocks(_ opening: Opening) async throws {
+        let vault = InMemoryVaultService(password: opening == .creation ? nil : password)
+        let service = SlowVaultService(vault)
         await service.finish()
-        let model = try await unlockedModel(service)
+        let model = AppModel(service: service)
+        await model.start()
         await service.holdLocks()
         model.beginLocking()
         model.beginLocking()
-        let unlock = try unlockModel(model)
-        unlock.password = password
-        let submitting = Task { await unlock.submit() }
+        let submitting = try await submit(opening, to: model, vault: vault)
         try await Task.sleep(for: .milliseconds(50))
-        #expect(!isUnlocked(model))
+        #expect(await !service.hasStarted)
         await service.releaseLocks()
         await submitting.value
+        if case .recoveryKey(let recoveryKey) = model.phase {
+            recoveryKey.isWrittenDown = true
+            recoveryKey.confirm()
+        }
         #expect(isUnlocked(model))
         #expect(service.finishedLocks.value == 2)
-        _ = try await service.vault.children(of: nil)
+        _ = try await vault.children(of: nil)
+    }
+
+    /// A lock after the submission wins, whether the opening has started or still waits for an earlier lock.
+    @Test(arguments: Opening.allCases, [true, false])
+    func lockAfterSubmissionWins(_ opening: Opening, isWaiting: Bool) async throws {
+        let vault = InMemoryVaultService(password: opening == .creation ? nil : password)
+        let service = SlowVaultService(vault)
+        let model = AppModel(service: service)
+        await model.start()
+        if isWaiting {
+            await service.holdLocks()
+            model.beginLocking()
+        }
+        let submitting = try await submit(opening, to: model, vault: vault)
+        if isWaiting { try await Task.sleep(for: .milliseconds(50)) } else { await service.waitUntilStarted() }
+        let locking = model.beginLocking()
+        await service.releaseLocks()
+        await locking.value
+        await service.finish()
+        await submitting.value
+        #expect(!isUnlocked(model))
+        await #expect(throws: VaultError.locked) { try await vault.children(of: nil) }
+    }
+
+    private func submit(
+        _ opening: Opening, to model: AppModel, vault: InMemoryVaultService
+    ) async throws -> Task<Void, Never> {
+        switch opening {
+        case .creation:
+            guard case .setup(let setup) = model.phase else { throw WrongPhase() }
+            setup.newPassword.password = password
+            setup.newPassword.confirmation = password
+            return Task { await setup.submit() }
+        case .password:
+            let unlock = try unlockModel(model)
+            unlock.password = password
+            return Task { await unlock.submit() }
+        case .recoveryKey:
+            let key = try #require(await vault.currentRecoveryKey())
+            try unlockModel(model).forgotPassword()
+            guard case .recovery(let recovery) = model.phase else { throw WrongPhase() }
+            recovery.keyText = key.text
+            recovery.newPassword.password = password
+            recovery.newPassword.confirmation = password
+            return Task { await recovery.submit() }
+        }
     }
 
     @Test func newRecoveryKeyStaysVisibleAfterLock() async throws {
@@ -131,7 +169,7 @@ import AppKit
         await service.finish()
         await submitting.value
         guard case .recoveryKey(let recoveryKey) = model.phase else { throw WrongPhase() }
-        await waitUntilLocked(service.vault)
+        await #expect(throws: VaultError.locked) { try await service.vault.children(of: nil) }
         recoveryKey.isWrittenDown = true
         recoveryKey.confirm()
         _ = try unlockModel(model)
