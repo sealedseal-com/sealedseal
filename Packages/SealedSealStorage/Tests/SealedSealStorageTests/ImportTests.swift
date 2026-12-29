@@ -26,7 +26,6 @@ import Testing
         #expect(entry.name == "Smlouva.PDF")
         #expect(entry.kind == .pdf)
         #expect(entry.layout == ChunkLayout(chunkSize: 1024, plaintextLength: Int64(length)))
-        #expect(try vault.storedPlaintext(entry) == Data(contentsOf: source))
 
         let hex = SQLValue.text(entry.id.hex)
         let chunkCount = try #require(entry.layout).chunkCount
@@ -38,13 +37,14 @@ import Testing
             try vault.query(
                 "SELECT count(*) FROM outbox JOIN entries ON key = record_name WHERE kind = 'entry'") == [[.int(2)]])
         #expect(try vault.names(in: "staging").isEmpty)
+        #expect(try await vault.storedPlaintext(entry) == Data(contentsOf: source))
     }
 
     @Test func largeFileIsStored() async throws {
         let source = try vault.makeSource("a.mov", length: 10_000_000)
         let entry = try await vault.create(chunkSize: ChunkLayout.defaultChunkSize).importFile(at: source)
         #expect(entry.layout?.chunkCount == 3)
-        #expect(try vault.storedPlaintext(entry) == Data(contentsOf: source))
+        #expect(try await vault.storedPlaintext(entry) == Data(contentsOf: source))
     }
 
     @Test func storedChunksAreCoreFormat() async throws {
@@ -114,10 +114,10 @@ import Testing
         let second = try await store.importFile(at: vault.makeSource("a.jpg", length: 2000))
         #expect(first.name == "a.jpg")
         #expect(second.name == "a 2.jpg")
-        #expect(try vault.storedPlaintext(first) == firstContent)
-        #expect(try vault.storedPlaintext(second) == Data(contentsOf: firstSource))
         // The later import counts as used more recently.
         #expect(try vault.query("SELECT file_id FROM contents ORDER BY last_use DESC").first == [.text(second.id.hex)])
+        #expect(try await vault.storedPlaintext(first) == firstContent)
+        #expect(try await vault.storedPlaintext(second) == Data(contentsOf: firstSource))
     }
 
     @Test func parallelImportsBothSucceed() async throws {
@@ -128,7 +128,7 @@ import Testing
         async let second = store.importFile(at: sources[1])
         #expect(try await store.children(of: nil).contains(folder))
         for (entry, source) in zip(try await [first, second], sources) {
-            #expect(try vault.storedPlaintext(entry) == Data(contentsOf: source))
+            #expect(try await vault.storedPlaintext(entry) == Data(contentsOf: source))
         }
         #expect(try await store.children(of: nil).count == 3)
     }
