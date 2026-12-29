@@ -55,4 +55,25 @@ import Testing
         for error in errors { #expect(catalog.strings[error.message.key] != nil, "\(error)") }
         #expect(Set(errors.map(\.message.key)) == Set(catalog.strings.keys))
     }
+
+    /// `.setup("…")` in the code must be in `Setup.xcstrings` and the other way round.
+    @Test(arguments: ["Common", "Setup"])
+    func codeAndCatalogAgree(table: String) throws {
+        let sources = URL(filePath: #filePath).deletingLastPathComponent()
+            .appending(path: "../../Sources/SealedSealUI").standardized
+        let url = try #require(Self.catalogs.first { $0.lastPathComponent == "\(table).xcstrings" })
+        let keys = try JSONDecoder().decode(Catalog.self, from: Data(contentsOf: url)).strings.keys
+        let call = try Regex<(Substring, Substring)>("\\.\(table.lowercased())\\(\\s*\"([^\"]+)\"")
+        let files = FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil)
+        var used: Set<String> = []
+        while let file = files?.nextObject() as? URL {
+            guard file.pathExtension == "swift" else { continue }
+            for match in try String(contentsOf: file, encoding: .utf8).matches(of: call) {
+                used.insert(String(match.1).replacing(/\\\([^)]*\)/, with: "%"))
+            }
+        }
+        let known = Set(keys.map { $0.replacing(/%(lld|@)/, with: "%") })
+        #expect(used.subtracting(known).isEmpty)
+        if table != "Common" { #expect(known.subtracting(used).isEmpty) }
+    }
 }
