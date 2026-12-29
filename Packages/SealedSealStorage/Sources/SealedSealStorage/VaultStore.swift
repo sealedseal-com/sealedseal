@@ -178,8 +178,8 @@ extension VaultStore {
 
     /// Removes what an interrupted import left behind and decrypts the catalog into memory.
     ///
-    /// Throws `StorageError.wrongVaultKey` when the key opens no entry. In an empty vault a wrong key cannot be
-    /// detected, so the key must come from unlocking the header of this vault.
+    /// Throws `StorageError.wrongVaultKey` when the key opens no entry and some refuse it. In a vault without
+    /// entries of a known version a wrong key cannot be detected, so the key must come from unlocking the header of this vault.
     public static func open(
         at root: URL, vaultKey: VaultKey, configuration: StorageConfiguration
     ) throws -> VaultStore {
@@ -236,7 +236,8 @@ extension VaultStore {
                 // Another version or shape; counted below.
             }
         }
-        guard rows.isEmpty || refusedCount < rows.count else { throw StorageError.wrongVaultKey }
+        // Entries of another version say nothing about the key, so they must not hide that it opens none of the others.
+        guard refusedCount == 0 || !entries.isEmpty else { throw StorageError.wrongVaultKey }
         return (CatalogIndex(entries), rows.count - entries.count)
     }
 
