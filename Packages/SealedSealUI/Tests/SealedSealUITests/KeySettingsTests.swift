@@ -171,6 +171,25 @@ import Testing
         try await unlock(model, isRefused ? password : newPassword)
     }
 
+    @Test func finishedChangeKeepsNewerForm() async throws {
+        let service = SlowVaultService(InMemoryVaultService(password: password))
+        await service.finish()
+        let model = try await unlockedModel(service)
+        await service.reset()
+        let first = try passwordForm(model.keys)
+        let submitting = Task { await first.submit() }
+        await service.waitUntilStarted()
+        model.keys.cancel()
+        let second = try passwordForm(model.keys)
+        await service.finish()
+        await submitting.value
+        guard case .passwordChange(let shown) = model.keys.screen else { throw WrongScreen() }
+        #expect(shown === second)
+        #expect(second.newPassword.password == newPassword)
+        model.keys.cancel()
+        #expect(isOverview(model.keys) && model.keys.isPasswordChanged)
+    }
+
     @Test func passwordChangeRefusedByLockIsNotReported() async throws {
         let service = SlowVaultService(InMemoryVaultService(password: password))
         await service.finish()

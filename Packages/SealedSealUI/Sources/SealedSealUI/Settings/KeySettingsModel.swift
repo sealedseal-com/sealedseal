@@ -54,10 +54,10 @@ public final class KeySettingsModel {
         guard isUnlocked, case .overview = screen else { return }
         isPasswordChanged = false
         screen = .passwordChange(
-            PasswordChangeModel(service: service) { [weak self] in
+            PasswordChangeModel(service: service) { [weak self] finished in
                 self?.isPasswordChanged = true
-                // Another screen may be open when the vault was locked and unlocked meanwhile.
-                if case .passwordChange = self?.screen { self?.screen = .overview }
+                // Another screen, also a newer form, may be open when the window was closed or the vault locked meanwhile.
+                if case .passwordChange(let shown) = self?.screen, shown === finished { self?.screen = .overview }
             })
     }
 
@@ -95,9 +95,9 @@ final class PasswordChangeModel {
     private(set) var error: VaultError?
 
     private let service: any VaultService
-    private let onChange: () -> Void
+    private let onChange: (PasswordChangeModel) -> Void
 
-    init(service: any VaultService, onChange: @escaping () -> Void) {
+    init(service: any VaultService, onChange: @escaping (PasswordChangeModel) -> Void) {
         self.service = service
         self.onChange = onChange
     }
@@ -113,7 +113,7 @@ final class PasswordChangeModel {
             try await service.changePassword(from: currentPassword, to: newPassword.password)
             currentPassword = ""
             newPassword = NewPassword()
-            onChange()
+            onChange(self)
         } catch {
             currentPassword = ""
             self.error = VaultError(error)
