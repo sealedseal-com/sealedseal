@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<title>Trezor – přehrávač videa</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;font-family:-apple-system,system-ui,'Inter',sans-serif}
+a{color:#E8EAED}a:hover{color:#FFFFFF}
+button{font:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="width: 100%; height: 800px; box-sizing: border-box; display: flex; flex-direction: column; background: #0E1013; color: #E8EAED; font-size: 13px; line-height: 1.4; overflow: auto">
+
+<header style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 12px 20px; border-bottom: 1px solid #22262C">
+<div style="display: flex; gap: 8px; padding-right: 8px">
+<span style="width: 12px; height: 12px; border-radius: 50%; background: #3A3F47"></span>
+<span style="width: 12px; height: 12px; border-radius: 50%; background: #3A3F47"></span>
+<span style="width: 12px; height: 12px; border-radius: 50%; background: #3A3F47"></span>
+</div>
+<a href="Main.dc.html" style="min-height: 44px; display: flex; align-items: center; gap: 6px; padding: 0 10px; border-radius: 8px; text-decoration: none; color: #A2A8B3">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+Smlouvy</a>
+<h1 style="flex: 1 1 200px; min-width: 0; margin: 0; font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">predani-bytu.mov</h1>
+<button style="min-height: 44px; padding: 0 14px; display: flex; align-items: center; gap: 8px; border: 1px solid #343943; border-radius: 9px; background: transparent; color: #E8EAED">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/></svg>
+Připnout do zařízení</button>
+<button style="min-height: 44px; padding: 0 14px; display: flex; align-items: center; gap: 8px; border: 1px solid #343943; border-radius: 9px; background: transparent; color: #E8EAED">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V5M8 9l4-4 4 4M5 19h14"/></svg>
+Exportovat</button>
+</header>
+
+<div style="flex: 1 1 auto; min-height: 300px; position: relative; background: #050607; overflow: hidden">
+<svg role="img" aria-label="Zastavený snímek videa: prázdná místnost s oknem" viewBox="0 0 1240 560" preserveAspectRatio="xMidYMid slice" style="position: absolute; inset: 0; width: 100%; height: 100%">
+<rect width="1240" height="560" fill="#15181C"/>
+<path d="M0 400L360 330H880L1240 400V560H0z" fill="#1B1F24"/>
+<path d="M360 60H880V330H360z" fill="#1E2329"/>
+<rect x="520" y="110" width="200" height="150" fill="#2B333B"/>
+<path d="M620 110V260M520 185H720" stroke="#1E2329" stroke-width="6"/>
+<path d="M360 60L0 0M880 60L1240 0M360 330L0 400M880 330L1240 400" stroke="#262B32" stroke-width="2"/>
+</svg>
+<div style="position: absolute; left: 16px; top: 16px; display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 8px; background: rgba(14,16,19,0.82); color: #E8EAED; font-size: 12px">
+<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#7FE3D8" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+Dešifruje se jen v paměti
+</div>
+</div>
+
+<div style="padding: 16px 20px 20px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; align-items: center; gap: 12px">
+<span style="min-width: 44px; color: #E8EAED; font-variant-numeric: tabular-nums">12:47</span>
+<div role="img" aria-label="Pozice 12 minut 47 sekund ze 48 minut 10 sekund, staženo 58 procent" style="flex: 1; position: relative; height: 16px">
+<div style="position: absolute; left: 0; right: 0; top: 6px; height: 4px; border-radius: 2px; background: #262A31"></div>
+<div style="position: absolute; left: 0; top: 6px; width: 58%; height: 4px; border-radius: 2px; background: #4A525E"></div>
+<div style="position: absolute; left: 0; top: 6px; width: 26.5%; height: 4px; border-radius: 2px; background: #7FE3D8"></div>
+<div style="position: absolute; left: calc(26.5% - 7px); top: 1px; width: 14px; height: 14px; border-radius: 50%; background: #FFFFFF"></div>
+</div>
+<span style="min-width: 44px; text-align: right; color: #A2A8B3; font-variant-numeric: tabular-nums">48:10</span>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px">
+<button aria-label="Zpět o 10 sekund" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 50%; background: transparent; color: #E8EAED">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5v5h5"/><path d="M4.6 14a8 8 0 1 0 1.4-7l-2 3"/></svg></button>
+<button aria-label="Pozastavit" style="width: 52px; height: 52px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 50%; background: #E8EAED; color: #0E1013">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg></button>
+<button aria-label="Vpřed o 10 sekund" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 50%; background: transparent; color: #E8EAED">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 5v5h-5"/><path d="M19.4 14a8 8 0 1 1-1.4-7l2 3"/></svg></button>
+
+<div style="display: flex; align-items: center; gap: 8px; margin-left: 8px">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#A2A8B3" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10v4h3l5 4V6L7 10z"/><path d="M16 9a4 4 0 0 1 0 6"/></svg>
+<div role="img" aria-label="Hlasitost 70 procent" style="width: 90px; height: 4px; border-radius: 2px; background: #262A31"><div style="width: 70%; height: 4px; border-radius: 2px; background: #A2A8B3"></div></div>
+</div>
+
+<div style="margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px">
+<span style="display: flex; align-items: center; gap: 6px; padding: 7px 10px; border-radius: 8px; background: #1A1D22; color: #E8EAED; font-size: 12px">
+<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#7FE3D8" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="11" rx="2"/><path d="M9 20h6M12 16v4"/></svg>
+Obraz i zvuk jen v tomto Macu
+</span>
+<span style="display: flex; align-items: center; gap: 6px; padding: 7px 10px; border-radius: 8px; background: #1A1D22; color: #A2A8B3; font-size: 12px">
+<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18a4 4 0 0 1-.5-7.97A6 6 0 0 1 18 9.5a4.25 4.25 0 0 1-.5 8.5z"/></svg>
+Staženo 58 % · přehrává se z iCloudu
+</span>
+<button aria-label="Celá obrazovka" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 9px; background: transparent; color: #E8EAED">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+</div>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; gap: 4px 20px; color: #A2A8B3; font-size: 12px">
+<span>2,1 GB</span><span>MOV</span><span>Vloženo 14. 11. 2026</span>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>
