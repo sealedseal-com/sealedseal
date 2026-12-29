@@ -52,12 +52,11 @@ final class VideoLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sen
             loadingRequest.finishLoading()
             return true
         }
-        nonisolated(unsafe) let request = loadingRequest
-        Task { await self.serve(request) }
+        Task { await self.serve(loadingRequest) }
         return true
     }
 
-    private func serve(_ request: sending AVAssetResourceLoadingRequest) async {
+    private func serve(_ request: AVAssetResourceLoadingRequest) async {
         guard let data = request.dataRequest else { return }
         let chunkSize = Int64(reader.entry.layout?.chunkSize ?? 1)
         var offset = data.requestedOffset
