@@ -5,7 +5,7 @@ public enum LocalState: Sendable, Equatable {
     case onDevice
     case partial(localChunks: Int, totalChunks: Int)
     case inCloudOnly
-    /// Content that has not been uploaded is no longer on this device: a damage the user must see.
+    /// Content that has not been uploaded is no longer complete on this device: a damage the user must see.
     case missing
 }
 
@@ -17,8 +17,8 @@ public struct ItemStatus: Sendable, Equatable {
     public let isWaitingForUpload: Bool
 }
 
-/// Each content is counted once: as waiting for upload, otherwise as pinned, otherwise as cache. Content of entries
-/// that could not be opened is only in `localBytes`.
+/// Each content is counted once: as waiting for upload, otherwise as pinned, otherwise as cache. Content that may be
+/// pinned, which entries that could not be opened prevent from telling, is only in `localBytes`.
 public struct StorageUsage: Sendable, Equatable {
     /// The size of all files before encryption, including the trash and what is only in iCloud.
     public let vaultBytes: Int64
@@ -87,13 +87,15 @@ extension VaultStore {
         var (localChunks, totalChunks) = (0, 0)
         var (isMissing, isWaiting) = (false, false)
         for file in files {
-            totalChunks += file.layout?.chunkCount ?? 0
+            let chunkCount = file.layout?.chunkCount ?? 0
+            totalChunks += chunkCount
             // Without a row the content is known only to iCloud.
             guard let content = contentByID[file.id] else { continue }
             localChunks += content.chunkCount
             guard !content.isUploaded else { continue }
             isWaiting = true
-            if content.chunkCount == 0 { isMissing = true }
+            // Nothing can complete it, so not even a part is only `.partial`.
+            if content.chunkCount < chunkCount { isMissing = true }
         }
 
         let state: LocalState =
@@ -115,6 +117,7 @@ extension VaultStore {
         let catalog = try catalog()
         let database = try openDatabase()
         let pins = try Self.pins(in: database)
+        let isComplete = unreadableEntryCount == 0
         var (local, waiting): (Int64, Int64) = (0, 0)
         var (pinned, cache): (Int64, Int64) = (0, 0)
         for content in try Self.localContents(in: database) {
@@ -123,7 +126,7 @@ extension VaultStore {
                 waiting += content.bytes
             } else if Self.isPinned(content.id, by: pins, in: catalog) {
                 pinned += content.bytes
-            } else if catalog[content.id] != nil {
+            } else if !Self.mayBePinned(content.id, by: pins, in: catalog, isComplete: isComplete) {
                 cache += content.bytes
             }
         }
@@ -166,7 +169,8 @@ extension VaultStore {
     /// Releases whole files from the least recently used one until the cache fits the limit.
     func enforceCacheLimit() throws {
         try Self.enforceCacheLimit(
-            configuration, in: try openDatabase(), catalog: try catalog(), chunks: chunks, isOpen: session.isOpen)
+            configuration, in: try openDatabase(), contents: (try catalog(), unreadableEntryCount), chunks: chunks,
+            isOpen: session.isOpen)
     }
 
     /// For the end of a change that is already stored: a failure must not look like a failure of the change.
@@ -177,8 +181,8 @@ extension VaultStore {
 
     /// Static, because `open` needs it before the actor exists.
     static func enforceCacheLimit(
-        _ configuration: StorageConfiguration, in database: Database, catalog: CatalogIndex, chunks: ChunkStore,
-        isOpen: (FileID) -> Bool
+        _ configuration: StorageConfiguration, in database: Database,
+        contents: (index: CatalogIndex, unreadableCount: Int), chunks: ChunkStore, isOpen: (FileID) -> Bool
     ) throws {
         guard !configuration.keepEverythingLocal else { return }
         // Usually everything fits, which can be told without the write lock and the pins.
@@ -188,9 +192,9 @@ extension VaultStore {
 
         let released = try database.transaction { () -> [FileID] in
             let pins = try pins(in: database)
-            // Without its entry it is not known whether a folder keeps the content pinned, so such content stays.
             let cache = try localContents(in: database).filter {
-                $0.isUploaded && $0.chunkCount > 0 && catalog[$0.id] != nil && !isPinned($0.id, by: pins, in: catalog)
+                $0.isUploaded && $0.chunkCount > 0
+                    && !mayBePinned($0.id, by: pins, in: contents.index, isComplete: contents.unreadableCount == 0)
             }
             var size = cache.reduce(0) { $0 + $1.bytes }
             var released: [FileID] = []
@@ -221,6 +225,19 @@ extension VaultStore {
         guard !pins.isEmpty, let entry = catalog[id]?.entry else { return false }
         let path = [entry] + catalog.ancestors(of: id)
         return path.contains { pins.contains($0.id) } && !path.contains { $0.trashedAt != nil }
+    }
+
+    /// Also true when it cannot be told, because the entry of the item or of a folder above it could not be opened;
+    /// such content is not released automatically. `isComplete` says that all entries were opened. A missing folder was
+    /// then deleted, on this or another device, and keeps nothing.
+    private static func mayBePinned(
+        _ id: FileID, by pins: Set<FileID>, in catalog: CatalogIndex, isComplete: Bool
+    ) -> Bool {
+        guard let entry = catalog[id]?.entry else { return true }
+        if isPinned(id, by: pins, in: catalog) { return true }
+        guard !isComplete, !pins.isEmpty, !catalog.isInTrash(id) else { return false }
+        guard let parent = (catalog.ancestors(of: id).last ?? entry).parentID else { return false }
+        return catalog[parent] == nil
     }
 
     /// The nearest folder that keeps the item pinned.

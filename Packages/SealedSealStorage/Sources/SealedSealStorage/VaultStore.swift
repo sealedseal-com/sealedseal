@@ -206,7 +206,7 @@ extension VaultStore {
         let contents = try readCatalog(in: database, vaultKey: vaultKey)
         // Only bookkeeping, which must not prevent opening the vault.
         try? enforceCacheLimit(
-            configuration, in: database, catalog: contents.index,
+            configuration, in: database, contents: contents,
             chunks: ChunkStore(root: root, fileSystem: environment.fileSystem), isOpen: { _ in false })
         let store = VaultStore(
             root: root, database: database, vaultKey: vaultKey, configuration: configuration,

@@ -117,6 +117,42 @@ import Testing
         #expect(try await reopened.usage().cacheBytes == 0)
     }
 
+    /// The pin of a folder must not stop working because an entry above the file is damaged.
+    @Test func unreadableFolderKeepsContentWhileSomethingIsPinned() async throws {
+        let store = try open()
+        let pinned = try await store.createFolder(named: "A", in: nil)
+        let damaged = try await store.createFolder(named: "B", in: pinned.id)
+        let inner = try await store.createFolder(named: "C", in: damaged.id)
+        let files = try await importFiles(["a.jpg", "b.jpg"], to: store, into: inner.id)
+        let outside = try await importFiles(["c.jpg"], to: store)
+        try await store.pin(pinned.id)
+        await store.close()
+        let entryNames = try vault.query("SELECT key FROM outbox WHERE kind = 'entry' ORDER BY sequence")
+        _ = try vault.query("UPDATE entries SET sealed = x'01' WHERE record_name = ?", entryNames[1])
+
+        let reopened = try open(limit: 0)
+        #expect(await reopened.unreadableEntryCount == 1)
+        #expect(try await states(of: files + outside, in: reopened) == [.onDevice, .onDevice, .inCloudOnly])
+        #expect(try await reopened.usage().cacheBytes == 0)
+        // In the trash no pin counts, whatever is above.
+        try await reopened.moveToTrash(files[0].id)
+        #expect(try await states(of: files, in: reopened) == [.inCloudOnly, .onDevice])
+        try await reopened.release(pinned.id)
+        #expect(try await states(of: files, in: reopened) == [.inCloudOnly, .inCloudOnly])
+    }
+
+    /// A folder deleted on another device leaves files whose parent will never appear.
+    @Test func missingFolderDoesNotKeepContent() async throws {
+        let store = try open()
+        let folder = try await store.createFolder(named: "A", in: nil)
+        try await store.pin(folder.id)
+        let file = try await importFiles(["a.jpg"], to: store, into: folder.id)[0]
+        let orphan = try await importFiles(["b.jpg"], to: store)[0]
+        try await store.setParent(FileID(), of: orphan.id)
+        try await store.setConfiguration(Self.limit(0))
+        #expect(try await states(of: [file, orphan], in: store) == [.onDevice, .inCloudOnly])
+    }
+
     @Test func keepEverythingLocalReleasesNothing() async throws {
         let store = try open(limit: 0, keepEverythingLocal: true)
         let files = try await importFiles(["a.jpg", "b.jpg"], to: store)
@@ -251,7 +287,11 @@ import Testing
         let store = try open()
         let folder = try await store.createFolder(named: "A", in: nil)
         let files = try await importFiles(["a.jpg", "b.jpg"], to: store, into: folder.id, uploaded: false)
-        try await loseChunks(Array(0..<10), of: files[0], in: store)
+        // One lost chunk is enough, the file can no longer be put together.
+        try await loseChunks([3], of: files[0], in: store)
+        #expect(try await states(of: files, in: store) == [.missing, .onDevice])
+        #expect(try await store.status(of: folder.id).state == .missing)
+        try await loseChunks([0, 1, 2, 4, 5, 6, 7, 8, 9], of: files[0], in: store)
         #expect(try await states(of: files, in: store) == [.missing, .onDevice])
         #expect(try await store.status(of: folder.id).state == .missing)
         // It is not in iCloud, so there is nothing to download.
@@ -360,6 +400,11 @@ extension CacheTests {
 }
 
 extension VaultStore {
+    /// Also a parent that does not exist, as after concurrent changes on two devices.
+    fileprivate func setParent(_ parent: FileID, of id: FileID) throws {
+        _ = try update(storedEntry(id)) { $0.parentID = parent }
+    }
+
     /// Only the rows, `last_use` counts from 1.
     fileprivate func addDownloadedFiles(
         count: Int, chunksEach: Int, chunkBytes: Int64, into folder: FileID
