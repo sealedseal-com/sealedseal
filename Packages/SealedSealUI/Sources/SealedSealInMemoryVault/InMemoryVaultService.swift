@@ -39,6 +39,7 @@ public actor InMemoryVaultService: VaultService {
         failures[operation] = error
     }
 
+    /// Also decides which chunks can be read; those of a partial file are the first ones.
     public func setStatus(_ status: ItemStatus, of id: FileID) {
         statuses[id] = status
     }
@@ -128,8 +129,13 @@ public actor InMemoryVaultService: VaultService {
 
     public func usage() throws -> StorageUsage {
         try checkUnlocked()
-        let bytes = contents.values.reduce(Int64(0)) { $0 + Int64($1.count) }
-        return StorageUsage(vaultBytes: bytes, localBytes: bytes)
+        var usage = (vault: Int64(0), local: Int64(0))
+        for (id, content) in contents {
+            let size = Int64(content.count)
+            usage.vault += size
+            usage.local += min(size, Int64(localChunkCount(of: id)) * Int64(chunkSize))
+        }
+        return StorageUsage(vaultBytes: usage.vault, localBytes: usage.local)
     }
 
     // MARK: Changes
@@ -183,8 +189,8 @@ public actor InMemoryVaultService: VaultService {
 
     public func export(_ id: FileID, to target: URL) throws {
         try failIfAsked(.export)
-        _ = try item(id)
-        guard let content = contents[id] else { throw VaultError.itemNotFound }
+        let entry = try item(id)
+        let content = try content(of: entry, in: 0..<(entry.layout?.plaintextLength ?? 0))
         do { try content.write(to: target, options: .atomic) } catch { throw VaultError.exportFailed }
     }
 
@@ -239,10 +245,16 @@ public actor InMemoryVaultService: VaultService {
     fileprivate func read(_ range: Range<Int64>, of entry: CatalogEntry, session: Int) throws -> Data {
         guard isUnlocked, session == self.session else { throw VaultError.locked }
         try failIfAsked(.read)
+        return try content(of: entry, in: range)
+    }
+
+    /// Refuses a range that touches a chunk which is not on the device or is damaged.
+    private func content(of entry: CatalogEntry, in range: Range<Int64>) throws -> Data {
         guard let content = contents[entry.id], let layout = entry.layout else { throw VaultError.itemNotFound }
         guard range.lowerBound >= 0, range.upperBound <= Int64(content.count) else { throw VaultError.invalidRange }
         guard !range.isEmpty else { return Data() }
         let chunks = layout.chunkIndex(forOffset: range.lowerBound)...layout.chunkIndex(forOffset: range.upperBound - 1)
+        guard chunks.upperBound < localChunkCount(of: entry.id) else { throw VaultError.contentNotLocal }
         if let damaged = damagedChunks[entry.id]?.filter(chunks.contains).min() {
             throw VaultError.contentDamaged(chunk: damaged)
         }
@@ -264,6 +276,14 @@ public actor InMemoryVaultService: VaultService {
             name.utf8.count <= 255
         else { throw VaultError.invalidName }
         return name
+    }
+
+    private func localChunkCount(of id: FileID) -> Int {
+        switch statuses[id]?.state {
+        case .onDevice, nil: entries[id]?.layout?.chunkCount ?? 0
+        case .partial(let localChunks, _): localChunks
+        case .inCloudOnly, .missing: 0
+        }
     }
 
     private func failIfAsked(_ operation: Operation) throws {

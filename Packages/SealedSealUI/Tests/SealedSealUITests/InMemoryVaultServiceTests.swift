@@ -110,4 +110,40 @@ import Testing
         try await vault.unlock(password: "correct")
         await #expect(throws: VaultError.locked) { try await reader.read(0..<1) }
     }
+
+    @Test func usageFollowsStatus() async throws {
+        let vault = try await unlockedVault()
+        let states: [LocalState] = [.onDevice, .partial(localChunks: 2, totalChunks: 3), .inCloudOnly, .missing]
+        for state in states {
+            let file = try await vault.addFile(named: "a.mov", content: Data(count: 3000))
+            await vault.setStatus(ItemStatus(state: state), of: file.id)
+        }
+        #expect(try await vault.usage() == StorageUsage(vaultBytes: 12_000, localBytes: 3000 + 2048))
+        let partial = try #require(try await vault.children(of: nil).first { $0.name == "a 2.mov" })
+        let reader = try await vault.openContent(partial.id)
+        #expect(try await reader.read(0..<2048).count == 2048)
+        await #expect(throws: VaultError.contentNotLocal) { try await reader.read(0..<2049) }
+    }
+
+    @Test func damagedFileIsNotExported() async throws {
+        let vault = try await unlockedVault()
+        let file = try await vault.addFile(named: "a.mov", content: Data(count: 3000))
+        await vault.damageChunk(1, of: file.id)
+        let target = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        await #expect(throws: VaultError.contentDamaged(chunk: 1)) { try await vault.export(file.id, to: target) }
+        #expect(!FileManager.default.fileExists(atPath: target.path))
+    }
+
+    @Test func cancelledImportLeavesNothing() async throws {
+        let vault = try await unlockedVault()
+        let source = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".txt")
+        try Data("made up".utf8).write(to: source)
+        defer { try? FileManager.default.removeItem(at: source) }
+        let task = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await vault.importFile(at: source, into: nil) { _ in }
+        }
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(try await vault.children(of: nil).isEmpty)
+    }
 }
