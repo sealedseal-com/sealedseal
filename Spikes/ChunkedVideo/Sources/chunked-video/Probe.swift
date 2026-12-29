@@ -15,6 +15,9 @@ final class Probe {
     private(set) var stalls = 0
     private let segmentFrames: Int
     private let abandonsOnSeek: Bool
+    /// Play as soon as the first picture is there. Turning off `automaticallyWaitsToMinimizeStalling` instead is not
+    /// usable: the player then pauses when it runs out of data and never continues by itself.
+    let startsImmediately: Bool
     private var observer: NSObjectProtocol?
 
     init(store: SealedStore, link: SimulatedLink?, test: Case) {
@@ -24,6 +27,7 @@ final class Probe {
         loader = PlayerLoader(reader: reader, fileType: UTType(test.type)!, chunksPerRequest: test.chunksPerRequest)
         player.isMuted = true
         player.preventsDisplaySleepDuringVideoPlayback = false
+        startsImmediately = test.immediate
         observer = NotificationCenter.default.addObserver(
             forName: AVPlayerItem.playbackStalledNotification, object: nil, queue: .main
         ) { [weak self] _ in self?.stalls += 1 }
@@ -53,7 +57,10 @@ final class Probe {
             spin(0.002)
             guard let time = nextFrameTime(), time > target - 0.04, time < target + 5 else { continue }
             let elapsed = CACurrentMediaTime() - start
-            if timing.frame == nil { timing.frame = elapsed }
+            if timing.frame == nil {
+                timing.frame = elapsed
+                if startsImmediately { player.playImmediately(atRate: 1) }
+            }
             if time >= target + 0.1 {
                 timing.running = elapsed
                 break

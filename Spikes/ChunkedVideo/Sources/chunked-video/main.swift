@@ -3,7 +3,7 @@ import ChunkedVideoKit
 import CryptoKit
 import UniformTypeIdentifiers
 
-// chunked-video [size in MB] [latency ms] [Mbit/s]
+// chunked-video [size in MB] [latency ms] [Mbit/s] [only cases whose name starts with this text]
 // Generates the test videos in a temporary folder, measures every case in a fresh child process
 // (so that start time and peak memory are not affected by the previous one) and deletes the folder.
 
@@ -38,6 +38,8 @@ struct Case: Codable {
     var megabitsPerSecond: Double?
     var chunksPerRequest: Int? = 2
     var faults = false
+    /// Start as soon as there is a picture instead of waiting for a reserve of data.
+    var immediate = false
 }
 
 func describe(_ requests: ArraySlice<PlayerLoader.Request>) -> String {
@@ -79,6 +81,9 @@ func measureSeeks(_ name: String, _ probe: Probe, count: Int, target: (Int, Doub
     var timings: [Probe.Timing] = []
     var chunks: [Int] = []
     var delivered: [Double] = []
+    var advanced: [Double] = []
+    // An immediate start could be paid for by stalls right after it, so let it play longer.
+    let pause = probe.startsImmediately ? 3 : 0.5
     for index in 0..<count {
         let position = target(index, probe.player.currentTime().seconds)
         let chunksBefore = probe.reader.fetched.count
@@ -95,11 +100,12 @@ func measureSeeks(_ name: String, _ probe: Probe, count: Int, target: (Int, Doub
                 "  \(name) to \(format(position)): \(format(timing.running)) s, chunks \(new),"
                     + " \(describe(log[logBefore.count...])); \(probe.state)")
         }
-        _ = probe.play(for: 0.5)
+        advanced.append(probe.play(for: pause))
     }
     print("  \(name), first frame: \(summary(timings.map(\.frame)))")
     print("  \(name), running: \(summary(timings.map(\.running)))")
     print("  \(name), all: \(timings.map { format($0.running) }.joined(separator: " "))")
+    print("  \(name), playback in the following \(pause) s: \(advanced.map { format($0) }.joined(separator: " "))")
     print("  \(name), chunks until running: \(chunks), MiB \(delivered.map { format($0) }.joined(separator: " "))")
 }
 
@@ -203,7 +209,7 @@ func run(_ tests: [Case], key: SymmetricKey) throws {
     }
 }
 
-func runAll(megabytes: Int, latency: Double, speed: Double) async throws {
+func runAll(megabytes: Int, latency: Double, speed: Double, only: String?) async throws {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent("chunked-video-\(getpid())")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: folder) }
@@ -221,7 +227,8 @@ func runAll(megabytes: Int, latency: Double, speed: Double) async throws {
         Variant(name: "MP4, index at the beginning", type: .mp4, indexFirst: true),
         Variant(name: "MOV, index at the end", type: .mov, indexFirst: false),
     ]
-    for (number, variant) in variants.prefix(quick ? 1 : 3).enumerated() {
+    for (number, variant) in variants.prefix(quick ? 1 : 3).enumerated()
+    where only?.hasPrefix(variant.name) ?? true {
         let plain = folder.appendingPathComponent("plain")
         try await TestVideo.assemble(
             segment, times: times, to: plain, type: variant.type, indexFirst: variant.indexFirst)
@@ -243,6 +250,10 @@ func runAll(megabytes: Int, latency: Double, speed: Double) async throws {
         cloud.megabitsPerSecond = speed
         var tests = [local, cloud]
         if number == 0 {
+            var immediate = cloud
+            immediate.name += ", immediate start"
+            immediate.immediate = true
+            tests.append(immediate)
             cloud.name += ", no request limit, nothing abandoned"
             cloud.chunksPerRequest = nil
             tests.append(cloud)
@@ -253,6 +264,7 @@ func runAll(megabytes: Int, latency: Double, speed: Double) async throws {
             try FileManager.default.copyItem(at: sealed, to: damaged)
             tests.append(faults)
         }
+        if let only { tests.removeAll { !$0.name.hasPrefix(only) } }
         try run(tests, key: key)
         try? FileManager.default.removeItem(at: damaged)
         try FileManager.default.removeItem(at: sealed)
@@ -266,5 +278,6 @@ if arguments.count == 3, arguments[1] == "--child" {
     let numbers = arguments.dropFirst().compactMap(Double.init)
     try await runAll(
         megabytes: numbers.isEmpty ? 2048 : Int(numbers[0]), latency: numbers.count > 1 ? numbers[1] : 100,
-        speed: numbers.count > 2 ? numbers[2] : 50)
+        speed: numbers.count > 2 ? numbers[2] : 50,
+        only: arguments.count > 4 ? arguments[4] : nil)
 }
