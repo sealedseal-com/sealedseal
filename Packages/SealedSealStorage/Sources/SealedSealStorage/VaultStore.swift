@@ -41,7 +41,8 @@ public actor VaultStore {
     let root: URL
     let fileSystem: any FileSystem
     let chunks: ChunkStore
-    let configuration: StorageConfiguration
+    /// Change it through `setConfiguration`, which applies the limit.
+    var configuration: StorageConfiguration
     let now: @Sendable () -> Date
     let chunkSize: Int
     nonisolated let session = Session()
@@ -168,12 +169,15 @@ extension VaultStore {
             guard try database.rows("SELECT 1 FROM meta UNION ALL SELECT 1 FROM entries LIMIT 1").isEmpty else {
                 throw StorageError.vaultAlreadyExists
             }
-            try store(header, in: database)
+            // `Self`, because older compilers would take the constant below for it.
+            try Self.store(header, in: database)
         }
-        return VaultStore(
+        let store = VaultStore(
             root: root, database: database, vaultKey: vaultKey, configuration: configuration,
             environment: environment,
             contents: (CatalogIndex(), 0))
+        store.applyCacheLimitAfterReading()
+        return store
     }
 
     /// Removes what an interrupted import left behind and decrypts the catalog into memory.
@@ -201,9 +205,22 @@ extension VaultStore {
                 known: storedChunks(in: database))
         }
         let contents = try readCatalog(in: database, vaultKey: vaultKey)
-        return VaultStore(
+        // Only bookkeeping, which must not prevent opening the vault.
+        try? enforceCacheLimit(
+            configuration, in: database, contents: contents,
+            chunks: ChunkStore(root: root, fileSystem: environment.fileSystem), isOpen: { _ in false })
+        let store = VaultStore(
             root: root, database: database, vaultKey: vaultKey, configuration: configuration,
             environment: environment, contents: contents)
+        store.applyCacheLimitAfterReading()
+        return store
+    }
+
+    /// The cache limit skips files that are being read, so it is applied again when the last reader is gone.
+    private nonisolated func applyCacheLimitAfterReading() {
+        session.setOnLastRelease { [weak self] _ in
+            Task { [weak self] in await self?.applyCacheLimit() }
+        }
     }
 
     /// The header needed to unlock the vault, `nil` when there is no vault. Creates nothing.

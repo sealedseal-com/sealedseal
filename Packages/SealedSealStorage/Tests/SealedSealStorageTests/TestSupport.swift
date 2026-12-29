@@ -1,11 +1,13 @@
 import Foundation
+import SealedSealCore
+import Testing
 
 @testable import SealedSealStorage
 
 struct TestError: Error {}
 
 /// A new directory in the temporary directory, removed when the instance goes away.
-final class TemporaryDirectory {
+final class TemporaryDirectory: Sendable {
     let url: URL
 
     init() throws {
@@ -24,5 +26,88 @@ extension Database {
     /// The first column of the first row.
     func value(_ sql: String, _ values: [SQLValue] = []) throws -> SQLValue? {
         try rows(sql, values).first?.first
+    }
+}
+
+/// A vault in a temporary directory together with made-up source files.
+struct TestVault {
+    static let password = "password"
+    static let configuration = StorageConfiguration(cacheLimitBytes: 1_000_000, keepEverythingLocal: false)
+    static let chunkSize = 1024
+
+    let root: URL
+    let vaultKey: VaultKey
+    private let directory: TemporaryDirectory
+    private let header: VaultHeader
+
+    init() throws {
+        directory = try TemporaryDirectory()
+        root = directory.url.appending(path: "Vault")
+        // Weak parameters, only to keep the tests quick.
+        let kdf = KDFParameters(salt: KDFParameters.standard().salt, opsLimit: 1, memLimitBytes: 8 * 1024 * 1024)
+        let vault = try VaultHeader.create(password: Self.password, kdf: kdf)
+        (header, vaultKey) = (vault.header, vault.vaultKey)
+    }
+
+    func create(chunkSize: Int = Self.chunkSize) throws -> VaultStore {
+        try VaultStore.create(
+            at: root, header: header, vaultKey: vaultKey, configuration: Self.configuration,
+            environment: StorageEnvironment(chunkSize: chunkSize))
+    }
+
+    func open(fileSystem: any FileSystem = PosixFileSystem()) throws -> VaultStore {
+        try VaultStore.open(
+            at: root, vaultKey: vaultKey, configuration: Self.configuration,
+            environment: StorageEnvironment(fileSystem: fileSystem, chunkSize: Self.chunkSize))
+    }
+
+    /// Creates a source file with random content.
+    func makeSource(_ name: String, length: Int) throws -> URL {
+        let sources = directory.url.appending(path: "sources")
+        try FileManager.default.createDirectory(at: sources, withIntermediateDirectories: true)
+        let url = sources.appending(path: name)
+        var generator = SystemRandomNumberGenerator()
+        try Data((0..<length).map { _ in UInt8.random(in: .min ... .max, using: &generator) }).write(to: url)
+        return url
+    }
+
+    /// Through a second connection, so also what an open vault has really stored.
+    func query(_ sql: String, _ values: [SQLValue] = []) throws -> [[SQLValue]] {
+        let database = try Database(url: root.appending(path: "catalog.sqlite"), create: false)
+        defer { database.close() }
+        return try database.rows(sql, values)
+    }
+
+    /// Names in a directory of the vault, a missing one is empty.
+    func names(in path: String) throws -> [String] {
+        let url = root.appending(path: path)
+        guard FileManager.default.fileExists(atPath: url.path) else { return [] }
+        return try PosixFileSystem().names(in: url).sorted()
+    }
+
+    /// Reads the content through a newly opened vault, so only what is really stored.
+    func storedPlaintext(_ entry: CatalogEntry) async throws -> Data {
+        let layout = try #require(entry.layout)
+        let store = try open()
+        let content = try await store.openContent(entry.id).read(0..<layout.plaintextLength)
+        await store.close()
+        return content
+    }
+
+    /// Everything an import may change, to compare the states before and after it. Without `last_use`, which changes
+    /// also by reading.
+    func snapshot() throws -> Snapshot {
+        Snapshot(
+            rows: try [
+                "* FROM entries", "file_id, chunk_count, uploaded FROM contents", "* FROM chunks", "* FROM outbox",
+            ].map { try query("SELECT \($0) ORDER BY 1, 2") },
+            chunks: try names(in: "chunks").map { [$0] + (try names(in: "chunks/\($0)")) },
+            staging: try names(in: "staging"))
+    }
+
+    struct Snapshot: Equatable {
+        let rows: [[[SQLValue]]]
+        let chunks: [[String]]
+        let staging: [String]
     }
 }
