@@ -171,7 +171,7 @@ import Testing
     /// Success means changed and a failure means unchanged, wherever the lock comes.
     @Test func lockDuringChangeLeavesOneValidPassword() async throws {
         let (derivations, continuation) = AsyncStream.makeStream(of: Void.self)
-        do { _ = try await service().createVault(password: password) }
+        do { _ = try await self.service().createVault(password: password) }
         let service = StoredVaultService(
             root: place.root,
             hasher: FastHasher {
