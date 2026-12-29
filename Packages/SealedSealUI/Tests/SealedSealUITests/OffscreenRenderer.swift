@@ -11,10 +11,11 @@ import SwiftUI
         .map { URL(filePath: $0, directoryHint: .isDirectory) }
 
     static func render(
-        _ view: some View, named name: String, size: CGSize = CGSize(width: 1280, height: 800)
+        _ view: some View, named name: String, size: CGSize = CGSize(width: 1280, height: 800),
+        languages: [String] = ["en", "cs"]
     ) async throws {
         guard let directory else { return }
-        for language in ["en", "cs"] {
+        for language in languages {
             let host = NSHostingView(
                 rootView: view.environment(\.locale, Locale(identifier: language))
                     .environment(\.colorScheme, .dark).frame(width: size.width, height: size.height))
