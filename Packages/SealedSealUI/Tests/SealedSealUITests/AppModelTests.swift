@@ -129,6 +129,26 @@ import Testing
         #expect(isUnlocked(model))
     }
 
+    @Test func leavingOldViewerKeepsNewOne() async throws {
+        let service = InMemoryVaultService(password: password)
+        let model = await startedModel(service)
+        let unlock = try unlockModel(model)
+        unlock.password = password
+        await unlock.submit()
+        guard case .unlocked(let browser) = model.phase else { throw WrongPhase() }
+        let file = try await service.addFile(named: "a.txt", content: Data("made up".utf8))
+        await browser.reload()
+        await browser.open(file.id)
+        let old = try #require(model.viewer)
+        await browser.open(file.id)
+        let new = try #require(model.viewer)
+        // Its view disappears only after the new one is open.
+        old.leave()
+        #expect(model.viewer === new)
+        new.leave()
+        #expect(model.viewer == nil)
+    }
+
     @Test func lockClosesViewerAndBrowser() async throws {
         let service = InMemoryVaultService(password: password)
         let model = await startedModel(service)

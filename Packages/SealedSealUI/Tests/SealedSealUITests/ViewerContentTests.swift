@@ -105,37 +105,115 @@ import UniformTypeIdentifiers
         model.close()
     }
 
-    @Test func playerDecodesFrames() async throws {
-        // The colors move after 5 seconds, so a frame from another time is found.
-        let content = try await VideoViewerTests.makeVideo { context, size, frame in
-            Sample.draw(in: context, size: size, shift: frame < 50 ? 0 : 1)
+    // MARK: Video
+
+    /// 10 seconds, about 20 MB. Every second has the colors in other quarters; noise around them gives the file a
+    /// realistic size.
+    private static let video = Task {
+        try await VideoViewerTests.makeVideo { context, size, frame in
+            if let data = context.data { arc4random_buf(data, context.bytesPerRow * context.height) }
+            let patches = [0.25, 0.75].flatMap { left in
+                [0.25, 0.75].map { top in
+                    CGRect(x: size.width * left - 160, y: size.height * top - 90, width: 320, height: 180)
+                }
+            }
+            context.clip(to: patches)
+            Sample.draw(in: context, size: size, shift: frame / 10)
         }
-        let model = try await open("a.mov", content)
-        await model.load()
-        guard case .video(let video) = model.content else { return #expect(Bool(false), "\(model.content)") }
+    }
+
+    /// Every read takes long, as when many chunks are decrypted on a busy computer.
+    private struct SlowReader: ContentReader {
+        let reader: any ContentReader
+        let delay: Duration
+        var entry: CatalogEntry { reader.entry }
+
+        func read(_ range: Range<Int64>) async throws -> Data {
+            try await Task.sleep(for: delay)
+            return try await reader.read(range)
+        }
+    }
+
+    private struct Playback {
+        let video: VideoPlayerModel
         let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
         ])
-        try #require(video.player.currentItem).add(output)
-        try await wait { video.isReady }
-        for (seconds, shift) in [(8.0, 1), (2, 0)] {
-            video.seek(to: seconds)
-            let time = CMTime(seconds: seconds, preferredTimescale: 600)
-            var frame: Pixels?
-            try await wait {
-                guard abs(video.player.currentTime().seconds - seconds) < 0.01,
-                    output.hasNewPixelBuffer(forItemTime: time),
-                    let buffer = output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil)
-                else { return false }
-                let picture = CIImage(cvPixelBuffer: buffer)
-                frame = try CIContext().createCGImage(picture, from: picture.extent).map(Pixels.init)
-                return true
+        let drawing = CIContext()
+    }
+
+    private func play(delay: Duration) async throws -> Playback {
+        let vault = InMemoryVaultService(password: "made up", chunkSize: 1 << 20)
+        try await vault.unlock(password: "made up")
+        let entry = try await vault.addFile(named: "a.mov", content: await Self.video.value)
+        let reader = SlowReader(reader: try await vault.openContent(entry.id), delay: delay)
+        let playback = Playback(video: VideoPlayerModel(reader: reader) { Issue.record($0) })
+        try #require(playback.video.player.currentItem).add(playback.output)
+        try await wait { playback.video.isReady }
+        return playback
+    }
+
+    /// Waits for the end of the seek and then for the frame of that time. `currentTime()` changes before the seek
+    /// ends, and until then the output still offers the previous frame as a new one.
+    private func expectFrame(
+        at seconds: Double, in playback: Playback, location: SourceLocation = #_sourceLocation
+    ) async throws {
+        let (player, output) = (playback.video.player, playback.output)
+        try await wait(at: location) { !playback.video.isSeeking }
+        #expect(abs(player.currentTime().seconds - seconds) < 0.01, sourceLocation: location)
+        #expect(playback.video.time == seconds, sourceLocation: location)
+        let index = min(Int(seconds * 10), 99)
+        var shownAt = CMTime.invalid
+        var found: CVPixelBuffer?
+        let end = ContinuousClock.now + .seconds(20)
+        while found == nil, ContinuousClock.now < end {
+            let buffer = output.copyPixelBuffer(forItemTime: player.currentTime(), itemTimeForDisplay: &shownAt)
+            if let buffer, abs(shownAt.seconds - Double(index) / 10) < 0.05 {
+                found = buffer
+            } else {
+                try await Task.sleep(for: .milliseconds(10))
             }
-            let pixels = try #require(frame)
-            #expect(pixels.width == 1280 && pixels.height == 720)
-            #expect(Sample.isShown(in: pixels, shift: shift), "\(seconds) s")
         }
-        model.close()
+        let item = player.currentItem
+        let state = """
+            \(seconds) s: time \(player.currentTime().seconds), last frame \(shownAt.seconds), \
+            status \(item?.status.rawValue ?? -1), error \(String(describing: item?.error)), \
+            seeking \(playback.video.isSeeking), new \(output.hasNewPixelBuffer(forItemTime: player.currentTime()))
+            """
+        let picture = CIImage(cvPixelBuffer: try #require(found, "\(state)", sourceLocation: location))
+        let image = try #require(playback.drawing.createCGImage(picture, from: picture.extent))
+        #expect(image.width == 1280 && image.height == 720, sourceLocation: location)
+        #expect(try Sample.isShown(in: Pixels(image), shift: index / 10), "\(state)", sourceLocation: location)
+    }
+
+    @Test func playerDecodesFrames() async throws {
+        let playback = try await play(delay: .zero)
+        for seconds in [8.0, 2, 5.5] {
+            playback.video.seek(to: seconds)
+            try await expectFrame(at: seconds, in: playback)
+        }
+        playback.video.close()
+    }
+
+    /// Seeks that come while the previous one still waits for chunks end at the last position, with its picture.
+    @Test func quickSeeksWithSlowReadsEndAtLastPosition() async throws {
+        let playback = try await play(delay: .milliseconds(60))
+        let video = playback.video
+        for targets in [[2.0, 7, 4, 8], [1, 9.5, 3], [6, 10], [0]] {
+            for target in targets {
+                video.seek(to: target)
+                // Sometimes the player already asks for the chunks of the position that is being left.
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            try await expectFrame(at: try #require(targets.last), in: playback)
+        }
+        // Playback asked for during a slow seek starts at its target.
+        video.seek(to: 5)
+        video.togglePlayback()
+        try await wait { !video.isSeeking }
+        #expect(video.player.currentTime().seconds > 4.99)
+        try await wait { video.isPlaying && video.time > 5.2 }
+        video.close()
     }
 }
 #endif

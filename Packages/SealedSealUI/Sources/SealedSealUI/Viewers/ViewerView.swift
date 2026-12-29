@@ -22,7 +22,8 @@ public struct ViewerView: View {
         .foregroundStyle(Theme.Colors.textPrimary)
         .background(Theme.Colors.player)
         .task { await model.load() }
-        .onDisappear { model.close() }
+        // Also when the window closes: a closed viewer would stay blank in the next one.
+        .onDisappear { model.leave() }
     }
 
     private var header: some View {

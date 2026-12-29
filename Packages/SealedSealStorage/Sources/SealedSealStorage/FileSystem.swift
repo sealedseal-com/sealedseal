@@ -61,9 +61,35 @@ struct PosixFileSystem: FileSystem {
     }
 
     func remove(_ url: URL) throws {
-        guard removefile(url.path, nil, removefile_flags_t(REMOVEFILE_RECURSIVE)) != 0 else { return }
-        let code = errno
-        guard code == ENOENT else { throw StorageError(errno: code) }
+        // Not `removefile`, which the SDK of macOS 26 does not offer to Swift. `FTS_PHYSICAL` never follows a symbolic
+        // link, `FTS_NOCHDIR` keeps the current directory of the process.
+        let tree = url.path.withCString { path -> UnsafeMutablePointer<FTS>? in
+            var paths = [UnsafeMutablePointer(mutating: path), nil]
+            return fts_open(&paths, FTS_PHYSICAL | FTS_NOCHDIR, nil)
+        }
+        guard let tree else { throw StorageError(errno: errno) }
+        defer { fts_close(tree) }
+        while true {
+            errno = 0
+            guard let item = fts_read(tree) else {
+                let code = errno
+                guard code == 0 else { throw StorageError(errno: code) }
+                return
+            }
+            let code: Int32
+            switch Int32(item.pointee.fts_info) {
+            case FTS_D:
+                // Comes again as `FTS_DP`, after its content.
+                continue
+            case FTS_DP:
+                code = rmdir(item.pointee.fts_accpath) == 0 ? 0 : errno
+            case FTS_DNR, FTS_ERR, FTS_NS:
+                code = item.pointee.fts_errno
+            default:
+                code = unlink(item.pointee.fts_accpath) == 0 ? 0 : errno
+            }
+            guard code == 0 || code == ENOENT else { throw StorageError(errno: code) }
+        }
     }
 
     func read(_ url: URL) throws -> Data {
