@@ -136,6 +136,19 @@ import Testing
         #expect(try await open().children(of: nil).count == 1)
     }
 
+    @Test func wrongKeyIsReportedDespiteUnsupportedEntry() async throws {
+        let store = try create()
+        for name in ["a", "b"] { _ = try await store.createFolder(named: name, in: nil) }
+        await store.close()
+        let newer = Data([2]) + Data(count: 100)
+        try execute("INSERT INTO entries VALUES (?, ?)", [.text("newer"), .blob(newer)])
+
+        #expect(throws: StorageError.wrongVaultKey) {
+            try VaultStore.open(at: root, vaultKey: VaultKey(), configuration: Self.configuration)
+        }
+        #expect(try await open().children(of: nil).count == 2)
+    }
+
     @Test func damagedEntryDoesNotBlockVault() async throws {
         let store = try create()
         for name in ["a", "b", "c"] { _ = try await store.createFolder(named: name, in: nil) }
