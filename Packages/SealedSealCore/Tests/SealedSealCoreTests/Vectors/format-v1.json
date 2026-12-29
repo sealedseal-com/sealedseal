@@ -1,0 +1,20 @@
+{
+  "catalogKey" : "6fccc76ad49f1969e6d6b826a2f3761c635726bf2c54bd638aa1249738969587",
+  "fileKey" : "7aab5479af7c6a4932cd688f2c2e9a9c1ba68a9fd8c7a23a46317aec8f59da77",
+  "header" : {
+    "kdf" : {
+      "memLimitBytes" : 8388608,
+      "opsLimit" : 1,
+      "salt" : "AgICAgICAgICAgICAgICAg=="
+    },
+    "vaultID" : "00000000-0000-0000-0000-000000000001",
+    "version" : 1,
+    "wrappedByPassword" : "Q4LQZ2nxGFU5Uqr5+6uDy1DDCKQ1fHfB/FhbphZVDEP7wum/Z5RfRV9h0TThEVN68hX38Vt0774MGheE",
+    "wrappedByRecovery" : "mtil0WflNNbWWoyoqOm/3du9wPYzCsuqoLEtMOa85DFE64/w9+B2//ZwDa1CMpL+39K+XtoVlg4qnztt"
+  },
+  "passwordKey" : "dedbc895f2fa2d930b7343b89d46299ada18fa13f78e822f666f46c224d82c42",
+  "recoveryKey" : "a750b31a98a8d17253a2c6a97e71f8ae638297cec3006dbabb6ac36a265b61d0",
+  "sealedChunk" : "016439e38abfad6b28e685541b0c12c2636ebda561d784041cfa22a3b3ec26a2d4b5101ae90f4e",
+  "sealedEntry" : "01e195d25a797021605d059db972a9eaf467fdeaaf5b6f78f5d7c094659b94143f9376619fb0b6d5619594822a9bb9b2ebc71c116e485f065629510b5a3688353e3a018b93d026167419e1e583456b229f81efdcb597d73b934877c830fe191c76f20b3f941aac3f3ef2a386806f1ee613afbb59410a31eb124cecb041b5a72b1c0d498e24a0f7d9eabb7d8c77e00475ff17491ef3d9643a4576b76294a149d6749248acd11cf0818bf01bb5c934224b7c4d4ebb35af68a1dc07d42cab55ae52a736edf58de532a737ecb4291263cb41e5af90c0e215bafc161218bb5c7b4a77fc0749bd2a8381bd265f744d6bb99c36ee9ac15bc27908473e5832b372677aeb24a9a4bfabc38bb02cd76e97f889e909493c2cb69701333c40f9c5803b9579c8ffbe070dc0d2",
+  "thumbnailKey" : "9b702ed89a4b5bcad7e76b0e4e9d52b66e055a7f6097c8190c642dcf601adbc4"
+}
