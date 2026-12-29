@@ -123,6 +123,15 @@ struct ChunkStore: Sendable {
         }
     }
 
+    /// Whether one chunk is on this device, without listing the others.
+    func isLocal(_ index: Int, of id: FileID) throws -> Bool {
+        var info = stat()
+        guard lstat(directory(of: id).appending(path: String(index)).path, &info) != 0 else { return true }
+        let code = errno
+        guard code == ENOENT else { throw StorageError(errno: code) }
+        return false
+    }
+
     func localIndexes(of id: FileID) throws -> Set<Int> {
         Set(try names(in: directory(of: id)).compactMap(Self.index))
     }
