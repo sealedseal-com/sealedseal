@@ -1,0 +1,264 @@
+import Foundation
+import SealedSealCore
+import SealedSealInMemoryVault
+import Testing
+
+@testable import SealedSealUI
+
+#if os(macOS)
+import AppKit
+#endif
+
+@MainActor @Suite struct LockTests {
+    private struct WrongPhase: Error {}
+
+    private let password = "correct horse battery"
+
+    private func unlockModel(_ model: AppModel) throws -> UnlockModel {
+        guard case .locked(let unlock) = model.phase else { throw WrongPhase() }
+        return unlock
+    }
+
+    private func isUnlocked(_ model: AppModel) -> Bool {
+        if case .unlocked = model.phase { true } else { false }
+    }
+
+    private func unlockedModel(_ service: any VaultService) async throws -> AppModel {
+        let model = AppModel(service: service)
+        await model.start()
+        let unlock = try unlockModel(model)
+        unlock.password = password
+        await unlock.submit()
+        #expect(isUnlocked(model))
+        return model
+    }
+
+    // MARK: AppModel
+
+    @Test func contentDisappearsBeforeKeysAreWiped() async throws {
+        let service = InMemoryVaultService(password: password)
+        let model = try await unlockedModel(service)
+        let locking = model.beginLocking()
+        #expect(!isUnlocked(model))
+        await locking.value
+        await #expect(throws: VaultError.locked) { try await service.children(of: nil) }
+    }
+
+    @Test func lockDropsTypedSecrets() async throws {
+        let model = AppModel(service: InMemoryVaultService(password: password))
+        await model.start()
+        try unlockModel(model).password = "half typed"
+        await model.lock()
+        #expect(try unlockModel(model).password.isEmpty)
+        try unlockModel(model).forgotPassword()
+        await model.lock()
+        _ = try unlockModel(model)
+    }
+
+    /// The service finishes the unlocking only after it was asked to lock.
+    @Test func lockDuringUnlockingWins() async throws {
+        let service = SlowVaultService(InMemoryVaultService(password: password))
+        let model = AppModel(service: service)
+        await model.start()
+        let unlock = try unlockModel(model)
+        unlock.password = password
+        let submitting = Task { await unlock.submit() }
+        await service.waitUntilStarted()
+        await model.lock()
+        await service.finish()
+        await submitting.value
+        #expect(!isUnlocked(model))
+        await waitUntilLocked(service.vault)
+    }
+
+    @Test func newRecoveryKeyStaysVisibleAfterLock() async throws {
+        let service = InMemoryVaultService()
+        let model = AppModel(service: service)
+        await model.start()
+        guard case .setup(let setup) = model.phase else { throw WrongPhase() }
+        setup.newPassword.password = password
+        setup.newPassword.confirmation = password
+        await setup.submit()
+        await model.lock()
+        await #expect(throws: VaultError.locked) { try await service.children(of: nil) }
+        guard case .recoveryKey(let recoveryKey) = model.phase else { throw WrongPhase() }
+        recoveryKey.isWrittenDown = true
+        recoveryKey.confirm()
+        _ = try unlockModel(model)
+    }
+
+    @Test func lockDuringCreationShowsKeyAndLocks() async throws {
+        let service = SlowVaultService(InMemoryVaultService())
+        let model = AppModel(service: service)
+        await model.start()
+        guard case .setup(let setup) = model.phase else { throw WrongPhase() }
+        setup.newPassword.password = password
+        setup.newPassword.confirmation = password
+        let submitting = Task { await setup.submit() }
+        await service.waitUntilStarted()
+        await model.lock()
+        await service.finish()
+        await submitting.value
+        guard case .recoveryKey(let recoveryKey) = model.phase else { throw WrongPhase() }
+        await waitUntilLocked(service.vault)
+        recoveryKey.isWrittenDown = true
+        recoveryKey.confirm()
+        _ = try unlockModel(model)
+    }
+
+    /// The lock that follows a late unlocking runs in its own task.
+    private func waitUntilLocked(_ service: InMemoryVaultService) async {
+        for _ in 0..<500 {
+            do {
+                _ = try await service.children(of: nil)
+                try await Task.sleep(for: .milliseconds(10))
+            } catch { return }
+        }
+        Issue.record("The vault stayed unlocked")
+    }
+
+    // MARK: Inactivity
+
+    private final class Clock {
+        var now = ContinuousClock.now
+        var expiredCount = 0
+    }
+
+    private func withDefaults(_ body: @MainActor (UserDefaults) async throws -> Void) async throws {
+        let name = "SealedSealTests-\(UUID().uuidString)"
+        defer { UserDefaults.standard.removePersistentDomain(forName: name) }
+        try await body(try #require(UserDefaults(suiteName: name)))
+    }
+
+    private func autoLock(_ defaults: UserDefaults, _ clock: Clock) -> AutoLock {
+        AutoLock(defaults: defaults, minute: .seconds(60), now: { clock.now }, onExpire: { clock.expiredCount += 1 })
+    }
+
+    @Test func activityPostponesLock() async throws {
+        try await withDefaults { defaults in
+            let clock = Clock()
+            let lock = autoLock(defaults, clock)
+            #expect(lock.minutes == 5)
+            lock.registerActivity()
+            clock.now += .seconds(299)
+            #expect(!lock.expireIfIdle())
+            lock.registerActivity()
+            clock.now += .seconds(299)
+            #expect(!lock.expireIfIdle())
+            clock.now += .seconds(1)
+            // An activity that comes too late locks instead of postponing.
+            lock.registerActivity()
+            #expect(clock.expiredCount == 1)
+            #expect(!lock.isWaiting)
+            lock.registerActivity()
+            #expect(lock.isWaiting)
+            #expect(clock.expiredCount == 1)
+        }
+    }
+
+    @Test func timeIsStoredAndAppliesAtOnce() async throws {
+        try await withDefaults { defaults in
+            let clock = Clock()
+            let lock = autoLock(defaults, clock)
+            lock.registerActivity()
+            clock.now += .seconds(100)
+            lock.minutes = 1
+            #expect(clock.expiredCount == 0)
+            clock.now += .seconds(60)
+            #expect(lock.expireIfIdle())
+            #expect(autoLock(defaults, clock).minutes == 1)
+            defaults.set(100_000, forKey: "autoLockMinutes")
+            #expect(autoLock(defaults, clock).minutes == 5)
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1))) func waitingEndsByItself() async throws {
+        try await withDefaults { defaults in
+            await withCheckedContinuation { continuation in
+                var lock: AutoLock?
+                lock = AutoLock(
+                    defaults: defaults, minute: .milliseconds(10), now: { .now },
+                    onExpire: {
+                        lock = nil
+                        continuation.resume()
+                    })
+                lock?.registerActivity()
+            }
+        }
+    }
+
+    // MARK: Texts
+
+    @Test func textsOfLockingAreInCatalog() throws {
+        try StringCatalogTests().codeAndCatalogAgree(table: "Lock")
+    }
+
+    // MARK: Mac
+
+    #if os(macOS)
+    /// Made-up notification centers, so nothing really locks or sleeps.
+    private struct Centers {
+        let workspace = NotificationCenter()
+        let distributed = NotificationCenter()
+        let app = NotificationCenter()
+    }
+
+    private func monitor(_ model: AppModel, _ defaults: UserDefaults, _ centers: Centers) -> MacLockMonitor {
+        let monitor = MacLockMonitor(
+            model: model, autoLock: AutoLock(defaults: defaults, onExpire: {}), workspaceCenter: centers.workspace,
+            distributedCenter: centers.distributed, appCenter: centers.app)
+        monitor.observe()
+        return monitor
+    }
+
+    @Test func eventsOfMacLock() async throws {
+        try await withDefaults { defaults in
+            let service = InMemoryVaultService(password: password)
+            let model = try await unlockedModel(service)
+            let centers = Centers()
+            let monitor = monitor(model, defaults, centers)
+            for (center, name) in [
+                (centers.distributed, MacLockMonitor.screenIsLocked),
+                (centers.workspace, NSWorkspace.sessionDidResignActiveNotification),
+                (centers.workspace, NSWorkspace.willSleepNotification),
+            ] {
+                center.post(name: name, object: nil)
+                let unlock = try unlockModel(model)
+                await waitUntilLocked(service)
+                unlock.password = password
+                await unlock.submit()
+                #expect(isUnlocked(model), "\(name)")
+            }
+            withExtendedLifetime(monitor) {}
+        }
+    }
+
+    /// The Mac may sleep as soon as the handler returns.
+    @Test func keysAreWipedBeforeSleep() async throws {
+        try await withDefaults { defaults in
+            let service = SlowVaultService(InMemoryVaultService(password: password))
+            await service.finish()
+            let model = try await unlockedModel(service)
+            let centers = Centers()
+            let monitor = monitor(model, defaults, centers)
+            centers.workspace.post(name: NSWorkspace.willSleepNotification, object: nil)
+            #expect(service.finishedLocks.value == 1)
+            withExtendedLifetime(monitor) {}
+        }
+    }
+
+    @Test func windowIsCoveredWhileAppIsNotActive() async throws {
+        try await withDefaults { defaults in
+            let model = AppModel(service: InMemoryVaultService(password: password))
+            let centers = Centers()
+            let monitor = monitor(model, defaults, centers)
+            #expect(!model.isCovered)
+            centers.app.post(name: NSApplication.willResignActiveNotification, object: nil)
+            #expect(model.isCovered)
+            centers.app.post(name: NSApplication.didBecomeActiveNotification, object: nil)
+            #expect(!model.isCovered)
+            withExtendedLifetime(monitor) {}
+        }
+    }
+    #endif
+}
