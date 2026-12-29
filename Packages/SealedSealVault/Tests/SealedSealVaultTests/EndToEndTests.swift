@@ -211,27 +211,56 @@ import Testing
         _ = try await service.createVault(password: password)
         let source = try makeSource("a.mov", length: 13 << 20).url
 
-        let (started, continuation) = AsyncStream.makeStream(of: Void.self)
-        var iterator = started.makeAsyncIterator()
-        let importing = Task { try await service.importFile(at: source, into: nil) { _ in slowly(continuation) } }
-        await iterator.next()
+        let locked = HeldImport()
+        let importing = Task(executorPreference: locked) {
+            try await service.importFile(at: source, into: nil) { _ in locked.holdAtFirstChunk() }
+        }
+        await locked.waitUntilHeld()
         await service.lock()
+        locked.release()
         await #expect(throws: VaultError.locked) { try await importing.value }
 
         try await service.unlock(password: password)
-        let cancelled = Task { try await service.importFile(at: source, into: nil) { _ in slowly(continuation) } }
-        await iterator.next()
-        cancelled.cancel()
-        await #expect(throws: CancellationError.self) { try await cancelled.value }
+        let cancelled = HeldImport()
+        let cancelling = Task(executorPreference: cancelled) {
+            try await service.importFile(at: source, into: nil) { _ in cancelled.holdAtFirstChunk() }
+        }
+        await cancelled.waitUntilHeld()
+        cancelling.cancel()
+        cancelled.release()
+        await #expect(throws: CancellationError.self) { try await cancelling.value }
         #expect(try await service.children(of: nil).isEmpty)
         #expect(try await service.usage() == StorageUsage(vaultBytes: 0, localBytes: 0))
     }
 }
 
-/// Gives the test time to act before the next chunk.
-private func slowly(_ continuation: AsyncStream<Void>.Continuation) {
-    continuation.yield()
-    Thread.sleep(forTimeInterval: 0.1)
+/// Runs one import on a thread of its own and holds it after the first chunk, until the test has acted.
+///
+/// Holding a thread of the cooperative pool instead could leave none for the test on a machine with few cores.
+private final class HeldImport: TaskExecutor {
+    private let queue = DispatchQueue(label: "EndToEndTests.import")
+    private let gate = DispatchSemaphore(value: 0)
+    private let (held, continuation) = AsyncStream.makeStream(of: Void.self)
+
+    func enqueue(_ job: consuming ExecutorJob) {
+        let job = UnownedJob(job)
+        queue.async { job.runSynchronously(on: self.asUnownedTaskExecutor()) }
+    }
+
+    /// To be called only from the progress of the import on this thread.
+    func holdAtFirstChunk() {
+        dispatchPrecondition(condition: .onQueue(queue))
+        continuation.yield()
+        gate.wait()
+        // The next chunks go through.
+        gate.signal()
+    }
+
+    func waitUntilHeld() async {
+        for await _ in held { return }
+    }
+
+    func release() { gate.signal() }
 }
 
 private final class ProgressRecorder: @unchecked Sendable {
