@@ -136,7 +136,7 @@ private struct FastHasher: PasswordHashing {
     /// The lock arrives while the key is being derived, so it runs right after the unlocking.
     @Test func lockDuringUnlockingWins() async throws {
         let recoveryKey: RecoveryKeyCode
-        do { recoveryKey = try await service().createVault(password: password) }
+        do { recoveryKey = try await self.service().createVault(password: password) }
         let (derivations, continuation) = AsyncStream.makeStream(of: Void.self)
         let service = StoredVaultService(
             root: place.root,
@@ -162,7 +162,7 @@ private struct FastHasher: PasswordHashing {
     }
 
     @Test func damagedHeaderIsReportedAndKept() async throws {
-        do { _ = try await service().createVault(password: password) }
+        do { _ = try await self.service().createVault(password: password) }
         let database = place.root.appending(path: "catalog.sqlite")
         var data = try Data(contentsOf: database)
         while let range = data.range(of: Data("\"vaultID\"".utf8)) {
