@@ -11,6 +11,7 @@ public final class ViewerModel {
         case photo(CGImage)
         case pdf(PDFViewerModel)
         case text(String)
+        case video(VideoPlayerModel)
         case failed(ViewerProblem)
         case closed
     }
@@ -18,6 +19,7 @@ public final class ViewerModel {
     public private(set) var entry: CatalogEntry
     private(set) var content = Content.loading
     var zoom = PhotoZoom()
+    var isFullScreen = false
 
     let folderName: String?
     @ObservationIgnored private let photos: [CatalogEntry]
@@ -62,14 +64,23 @@ public final class ViewerModel {
         case .success(.photo(let image)): content = .photo(image)
         case .success(.pdf(let document)): content = .pdf(PDFViewerModel(document: document))
         case .success(.text(let text)): content = .text(text)
-        case .failure(VaultError.locked):
-            close()
-            onLocked()
-        case .failure(let error):
-            // An unknown error must not show its own text, which could contain a name.
-            let vaultError = error as? VaultError ?? .storage(code: 0)
-            content = .failed(error as? ViewerProblem ?? .vault(vaultError))
+        case .success(.video(let reader)):
+            content = .video(
+                VideoPlayerModel(reader: reader) { [weak self] error in
+                    guard let self, number == self.loadNumber else { return }
+                    self.fail(error)
+                })
+        case .failure(let error): fail(error)
         }
+    }
+
+    private func fail(_ error: any Error) {
+        // Reports only the first error of a video: the player fails again because of it.
+        close()
+        if error as? VaultError == .locked { return onLocked() }
+        // An unknown error must not show its own text, which could contain a name.
+        let vaultError = error as? VaultError ?? .storage(code: 0)
+        content = .failed(error as? ViewerProblem ?? .vault(vaultError))
     }
 
     /// Releases the decrypted content for good. Called when the viewer disappears, which includes locking the vault.
@@ -77,8 +88,14 @@ public final class ViewerModel {
         loadNumber += 1
         loading?.cancel()
         loading = nil
-        if case .pdf(let pdf) = content { pdf.close() }
+        switch content {
+        case .pdf(let pdf): pdf.close()
+        case .video(let video): video.close()
+        default: break
+        }
         content = .closed
+        // The way back must be visible again, for example above an error message.
+        isFullScreen = false
     }
 
     func leave() {

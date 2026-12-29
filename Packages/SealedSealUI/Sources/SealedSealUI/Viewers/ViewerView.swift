@@ -5,7 +5,7 @@ import SwiftUI
 
 /// An open file: the way back, the content and the controls for its type.
 public struct ViewerView: View {
-    private let model: ViewerModel
+    @Bindable private var model: ViewerModel
 
     public init(model: ViewerModel) {
         self.model = model
@@ -13,8 +13,10 @@ public struct ViewerView: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            header
-            Theme.Colors.rowSeparator.frame(height: 1)
+            if !model.isFullScreen {
+                header
+                Theme.Colors.rowSeparator.frame(height: 1)
+            }
             content.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .font(Theme.Fonts.body)
@@ -74,6 +76,8 @@ public struct ViewerView: View {
                 ControlBar(entry: model.entry) { PDFControls(model: pdf) }
             }
             .onReceive(NotificationCenter.default.publisher(for: .PDFViewPageChanged)) { _ in pdf.updatePage() }
+        case .video(let video):
+            VideoView(model: video, isFullScreen: $model.isFullScreen) { FileInfo(entry: model.entry) }
         case .text(let text):
             VStack(spacing: 0) {
                 PlainTextView(text: text).overlay(alignment: .topLeading) { MemoryLabel() }
@@ -84,7 +88,7 @@ public struct ViewerView: View {
 }
 
 /// The only protection label that is always true here: nothing is known about where the picture or sound goes.
-private struct MemoryLabel: View {
+struct MemoryLabel: View {
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: "lock").foregroundStyle(Theme.Colors.accent)
@@ -99,24 +103,33 @@ private struct MemoryLabel: View {
     }
 }
 
-/// The part below the content: the controls and what is known about the file.
-private struct ControlBar<Controls: View>: View {
+/// What is known about the file.
+private struct FileInfo: View {
     let entry: CatalogEntry
-    @ViewBuilder let controls: Controls
 
     private let dateFormat = Date.FormatStyle.dateTime.day().month().year()
     private var size: Int64 { entry.layout?.plaintextLength ?? 0 }
 
     var body: some View {
+        HStack(spacing: 20) {
+            Text(size, format: .byteCount(style: .file))
+            Text(verbatim: (entry.name as NSString).pathExtension.uppercased())
+            Text(.viewers("Added \(entry.createdAt, format: dateFormat)"))
+        }
+        .font(Theme.Fonts.caption)
+        .foregroundStyle(Theme.Colors.textSecondary)
+        .lineLimit(1)
+    }
+}
+
+/// The part below the content.
+private struct ControlBar<Controls: View>: View {
+    let entry: CatalogEntry
+    @ViewBuilder let controls: Controls
+
+    var body: some View {
         HStack(spacing: 12) {
-            HStack(spacing: 20) {
-                Text(size, format: .byteCount(style: .file))
-                Text(verbatim: (entry.name as NSString).pathExtension.uppercased())
-                Text(.viewers("Added \(entry.createdAt, format: dateFormat)"))
-            }
-            .font(Theme.Fonts.caption)
-            .foregroundStyle(Theme.Colors.textSecondary)
-            .lineLimit(1)
+            FileInfo(entry: entry)
             Spacer(minLength: 0)
             controls
         }
@@ -126,7 +139,7 @@ private struct ControlBar<Controls: View>: View {
     }
 }
 
-private struct IconButton: View {
+struct IconButton: View {
     let icon: String
     let title: LocalizedStringResource
     let action: () -> Void
