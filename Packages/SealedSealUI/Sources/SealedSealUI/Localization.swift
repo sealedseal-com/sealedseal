@@ -1,0 +1,12 @@
+import Foundation
+
+// One catalog in `Resources/` per feature; the name of the function is the name of the catalog.
+extension LocalizedStringResource {
+    static func common(_ key: String.LocalizationValue) -> LocalizedStringResource {
+        LocalizedStringResource(key, table: "Common", bundle: .module)
+    }
+
+    static func setup(_ key: String.LocalizationValue) -> LocalizedStringResource {
+        LocalizedStringResource(key, table: "Setup", bundle: .module)
+    }
+}
