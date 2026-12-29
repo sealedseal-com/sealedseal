@@ -124,6 +124,20 @@ import UniformTypeIdentifiers
         #expect(zoom.scale(fit: fit) == PhotoZoom.maximum)
     }
 
+    /// On a Retina display a photo in its own pixels can be smaller than the one that fits the window.
+    @Test func actualPixelsCanBeSmallerThanFit() {
+        let fit = PhotoZoom.fit(CGSize(width: 1200, height: 800), in: CGSize(width: 1280, height: 700))
+        #expect(fit == 0.875)
+        var zoom = PhotoZoom()
+        zoom.toggleActualPixels(displayScale: 2)
+        #expect(zoom.scale(fit: fit) == 0.5)
+        zoom.toggleActualPixels(displayScale: 2)
+        #expect(zoom.chosen == nil)
+        zoom.toggleActualPixels(displayScale: 2)
+        zoom.change(by: 4, fit: fit)
+        #expect(zoom.scale(fit: fit) == 2)
+    }
+
     // MARK: Text
 
     @Test(arguments: [

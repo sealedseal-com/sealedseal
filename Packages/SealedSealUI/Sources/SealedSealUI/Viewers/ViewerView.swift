@@ -208,8 +208,7 @@ private struct PhotoView: View {
                     .onEnded { _ in pinchStart = nil }
             )
             .onTapGesture(count: 2) {
-                // One pixel of the photo on one pixel of the display.
-                if model.zoom.chosen == nil { model.zoom.set(1 / displayScale, fit: fit) } else { model.zoom.reset() }
+                model.zoom.toggleActualPixels(displayScale: displayScale)
             }
             .overlay(alignment: .topLeading) { MemoryLabel() }
             ControlBar(entry: model.entry) {
