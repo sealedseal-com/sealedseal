@@ -62,9 +62,9 @@ public final class ContentReader: Sendable {
     private func findMissingChunks(in range: Range<Int64>) throws -> [Int] {
         let range = range.clamped(to: 0..<layout.plaintextLength)
         guard !range.isEmpty else { return [] }
-        let local = try chunks.localIndexes(of: entry.id)
         let needed = layout.chunkIndex(forOffset: range.lowerBound)...layout.chunkIndex(forOffset: range.upperBound - 1)
-        return needed.filter { !local.contains($0) }
+        // Not the whole directory: a large file has many thousands of chunks and is read one by one.
+        return try needed.filter { try !chunks.isLocal($0, of: entry.id) }
     }
 }
 
