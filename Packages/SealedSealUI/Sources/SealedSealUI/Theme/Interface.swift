@@ -4,6 +4,8 @@ extension EnvironmentValues {
     /// iPhone and iPad: a tap opens an item, there is no pointer, and commands that do not exist there yet are hidden.
     /// A value and not only `#if`, so that tests on the Mac can render these screens.
     @Entry var isTouch = Platform.isTouch
+    /// One column instead of the folder tree with the content next to it. Never on the Mac.
+    @Entry var isNarrow = false
 }
 
 private enum Platform {

@@ -5,6 +5,7 @@ import SwiftUI
 /// An open file: the way back, the content and the controls for its type.
 public struct ViewerView: View {
     @Bindable private var model: ViewerModel
+    @Environment(\.isNarrow) private var isNarrow
 
     public init(model: ViewerModel) {
         self.model = model
@@ -25,14 +26,33 @@ public struct ViewerView: View {
         .onDisappear { model.close() }
     }
 
-    private var header: some View {
-        HStack(spacing: 16) {
+    @ViewBuilder private var header: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            headerRow
+            if isNarrow { labelAboveContent }
+        }
+        .padding(.horizontal, isNarrow ? 8 : 20)
+        .padding(.vertical, 12)
+    }
+
+    // A page fills the whole width, so there is no free place for the label above it.
+    // In a narrow window the label can need more lines and would cover the beginning of a text.
+    @ViewBuilder private var labelAboveContent: some View {
+        switch model.content {
+        case .pdf: MemoryLabel().fixedSize(horizontal: !isNarrow, vertical: true)
+        case .text where isNarrow: MemoryLabel()
+        default: EmptyView()
+        }
+    }
+
+    private var headerRow: some View {
+        HStack(spacing: isNarrow ? 4 : 16) {
             Button {
                 model.leave()
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "chevron.left")
-                    if let name = model.folderName { Text(verbatim: name).lineLimit(1) } else { Text(.viewers("Back")) }
+                    if !isNarrow { backTitle }
                 }
                 .padding(.horizontal, 10)
                 .frame(minHeight: Theme.Metrics.controlHeight)
@@ -41,17 +61,19 @@ public struct ViewerView: View {
             .buttonStyle(.plain)
             .foregroundStyle(Theme.Colors.textSecondary)
             .keyboardShortcut(.cancelAction)
+            .accessibilityLabel(backTitle)
             Text(verbatim: model.entry.name)
                 .font(Theme.Fonts.viewerTitle)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
-            // A page fills the whole width, so there is no free place for the label above it.
-            if case .pdf = model.content { MemoryLabel().fixedSize() }
+            if !isNarrow { labelAboveContent }
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 12)
+    }
+
+    private var backTitle: Text {
+        model.folderName.map { Text(verbatim: $0) } ?? Text(.viewers("Back"))
     }
 
     @ViewBuilder private var content: some View {
@@ -81,7 +103,8 @@ public struct ViewerView: View {
             VideoView(model: video, isFullScreen: $model.isFullScreen) { FileInfo(entry: model.entry) }
         case .text(let text):
             VStack(spacing: 0) {
-                PlainTextView(text: text).overlay(alignment: .topLeading) { MemoryLabel().padding(16) }
+                PlainTextView(text: text)
+                    .overlay(alignment: .topLeading) { if !isNarrow { MemoryLabel().padding(16) } }
                 ControlBar(entry: model.entry) { EmptyView() }
             }
         }
@@ -126,15 +149,26 @@ private struct FileInfo: View {
 private struct ControlBar<Controls: View>: View {
     let entry: CatalogEntry
     @ViewBuilder let controls: Controls
+    @Environment(\.isNarrow) private var isNarrow
 
     var body: some View {
-        HStack(spacing: 12) {
-            FileInfo(entry: entry)
-            Spacer(minLength: 0)
-            controls
+        Group {
+            if isNarrow {
+                VStack(spacing: 4) {
+                    HStack(spacing: 12) { controls }
+                    FileInfo(entry: entry).dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                }
+                .padding(.vertical, 8)
+            } else {
+                HStack(spacing: 12) {
+                    FileInfo(entry: entry)
+                    Spacer(minLength: 0)
+                    controls
+                }
+            }
         }
-        .padding(.horizontal, 20)
-        .frame(minHeight: 60)
+        .padding(.horizontal, isNarrow ? 12 : 20)
+        .frame(maxWidth: .infinity, minHeight: 60)
         .background(Theme.Colors.player)
     }
 }
@@ -183,6 +217,8 @@ private struct PositionText: View {
 
     var body: some View {
         Text(.viewers("\(index + 1) of \(count)")).monospacedDigit().foregroundStyle(Theme.Colors.textSecondary)
+            // It stands between buttons, which do not grow.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 }
 
@@ -268,8 +304,26 @@ private struct PDFControls: View {
     @Bindable var model: PDFViewerModel
     @State private var searchFocus = ProtectedSearchField.Focus()
     @Environment(\.isTouch) private var isTouch
+    @Environment(\.isNarrow) private var isNarrow
 
     var body: some View {
+        if isNarrow {
+            VStack(spacing: 4) {
+                HStack(spacing: 12) { search }
+                HStack(spacing: 0) {
+                    zoom
+                    Spacer(minLength: 0)
+                    pages.layoutPriority(1)
+                }
+            }
+        } else {
+            search
+            zoom
+            pages
+        }
+    }
+
+    @ViewBuilder private var search: some View {
         if let count = model.currentMatch {
             PositionText(index: count, count: model.matches.count)
             HStack(spacing: 0) {
@@ -286,14 +340,20 @@ private struct PDFControls: View {
             text: $model.query, prompt: .viewers("Search in Document"), focus: searchFocus
         ) { model.search() }
         .padding(.horizontal, 10)
-        .frame(width: 200, height: isTouch ? Theme.Metrics.controlHeight : 32)
+        .frame(width: isNarrow ? nil : 200, height: isTouch ? Theme.Metrics.controlHeight : 32)
         .background(Theme.Colors.control, in: RoundedRectangle(cornerRadius: Theme.Metrics.controlRadius))
         .background {
             Button("") { searchFocus.take() }.keyboardShortcut("f").opacity(0).accessibilityHidden(true)
         }
+    }
+
+    private var zoom: some View {
         ZoomButtons(
             zoomOut: { model.view?.zoomOut(nil) }, fit: { model.view?.autoScales = true },
             zoomIn: { model.view?.zoomIn(nil) })
+    }
+
+    private var pages: some View {
         HStack(spacing: 0) {
             IconButton(icon: "chevron.left", title: .viewers("Previous Page")) { model.showPage(by: -1) }
                 .disabled(model.page == 0)
@@ -343,7 +403,6 @@ struct PlainTextView: UIViewRepresentable {
         // Without a selection nothing can be copied, dragged out, translated or looked up.
         view.isSelectable = false
         view.backgroundColor = .clear
-        view.textContainerInset = UIEdgeInsets(top: 56, left: 16, bottom: 24, right: 16)
         view.font = .preferredFont(forTextStyle: .body)
         view.adjustsFontForContentSizeCategory = true
         view.textColor = UIColor(Theme.Colors.textPrimary)
@@ -351,7 +410,11 @@ struct PlainTextView: UIViewRepresentable {
         return view
     }
 
-    func updateUIView(_ view: UITextView, context: Context) {}
+    func updateUIView(_ view: UITextView, context: Context) {
+        // In a wide window the label lies over the beginning.
+        let top: CGFloat = context.environment.isNarrow ? 16 : 56
+        view.textContainerInset = UIEdgeInsets(top: top, left: 16, bottom: 24, right: 16)
+    }
 
     static func dismantleUIView(_ view: UITextView, coordinator: ()) {
         view.text = ""

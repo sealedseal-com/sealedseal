@@ -10,6 +10,7 @@ struct VideoView<Info: View>: View {
     @State private var window: NSWindow?
     #endif
     @Environment(\.isTouch) private var isTouch
+    @Environment(\.isNarrow) private var isNarrow
     @Environment(\.accessibilityVoiceOverEnabled) private var hasVoiceOver
     @State private var pointerRests = false
     @State private var pointerMoves = 0
@@ -87,6 +88,7 @@ struct VideoView<Info: View>: View {
                 ) { Text(.viewers("Position")) }
                 .labelsHidden()
                 .controlSize(.small)
+                .frame(minWidth: isNarrow ? 100 : nil)
                 timeText(model.duration).foregroundStyle(Theme.Colors.textSecondary)
             }
             HStack(spacing: 12) {
@@ -102,7 +104,7 @@ struct VideoView<Info: View>: View {
                 // iPhone and iPad have buttons for the volume.
                 if !isTouch { volume }
                 Spacer(minLength: 0)
-                info
+                if !isNarrow { info }
                 IconButton(
                     icon: isFullScreen
                         ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
@@ -145,6 +147,7 @@ struct VideoView<Info: View>: View {
         let pattern: Duration.TimeFormatStyle.Pattern = model.duration >= 3600 ? .hourMinuteSecond : .minuteSecond
         return Text(Duration.seconds(seconds.rounded(.down)), format: .time(pattern: pattern))
             .monospacedDigit()
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
             .frame(minWidth: 44)
     }
 }

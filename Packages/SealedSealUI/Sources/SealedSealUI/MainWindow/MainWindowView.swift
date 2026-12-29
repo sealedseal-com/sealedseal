@@ -1,7 +1,8 @@
 import SealedSealCore
 import SwiftUI
 
-/// The window of an unlocked vault: the folder tree on the left, the open folder on the right.
+/// The window of an unlocked vault: the folder tree on the left, the open folder on the right. A narrow window has
+/// only the open folder and a way back.
 struct MainWindowView: View {
     enum ItemLayout {
         case list, grid
@@ -9,6 +10,7 @@ struct MainWindowView: View {
 
     let model: VaultBrowser
     @Binding var layout: ItemLayout
+    @Environment(\.isNarrow) private var isNarrow
     @State private var prompt: Prompt?
     @State private var name = ""
     @State private var isChoosingFiles = false
@@ -18,11 +20,17 @@ struct MainWindowView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            SidebarView(model: model, onPrompt: show)
-                .frame(width: Theme.Metrics.sidebarWidth)
-            Theme.Colors.border.frame(width: 1)
+            if !isNarrow {
+                SidebarView(model: model, onPrompt: show)
+                    .frame(width: Theme.Metrics.sidebarWidth)
+                Theme.Colors.border.frame(width: 1)
+            }
             VStack(spacing: 0) {
-                HeaderView(model: model, layout: $layout, onPrompt: show) { isChoosingFiles = true }
+                if isNarrow {
+                    NarrowHeaderView(model: model, layout: $layout, onPrompt: show)
+                } else {
+                    HeaderView(model: model, layout: $layout, onPrompt: show) { isChoosingFiles = true }
+                }
                 Theme.Colors.border.frame(height: 1)
                 ItemsView(model: model, layout: layout, onPrompt: show)
                     .dropsIntoFolder(currentFolder, of: model, isEnabled: model.canImport)

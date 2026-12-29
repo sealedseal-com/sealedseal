@@ -1,0 +1,105 @@
+#if os(macOS)
+import Foundation
+import SealedSealCore
+import SealedSealInMemoryVault
+import SwiftUI
+import Testing
+
+@testable import SealedSealUI
+
+/// Images of the screens of iPhone and iPad; see `OffscreenRenderer`.
+///
+/// The Mac draws the text with 13 points, iPhone with 17 and in the largest size with 53. The widths are smaller in the
+/// same ratio, so that lines break about as on the device: 300 points for iPhone, 130 for the largest text on it.
+@MainActor @Suite(.enabled(if: OffscreenRenderer.directory != nil))
+struct TouchRenderings {
+    private struct Screen {
+        let name: String
+        let size: CGSize
+        let isNarrow: Bool
+    }
+
+    private static let screens = [
+        Screen(name: "iphone", size: CGSize(width: 300, height: 640), isNarrow: true),
+        Screen(name: "large-text", size: CGSize(width: 130, height: 640), isNarrow: true),
+        Screen(name: "ipad", size: CGSize(width: 820, height: 1000), isNarrow: false),
+    ]
+
+    private func render(_ view: some View, named name: String) async throws {
+        for screen in Self.screens {
+            try await OffscreenRenderer.render(
+                view.environment(\.isTouch, true).environment(\.isNarrow, screen.isNarrow)
+                    .environment(\.horizontalSizeClass, screen.isNarrow ? .compact : .regular)
+                    .environment(\.dynamicTypeSize, screen.name == "large-text" ? .accessibility5 : .large),
+                named: "\(screen.name)-\(name)", size: screen.size, languages: ["cs"])
+        }
+    }
+
+    @Test func screensBeforeUnlocking() async throws {
+        let model = AppModel(service: InMemoryVaultService())
+        await model.start()
+        let view = RootView(model: model)
+        try await render(view, named: "1-setup")
+        guard case .setup(let setup) = model.phase else { return }
+        setup.newPassword.password = "made up password"
+        setup.newPassword.confirmation = "made up password"
+        await setup.submit()
+        try await render(view, named: "2-recovery-key")
+        await model.lock()
+        guard case .recoveryKey(let recoveryKey) = model.phase else { return }
+        recoveryKey.isWrittenDown = true
+        recoveryKey.confirm()
+        guard case .locked(let unlock) = model.phase else { return }
+        unlock.password = "wrong"
+        await unlock.submit()
+        try await render(view, named: "3-locked")
+        unlock.forgotPassword()
+        guard case .recovery(let recovery) = model.phase else { return }
+        recovery.keyText = String(repeating: "7KQ2-", count: 14)
+        try await render(view, named: "4-recovery")
+        model.sceneChanged(to: .inactive)
+        try await render(view, named: "5-covered")
+    }
+
+    @Test func folderAndViewers() async throws {
+        let service = InMemoryVaultService(password: "made up", chunkSize: 4 << 20)
+        let model = AppModel(service: service)
+        await model.start()
+        guard case .locked(let unlock) = model.phase else { return }
+        unlock.password = "made up"
+        await unlock.submit()
+        guard case .unlocked(let browser) = model.phase else { return }
+        let documents = try await service.createFolder(named: "Dokumenty", in: nil).id
+        _ = try await service.createFolder(named: "Smlouvy", in: documents)
+        try await service.addFile(named: "1.jpg", content: ViewerContentTests.photo(), into: documents)
+        try await service.addFile(named: "2.jpg", content: ViewerContentTests.photo(), into: documents)
+        let pages = ["Made up contract", "Second page"]
+        let pdf = "predavaci-protokol-k-bytu-v-prvnim-patre.pdf"
+        try await service.addFile(named: pdf, content: ViewerTests.pdf(pages: pages), into: documents)
+        try await service.addFile(named: "4.txt", content: Data("Příliš žluťoučký kůň".utf8), into: documents)
+        try await service.addFile(named: "5.mov", content: await VideoViewerTests.video.value, into: documents)
+        await browser.go(to: .folder(documents))
+        for (name, layout) in [("6-list", MainWindowView.ItemLayout.list), ("7-grid", .grid)] {
+            try await render(MainWindowView(model: browser, layout: .constant(layout)), named: name)
+        }
+        for entry in browser.items where entry.kind != .folder {
+            // The buttons do not grow with the text, so the narrowest picture would say nothing here.
+            for screen in Self.screens where screen.name != "large-text" {
+                let viewer = ViewerModel(
+                    service: service, entry: entry, folderItems: browser.items, folderName: "Dokumenty", onClose: {},
+                    onLocked: {})
+                try await OffscreenRenderer.render(
+                    ViewerView(model: viewer).environment(\.isTouch, true).environment(\.isNarrow, screen.isNarrow),
+                    named: "\(screen.name)-viewer-\(entry.kind)", size: screen.size, languages: ["cs"]
+                ) {
+                    switch viewer.content {
+                    case .loading: false
+                    case .video(let video): video.isReady
+                    default: true
+                    }
+                }
+            }
+        }
+    }
+}
+#endif

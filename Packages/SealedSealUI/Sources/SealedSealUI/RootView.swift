@@ -3,6 +3,8 @@ import SwiftUI
 /// The whole content of the window.
 public struct RootView: View {
     private let model: AppModel
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var typeSize
     /// Here, so that it survives an open viewer.
     @State private var layout = MainWindowView.ItemLayout.list
 
@@ -12,6 +14,8 @@ public struct RootView: View {
 
     public var body: some View {
         screen
+            // Very large text needs the whole width also on iPad.
+            .environment(\.isNarrow, sizeClass == .compact || typeSize.isAccessibilitySize)
             .background(Theme.Colors.background)
             .modifier(PrivacyCover(isCovered: model.isCovered))
             .preferredColorScheme(.dark)
