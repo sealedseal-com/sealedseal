@@ -82,6 +82,26 @@ import AppKit
         await waitUntilLocked(service.vault)
     }
 
+    /// Otherwise the late lock would close the vault while the app shows it as unlocked.
+    @Test func unlockingWaitsForPendingLocks() async throws {
+        let service = SlowVaultService(InMemoryVaultService(password: password))
+        await service.finish()
+        let model = try await unlockedModel(service)
+        await service.holdLocks()
+        model.beginLocking()
+        model.beginLocking()
+        let unlock = try unlockModel(model)
+        unlock.password = password
+        let submitting = Task { await unlock.submit() }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(!isUnlocked(model))
+        await service.releaseLocks()
+        await submitting.value
+        #expect(isUnlocked(model))
+        #expect(service.finishedLocks.value == 2)
+        _ = try await service.vault.children(of: nil)
+    }
+
     @Test func newRecoveryKeyStaysVisibleAfterLock() async throws {
         let service = InMemoryVaultService()
         let model = AppModel(service: service)
