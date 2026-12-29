@@ -276,6 +276,32 @@ import UniformTypeIdentifiers
         #expect(editor.string == "Secret text")
     }
 
+    /// Spelling and the other services would get the text and may remember it.
+    @Test func protectedFieldUsesNoTextServices() throws {
+        let window = NSWindow(
+            contentRect: CGRect(x: 0, y: 0, width: 200, height: 40), styleMask: [], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        let field = NSTextField(frame: CGRect(x: 0, y: 0, width: 200, height: 32))
+        let cell = ProtectedTextFieldCell(textCell: "Secret text")
+        cell.isEditable = true
+        cell.isSelectable = true
+        field.cell = cell
+        window.contentView?.addSubview(field)
+        #expect(window.makeFirstResponder(field))
+        let editor = try #require(field.currentEditor() as? NSTextView)
+        #expect(editor is ProtectedFieldEditor)
+        #expect(editor.writingToolsBehavior == .none)
+        #expect(editor.inlinePredictionType == .no)
+        #expect(editor.mathExpressionCompletionType == .no)
+        #expect(!editor.isContinuousSpellCheckingEnabled)
+        #expect(!editor.isGrammarCheckingEnabled)
+        #expect(!editor.isAutomaticSpellingCorrectionEnabled)
+        #expect(!editor.isAutomaticTextReplacementEnabled)
+        #expect(!editor.isAutomaticTextCompletionEnabled)
+        #expect(!editor.isAutomaticDataDetectionEnabled)
+        #expect(!editor.isAutomaticLinkDetectionEnabled)
+    }
+
     @Test func searchFieldPassesTextAndSubmits() throws {
         let model = PDFViewerModel(document: try #require(PDFDocument(data: Self.pdf(pages: ["a"]))))
         var submitted = 0
