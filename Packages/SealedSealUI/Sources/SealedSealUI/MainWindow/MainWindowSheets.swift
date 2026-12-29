@@ -1,0 +1,122 @@
+import SealedSealCore
+import SwiftUI
+
+/// What an import did, and the question about the originals. Keeping them is the default.
+struct ImportOutcomeView: View {
+    let model: VaultBrowser
+    let outcome: ImportOutcome
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(.mainWindow("\(outcome.originals.count) files imported")).font(Theme.Fonts.title)
+            if !outcome.failures.isEmpty {
+                Text(.mainWindow("\(outcome.failures.count) files were not imported:"))
+                    .font(Theme.Fonts.bodyEmphasized)
+                    .foregroundStyle(Theme.Colors.error)
+                ViewThatFits(in: .vertical) {
+                    failures
+                    ScrollView { failures }
+                }
+                .frame(maxHeight: 220)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            if outcome.originals.isEmpty {
+                Button(.common("OK")) { model.keepOriginals() }
+                    .buttonStyle(.themePrimary)
+                    .keyboardShortcut(.defaultAction)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            } else {
+                Text(
+                    .mainWindow(
+                        "Delete the originals? They move to the Trash of this Mac and stay readable there until you empty it."
+                    )
+                )
+                .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 12) {
+                    Spacer()
+                    Button(.mainWindow("Move Originals to Trash")) { Task { await model.moveOriginalsToTrash() } }
+                        .buttonStyle(.themeSecondary)
+                    Button(.mainWindow("Keep Originals")) { model.keepOriginals() }
+                        .buttonStyle(.themePrimary)
+                        .keyboardShortcut(.defaultAction)
+                }
+            }
+        }
+        .sheetStyle(width: 480)
+    }
+
+    private var failures: some View {
+        LazyVStack(alignment: .leading, spacing: 10) {
+            ForEach(outcome.failures) { failure in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: failure.fileName).lineLimit(1).truncationMode(.middle)
+                    Text(failure.error.message)
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Chooses the folder to move items into.
+struct MoveSheet: View {
+    struct Target {
+        /// `nil` is the top level of the vault.
+        let folder: FileID?
+    }
+
+    let folders: [FolderNode]
+    /// Gets `nil` when the user cancels.
+    let onFinish: (Target?) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(.mainWindow("Move to")).font(Theme.Fonts.title)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 4) {
+                    row(Text(.mainWindow("Vault")), icon: "tray", depth: 0) { onFinish(Target(folder: nil)) }
+                    ForEach(folders) { folder in
+                        row(Text(verbatim: folder.entry.name), icon: "folder", depth: folder.depth + 1) {
+                            onFinish(Target(folder: folder.id))
+                        }
+                    }
+                }
+            }
+            .frame(height: 300)
+            Button(.common("Cancel")) { onFinish(nil) }
+                .buttonStyle(.themeSecondary)
+                .keyboardShortcut(.cancelAction)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        .sheetStyle(width: 400)
+    }
+
+    private func row(_ name: Text, icon: String, depth: Int, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: icon).foregroundStyle(Theme.Colors.textSecondary).frame(width: 16)
+                    .accessibilityHidden(true)
+                name.lineLimit(1)
+            }
+            .padding(.leading, 8 + CGFloat(min(depth, 7)) * 20)
+            .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(Text(.mainWindow("Level \(depth + 1)")))
+    }
+}
+
+extension View {
+    fileprivate func sheetStyle(width: CGFloat) -> some View {
+        self
+            .font(Theme.Fonts.body)
+            .foregroundStyle(Theme.Colors.textPrimary)
+            .padding(24)
+            .frame(width: width)
+            .background(Theme.Colors.background)
+    }
+}

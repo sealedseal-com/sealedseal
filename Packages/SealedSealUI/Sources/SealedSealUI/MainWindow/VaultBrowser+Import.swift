@@ -136,8 +136,7 @@ extension VaultBrowser {
         } catch VaultError.locked {
             report(VaultError.locked)
         } catch {
-            let error = error as? VaultError ?? .storage(code: -1)
-            outcome.failures.append(ImportFailure(fileName: name, error: error))
+            outcome.failures.append(ImportFailure(fileName: name, error: VaultError(error)))
         }
     }
 
