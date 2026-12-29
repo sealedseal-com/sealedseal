@@ -16,7 +16,14 @@ public final class AppModel {
     }
 
     public private(set) var phase = Phase.loading
+    /// Whether the content of the window is hidden because the app is not active.
+    public internal(set) var isCovered = false
     public let service: any VaultService
+
+    /// Tells an unlocking that was running during a lock from a later one.
+    private var lockCount = 0
+    /// The vault was locked while it was being created or while its recovery key was shown.
+    private var isLockedDuringSetup = false
 
     public init(service: any VaultService) {
         self.service = service
@@ -37,30 +44,60 @@ public final class AppModel {
     }
 
     public func lock() async {
-        guard case .unlocked = phase else { return }
-        // The content disappears first; wiping the keys may take a moment.
-        showLocked()
-        await service.lock()
+        await beginLocking().value
+    }
+
+    /// Hides everything at once and wipes the keys outside the main actor; the task ends when they are wiped.
+    ///
+    /// Typed passwords and recovery keys are dropped too. Only a new recovery key stays on the screen until the user
+    /// confirms it, because it cannot be shown again.
+    @discardableResult
+    public func beginLocking() -> Task<Void, Never> {
+        lockCount += 1
+        switch phase {
+        case .unlocked, .locked, .recovery: showLocked()
+        case .recoveryKey: isLockedDuringSetup = true
+        case .setup(let setup): if setup.isWorking { isLockedDuringSetup = true }
+        case .loading, .failed: break
+        }
+        return Task.detached(priority: .userInitiated) { [service] in await service.lock() }
     }
 
     private func showSetup() {
         phase = .setup(
             SetupModel(service: service) { [weak self] key in
-                self?.phase = .recoveryKey(RecoveryKeyModel(key: key) { [weak self] in self?.phase = .unlocked })
+                self?.showRecoveryKey(key)
             })
     }
 
+    private func showRecoveryKey(_ key: RecoveryKeyCode) {
+        phase = .recoveryKey(
+            RecoveryKeyModel(key: key) { [weak self] in
+                guard let self else { return }
+                if isLockedDuringSetup { showLocked() } else { phase = .unlocked }
+            })
+        // The lock may have come before the vault was created and unlocked.
+        if isLockedDuringSetup { beginLocking() }
+    }
+
+    /// A lock during the unlocking wins, even if the service has finished the unlocking after it.
+    private func didUnlock(startedAt count: Int) {
+        if count == lockCount { phase = .unlocked } else { beginLocking() }
+    }
+
     private func showLocked() {
+        let count = lockCount
         phase = .locked(
             UnlockModel(
-                service: service, onUnlock: { [weak self] in self?.phase = .unlocked },
+                service: service, onUnlock: { [weak self] in self?.didUnlock(startedAt: count) },
                 onForgottenPassword: { [weak self] in self?.showRecovery() }))
     }
 
     private func showRecovery() {
+        let count = lockCount
         phase = .recovery(
             RecoveryModel(
-                service: service, onUnlock: { [weak self] in self?.phase = .unlocked },
+                service: service, onUnlock: { [weak self] in self?.didUnlock(startedAt: count) },
                 onCancel: { [weak self] in self?.showLocked() }))
     }
 }

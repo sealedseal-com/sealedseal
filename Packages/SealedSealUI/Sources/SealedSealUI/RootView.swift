@@ -24,6 +24,7 @@ public struct RootView: View {
             screen
         }
         .background(Theme.Colors.background)
+        .modifier(PrivacyCover(isCovered: model.isCovered))
         .preferredColorScheme(.dark)
         .tint(Theme.Colors.accent)
         .task { await model.start() }
