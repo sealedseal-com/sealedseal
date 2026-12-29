@@ -232,6 +232,52 @@ import UniformTypeIdentifiers
         #expect(NSPasteboard.general.changeCount == before)
     }
 
+    @Test func searchFieldGivesNothingToClipboard() throws {
+        let field = NSTextField()
+        let cell = ProtectedTextFieldCell(textCell: "")
+        field.cell = cell
+        let editor = try #require(cell.fieldEditor(for: field))
+        editor.string = "Secret text"
+        editor.selectAll(nil)
+        let before = NSPasteboard.general.changeCount
+        let find = NSPasteboard(name: .find).changeCount
+        editor.copy(nil)
+        editor.cut(nil)
+        let useSelection = NSMenuItem()
+        useSelection.tag = NSTextFinder.Action.setSearchString.rawValue
+        editor.performFindPanelAction(useSelection)
+        editor.performTextFinderAction(useSelection)
+        #expect(NSPasteboard.general.changeCount == before)
+        #expect(NSPasteboard(name: .find).changeCount == find)
+        let other = NSPasteboard.withUniqueName()
+        defer { other.releaseGlobally() }
+        #expect(!editor.writeSelection(to: other, types: [.string, .rtf]))
+        #expect(other.string(forType: .string) == nil)
+        #expect(editor.validRequestor(forSendType: .string, returnType: nil) == nil)
+        #expect(editor.string == "Secret text")
+    }
+
+    @Test func searchFieldPassesTextAndSubmits() throws {
+        let model = PDFViewerModel(document: try #require(PDFDocument(data: Self.pdf(pages: ["a"]))))
+        var submitted = 0
+        let host = NSHostingView(
+            rootView: ProtectedSearchField(
+                text: Binding(get: { model.query }, set: { model.query = $0 }), prompt: .viewers("Search in Document"),
+                focus: ProtectedSearchField.Focus()
+            ) { submitted += 1 })
+        host.frame = CGRect(x: 0, y: 0, width: 200, height: 32)
+        host.layoutSubtreeIfNeeded()
+        func find(in view: NSView) -> NSTextField? {
+            view as? NSTextField ?? view.subviews.lazy.compactMap { find(in: $0) }.first
+        }
+        let field = try #require(find(in: host))
+        field.stringValue = "word"
+        NotificationCenter.default.post(name: NSControl.textDidChangeNotification, object: field)
+        #expect(model.query == "word")
+        #expect(field.sendAction(field.action, to: field.target))
+        #expect(submitted == 1)
+    }
+
     // MARK: Text
 
     @Test(arguments: [

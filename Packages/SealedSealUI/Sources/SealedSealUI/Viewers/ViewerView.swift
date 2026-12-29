@@ -253,7 +253,7 @@ private struct PhotoPaging: View {
 
 private struct PDFControls: View {
     @Bindable var model: PDFViewerModel
-    @FocusState private var isSearchFocused: Bool
+    @State private var searchFocus = ProtectedSearchField.Focus()
 
     var body: some View {
         if let count = model.currentMatch {
@@ -268,16 +268,15 @@ private struct PDFControls: View {
         } else if model.searchedText != nil {
             Text(.viewers("Not Found")).foregroundStyle(Theme.Colors.textSecondary)
         }
-        TextField(text: $model.query) { Text(.viewers("Search in Document")) }
-            .textFieldStyle(.plain)
-            .padding(.horizontal, 10)
-            .frame(width: 200, height: 32)
-            .background(Theme.Colors.control, in: RoundedRectangle(cornerRadius: Theme.Metrics.controlRadius))
-            .focused($isSearchFocused)
-            .onSubmit { model.search() }
-            .background {
-                Button("") { isSearchFocused = true }.keyboardShortcut("f").opacity(0).accessibilityHidden(true)
-            }
+        ProtectedSearchField(
+            text: $model.query, prompt: .viewers("Search in Document"), focus: searchFocus
+        ) { model.search() }
+        .padding(.horizontal, 10)
+        .frame(width: 200, height: 32)
+        .background(Theme.Colors.control, in: RoundedRectangle(cornerRadius: Theme.Metrics.controlRadius))
+        .background {
+            Button("") { searchFocus.take() }.keyboardShortcut("f").opacity(0).accessibilityHidden(true)
+        }
         ZoomButtons(
             zoomOut: { model.view?.zoomOut(nil) }, fit: { model.view?.autoScales = true },
             zoomIn: { model.view?.zoomIn(nil) })
