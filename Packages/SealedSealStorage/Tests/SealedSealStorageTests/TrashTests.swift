@@ -30,7 +30,7 @@ import Testing
         let trash = try await reopened.trash()
         #expect(trash.map(\.id) == [file.id])
         #expect(trash.first?.trashedAt == clock.now)
-        #expect(try vault.storedPlaintext(#require(trash.first)) == Data(contentsOf: source))
+        #expect(try await vault.storedPlaintext(#require(trash.first)) == Data(contentsOf: source))
     }
 
     @Test func trashingTwiceKeepsDate() async throws {
@@ -85,6 +85,33 @@ import Testing
         try await store.save([StoredEntry(recordName: VaultStore.newRecordName(), entry: orphan)]) { _ in }
         #expect(try await store.restore(orphan.id).parentID == nil)
         #expect(try await store.children(of: nil).map(\.name) == ["B", "C", "D"])
+    }
+
+    @Test func trashedPinDoesNotCount() async throws {
+        let store = try open()
+        let folder = try await store.createFolder(named: "A", in: nil)
+        let file = try await store.importFile(at: vault.makeSource("a.jpg", length: 3000), into: folder.id)
+        let nested = try await store.importFile(at: vault.makeSource("b.jpg", length: 3000), into: folder.id)
+        try await store.pin(file.id)
+        try await store.pin(folder.id)
+        for id in [file.id, nested.id] { try await store.markUploaded(id) }
+        try await store.setConfiguration(StorageConfiguration(cacheLimitBytes: 0, keepEverythingLocal: false))
+        #expect(try await store.status(of: folder.id).state == .onDevice)
+
+        try await store.moveToTrash(file.id)
+        #expect(
+            try await store.status(of: file.id)
+                == ItemStatus(state: .inCloudOnly, isPinned: false, isWaitingForUpload: false))
+        #expect(try await store.status(of: nested.id).state == .onDevice)
+        #expect(try await store.contentToDownload().isEmpty)
+        _ = try await store.restore(file.id)
+        #expect(try await store.status(of: file.id).isPinned)
+        #expect(try await store.contentToDownload() == [file.id])
+
+        try await store.moveToTrash(folder.id)
+        #expect(try await store.status(of: nested.id).state == .inCloudOnly)
+        // An item in the trash is not kept by its folder, so it can be released.
+        try await store.release(nested.id)
     }
 
     @Test func liveItemCannotBeRestored() async throws {

@@ -1,0 +1,390 @@
+import Foundation
+import SealedSealCore
+import Testing
+
+@testable import SealedSealStorage
+
+@Suite struct CacheTests {
+    /// Files in these tests have 10 chunks unless said otherwise.
+    private static let length = 10 * TestVault.chunkSize
+    private static let sealedBytes = Int64(10 * (TestVault.chunkSize + ChunkCipher.overhead))
+
+    private let vault: TestVault
+
+    init() async throws {
+        vault = try TestVault()
+        await (try vault.create()).close()
+    }
+
+    // MARK: Limit
+
+    @Test func oldestContentIsReleasedFirst() async throws {
+        let store = try open()
+        let files = try await importFiles(["a.jpg", "b.jpg", "c.jpg"], to: store)
+        _ = try await store.openContent(files[0].id)
+        try await store.setConfiguration(Self.limit(2 * Self.sealedBytes))
+        #expect(try await states(of: files, in: store) == [.onDevice, .inCloudOnly, .onDevice])
+        #expect(try vault.names(in: "chunks") == [files[0], files[2]].map(\.id.hex).sorted())
+    }
+
+    @Test func limitIsAppliedOnlyWhenExceeded() async throws {
+        let store = try open(limit: 2 * Self.sealedBytes)
+        let files = try await importFiles(["a.jpg", "b.jpg"], to: store)
+        #expect(try await states(of: files, in: store) == [.onDevice, .onDevice])
+        // The limit is exceeded by the third one, once it is uploaded.
+        let third = try await importFiles(["c.jpg"], to: store, uploaded: false)
+        #expect(try await states(of: files + third, in: store) == [.onDevice, .onDevice, .onDevice])
+        try await store.markUploaded(third[0].id)
+        #expect(try await states(of: files + third, in: store) == [.inCloudOnly, .onDevice, .onDevice])
+    }
+
+    @Test func limitIsAppliedWhenOpeningVault() async throws {
+        let store = try open()
+        let files = try await importFiles(["a.jpg", "b.jpg"], to: store)
+        await store.close()
+
+        let reopened = try open(limit: Self.sealedBytes)
+        #expect(try await states(of: files, in: reopened) == [.inCloudOnly, .onDevice])
+    }
+
+    /// Downloading into a full cache makes room, but not at the expense of the file being read.
+    @Test func downloadedChunkReleasesOlderContent() async throws {
+        let store = try open(limit: Self.sealedBytes)
+        let old = try await importFiles(["a.jpg"], to: store, uploaded: false)[0]
+        let sealed = try Data(contentsOf: vault.root.appending(path: "chunks/\(old.id.hex)/4"))
+        try await store.markUploaded(old.id)
+        try await store.release(old.id)
+        let recent = try await importFiles(["b.jpg"], to: store)[0]
+
+        let reader = try await store.openContent(old.id)
+        #expect(try await states(of: [old, recent], in: store) == [.inCloudOnly, .onDevice])
+        try await store.storeChunk(sealed, index: 4, of: old.id)
+        #expect(
+            try await states(of: [old, recent], in: store)
+                == [.partial(localChunks: 1, totalChunks: 10), .inCloudOnly])
+        #expect(reader.missingChunks(in: 4096..<5120).isEmpty)
+    }
+
+    @Test func notUploadedContentIsNeverReleased() async throws {
+        let store = try open(limit: 0)
+        let files = try await importFiles(["a.jpg", "b.jpg", "c.jpg"], to: store, uploaded: false)
+        for file in files { try await store.release(file.id) }
+        try await store.enforceCacheLimit()
+        #expect(try await store.status(of: files[0].id).isWaitingForUpload)
+        await store.close()
+        for file in files { #expect(try await vault.storedPlaintext(file).count == Self.length) }
+        // Opening the vault with the limit does not remove them either.
+        #expect(try await states(of: files, in: open(limit: 0)) == [.onDevice, .onDevice, .onDevice])
+    }
+
+    @Test func pinnedContentIsNeverReleased() async throws {
+        let store = try open(limit: 0)
+        let files = try await importFiles(["a.jpg"], to: store, uploaded: false)
+        try await store.pin(files[0].id)
+        try await store.markUploaded(files[0].id)
+        #expect(
+            try await store.status(of: files[0].id)
+                == ItemStatus(state: .onDevice, isPinned: true, isWaitingForUpload: false))
+        #expect(try await store.usage().cacheBytes == 0)
+    }
+
+    @Test func openContentIsNotReleased() async throws {
+        let store = try open()
+        let files = try await importFiles(["a.jpg"], to: store)
+        var reader: ContentReader? = try await store.openContent(files[0].id)
+        try await store.setConfiguration(Self.limit(0))
+        try await store.release(files[0].id)
+        #expect(try reader?.read(0..<Int64(Self.length)).count == Self.length)
+        reader = nil
+
+        let deadline = ContinuousClock.now + .seconds(5)
+        while try await store.status(of: files[0].id).state != .inCloudOnly, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(try await store.status(of: files[0].id).state == .inCloudOnly)
+    }
+
+    @Test func unreadableEntryKeepsContent() async throws {
+        let store = try open()
+        let files = try await importFiles(["a.jpg", "b.jpg"], to: store)
+        await store.close()
+        // The entry of the first file is damaged, so it is not known whether some folder keeps the file pinned.
+        let entryNames = try vault.query("SELECT key FROM outbox WHERE kind = 'entry' ORDER BY sequence")
+        _ = try vault.query("UPDATE entries SET sealed = x'01' WHERE record_name = ?", entryNames[0])
+        let reopened = try open(limit: 0)
+        #expect(await reopened.unreadableEntryCount == 1)
+        #expect(try vault.names(in: "chunks") == [files[0].id.hex])
+        #expect(try await reopened.usage().cacheBytes == 0)
+    }
+
+    @Test func keepEverythingLocalReleasesNothing() async throws {
+        let store = try open(limit: 0, keepEverythingLocal: true)
+        let files = try await importFiles(["a.jpg", "b.jpg"], to: store)
+        try await store.pin(files[0].id)
+        try await store.release(files[0].id)
+        #expect(try await !store.status(of: files[0].id).isPinned)
+        #expect(try await states(of: files, in: store) == [.onDevice, .onDevice])
+        #expect(try await store.contentToDownload().isEmpty)
+
+        try await loseChunks([3], of: files[1], in: store)
+        #expect(try await store.contentToDownload() == [files[1].id])
+        try await store.setConfiguration(Self.limit(1_000_000))
+        #expect(try await store.contentToDownload().isEmpty)
+    }
+
+    @Test func manyFilesFitTheLimit() async throws {
+        let store = try open()
+        let folder = try await store.createFolder(named: "A", in: nil)
+        try await store.addDownloadedFiles(count: 5000, chunksEach: 3, chunkBytes: 1000, into: folder.id)
+        #expect(try await store.usage().cacheBytes == 15_000_000)
+        let start = ContinuousClock.now
+        try await store.setConfiguration(Self.limit(3_000_000))
+        // Generous; it takes a fraction of a second.
+        #expect(ContinuousClock.now - start < .seconds(20))
+        #expect(try await store.usage().cacheBytes == 3_000_000)
+        #expect(
+            try vault.query("SELECT min(last_use), count(DISTINCT file_id) FROM contents JOIN chunks USING (file_id)")
+                == [[.int(4001), .int(1000)]])
+    }
+
+    // MARK: Folders
+
+    @Test func movingOutOfPinnedFolderAppliesLimit() async throws {
+        let store = try open(limit: 0)
+        let folder = try await store.createFolder(named: "A", in: nil)
+        let inner = try await store.createFolder(named: "B", in: folder.id)
+        try await store.pin(folder.id)
+        let files = try await importFiles(["a.jpg", "b.jpg"], to: store, into: inner.id)
+        #expect(try await states(of: files, in: store) == [.onDevice, .onDevice])
+        _ = try await store.move(inner.id, into: nil)
+        #expect(try await states(of: files, in: store) == [.inCloudOnly, .inCloudOnly])
+    }
+
+    @Test func folderPinCoversNewAndNestedFiles() async throws {
+        let store = try open()
+        let folder = try await store.createFolder(named: "A", in: nil)
+        let inner = try await store.createFolder(named: "B", in: folder.id)
+        try await store.pin(folder.id)
+        let file = try await importFiles(["a.jpg"], to: store, into: inner.id)[0]
+        #expect(try await store.status(of: file.id).isPinned)
+        #expect(try await store.status(of: inner.id).isPinned)
+        _ = try await store.move(file.id, into: nil)
+        #expect(try await !store.status(of: file.id).isPinned)
+    }
+
+    @Test func releaseInsidePinnedFolderNamesFolder() async throws {
+        let store = try open()
+        let folder = try await store.createFolder(named: "A", in: nil)
+        let inner = try await store.createFolder(named: "B", in: folder.id)
+        let file = try await importFiles(["a.jpg"], to: store, into: inner.id)[0]
+        try await store.pin(folder.id)
+        for id in [file.id, inner.id] {
+            await #expect(throws: StorageError.pinnedByFolder(folder.id)) { try await store.release(id) }
+        }
+        // Its own pin can be removed; the folder still keeps the file.
+        try await store.pin(file.id)
+        try await store.release(file.id)
+        #expect(
+            try await store.status(of: file.id)
+                == ItemStatus(state: .onDevice, isPinned: true, isWaitingForUpload: false))
+        #expect(try vault.query("SELECT file_id FROM pins") == [[.text(folder.id.hex)]])
+    }
+
+    @Test func releasingFolderKeepsOwnPins() async throws {
+        let store = try open()
+        let folder = try await store.createFolder(named: "A", in: nil)
+        let files = try await importFiles(["a.jpg", "b.jpg"], to: store, into: folder.id)
+        let outside = try await importFiles(["c.jpg"], to: store)
+        try await store.pin(folder.id)
+        try await store.pin(files[0].id)
+        try await store.release(folder.id)
+        #expect(try await states(of: files + outside, in: store) == [.onDevice, .inCloudOnly, .onDevice])
+        #expect(
+            try await store.status(of: folder.id)
+                == ItemStatus(
+                    state: .partial(localChunks: 10, totalChunks: 20), isPinned: false, isWaitingForUpload: false))
+    }
+
+    // MARK: Release
+
+    @Test func releaseFreesSpaceAtOnce() async throws {
+        let store = try open()
+        let file = try await importFiles(["a.jpg"], to: store)[0]
+        try await store.pin(file.id)
+        try await store.release(file.id)
+        #expect(
+            try await store.status(of: file.id)
+                == ItemStatus(state: .inCloudOnly, isPinned: false, isWaitingForUpload: false))
+        #expect(try vault.names(in: "chunks").isEmpty)
+        #expect(try await store.children(of: nil) == [file])
+    }
+
+    @Test func interruptedReleaseIsFinishedOnOpen() async throws {
+        let store = try open()
+        let file = try await importFiles(["a.jpg"], to: store)[0]
+        await store.close()
+
+        let counter = FaultyFileSystem()
+        await (try open(fileSystem: counter)).close()
+        let faulty = FaultyFileSystem(.crash(atOperation: counter.operationCount + 1))
+        // Not closed, exactly as after a kill.
+        try await open(fileSystem: faulty).release(file.id)
+        #expect(try vault.names(in: "chunks") == [file.id.hex])
+
+        #expect(try await open().status(of: file.id).state == .inCloudOnly)
+        #expect(try vault.names(in: "chunks").isEmpty)
+    }
+
+    // MARK: Status and usage
+
+    @Test func partialContentHasPartialStatus() async throws {
+        let store = try open()
+        let file = try await importFiles(["a.jpg"], to: store, length: 5 * TestVault.chunkSize)[0]
+        try await loseChunks([0, 2, 4], of: file, in: store)
+        #expect(try await store.status(of: file.id).state == .partial(localChunks: 2, totalChunks: 5))
+        #expect(try await store.contentToDownload().isEmpty)
+        try await store.pin(file.id)
+        #expect(try await store.contentToDownload() == [file.id])
+    }
+
+    @Test func lostUnsentContentIsMissing() async throws {
+        let store = try open()
+        let folder = try await store.createFolder(named: "A", in: nil)
+        let files = try await importFiles(["a.jpg", "b.jpg"], to: store, into: folder.id, uploaded: false)
+        try await loseChunks(Array(0..<10), of: files[0], in: store)
+        #expect(try await states(of: files, in: store) == [.missing, .onDevice])
+        #expect(try await store.status(of: folder.id).state == .missing)
+        // It is not in iCloud, so there is nothing to download.
+        try await store.pin(folder.id)
+        #expect(try await store.contentToDownload().isEmpty)
+    }
+
+    @Test func folderStatusCountsOnlyLiveFiles() async throws {
+        let store = try open()
+        let folder = try await store.createFolder(named: "A", in: nil)
+        #expect(try await store.status(of: folder.id).state == .onDevice)
+        let files = try await importFiles(["a.jpg", "b.jpg"], to: store, into: folder.id)
+        try await store.release(files[0].id)
+        #expect(try await store.status(of: folder.id).state == .partial(localChunks: 10, totalChunks: 20))
+        try await store.moveToTrash(files[0].id)
+        #expect(try await store.status(of: folder.id).state == .onDevice)
+        try await store.release(folder.id)
+        #expect(try await store.status(of: folder.id).state == .inCloudOnly)
+    }
+
+    @Test func usageAddsUp() async throws {
+        let store = try open()
+        let files = try await importFiles(["a.jpg", "b.jpg"], to: store)
+        _ = try await importFiles(["c.jpg"], to: store, uploaded: false, length: 100)
+        try await store.pin(files[0].id)
+        let waiting = Int64(100 + ChunkCipher.overhead)
+        #expect(
+            try await store.usage()
+                == StorageUsage(
+                    vaultBytes: Int64(2 * Self.length + 100), localBytes: 2 * Self.sealedBytes + waiting,
+                    pinnedBytes: Self.sealedBytes, cacheBytes: Self.sealedBytes, waitingForUploadBytes: waiting))
+        try await store.moveToTrash(files[1].id)
+        #expect(try await store.usage().vaultBytes == Int64(2 * Self.length + 100))
+    }
+
+    @Test func pinsSurviveReopening() async throws {
+        let store = try open()
+        let file = try await importFiles(["a.jpg"], to: store)[0]
+        let before = try vault.query("SELECT * FROM outbox")
+        try await store.pin(file.id)
+        try await store.pin(file.id)
+        #expect(try vault.query("SELECT * FROM outbox") == before)
+        await store.close()
+        #expect(try await open().status(of: file.id).isPinned)
+    }
+
+    @Test func unknownItemAndClosedVaultAreRefused() async throws {
+        let store = try open()
+        let folder = try await store.createFolder(named: "A", in: nil)
+        await #expect(throws: StorageError.itemNotFound) { try await store.pin(FileID()) }
+        await #expect(throws: StorageError.itemNotFound) { try await store.release(FileID()) }
+        await #expect(throws: StorageError.itemNotFound) { try await store.status(of: FileID()) }
+        await #expect(throws: StorageError.itemNotFound) { try await store.markUploaded(folder.id) }
+        await store.close()
+        await #expect(throws: StorageError.closed) { try await store.pin(folder.id) }
+        await #expect(throws: StorageError.closed) { try await store.release(folder.id) }
+        await #expect(throws: StorageError.closed) { try await store.status(of: folder.id) }
+        await #expect(throws: StorageError.closed) { try await store.usage() }
+        await #expect(throws: StorageError.closed) { try await store.contentToDownload() }
+        await #expect(throws: StorageError.closed) { try await store.setConfiguration(Self.limit(0)) }
+    }
+}
+
+// MARK: - Helpers
+
+extension CacheTests {
+    private static func limit(_ bytes: Int64) -> StorageConfiguration {
+        StorageConfiguration(cacheLimitBytes: bytes, keepEverythingLocal: false)
+    }
+
+    private func open(
+        limit: Int64 = 1_000_000, keepEverythingLocal: Bool = false, fileSystem: any FileSystem = PosixFileSystem()
+    ) throws -> VaultStore {
+        try VaultStore.open(
+            at: vault.root, vaultKey: vault.vaultKey,
+            configuration: StorageConfiguration(cacheLimitBytes: limit, keepEverythingLocal: keepEverythingLocal),
+            environment: StorageEnvironment(fileSystem: fileSystem, chunkSize: TestVault.chunkSize))
+    }
+
+    private func importFiles(
+        _ names: [String], to store: VaultStore, into parent: FileID? = nil, uploaded: Bool = true,
+        length: Int = Self.length
+    ) async throws -> [CatalogEntry] {
+        var entries: [CatalogEntry] = []
+        for name in names {
+            let entry = try await store.importFile(at: vault.makeSource(name, length: length), into: parent)
+            if uploaded { try await store.markUploaded(entry.id) }
+            entries.append(entry)
+        }
+        return entries
+    }
+
+    private func states(of entries: [CatalogEntry], in store: VaultStore) async throws -> [LocalState] {
+        var states: [LocalState] = []
+        for entry in entries { states.append(try await store.status(of: entry.id).state) }
+        return states
+    }
+
+    /// Deletes the files; opening the content then notices it.
+    private func loseChunks(_ indexes: [Int], of entry: CatalogEntry, in store: VaultStore) async throws {
+        for index in indexes {
+            try FileManager.default.removeItem(at: vault.root.appending(path: "chunks/\(entry.id.hex)/\(index)"))
+        }
+        _ = try await store.openContent(entry.id)
+    }
+}
+
+extension VaultStore {
+    /// Only the rows, `last_use` counts from 1.
+    fileprivate func addDownloadedFiles(
+        count: Int, chunksEach: Int, chunkBytes: Int64, into folder: FileID
+    ) throws {
+        let layout = ChunkLayout(chunkSize: chunkSize, plaintextLength: Int64(chunksEach * chunkSize))
+        let time = now()
+        let entries = (0..<count).map { number in
+            StoredEntry(
+                recordName: Self.newRecordName(),
+                entry: CatalogEntry(
+                    id: FileID(), parentID: folder, name: "\(number).jpg", kind: .photo, layout: layout,
+                    createdAt: time, modifiedAt: time))
+        }
+        try save(entries) { database in
+            for (number, stored) in entries.enumerated() {
+                let file = SQLValue.text(stored.entry.id.hex)
+                try database.run(
+                    "INSERT INTO contents (file_id, chunk_count, uploaded, last_use) VALUES (?, ?, 1, ?)",
+                    [file, .int(Int64(chunksEach)), .int(Int64(number + 1))])
+                for index in 0..<chunksEach {
+                    try database.run(
+                        "INSERT INTO chunks (file_id, idx, size) VALUES (?, ?, ?)",
+                        [file, .int(Int64(index)), .int(chunkBytes)])
+                }
+            }
+        }
+    }
+}
