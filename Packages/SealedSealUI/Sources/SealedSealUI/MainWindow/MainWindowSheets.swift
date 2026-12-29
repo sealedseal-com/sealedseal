@@ -61,6 +61,49 @@ struct ImportOutcomeView: View {
     }
 }
 
+/// Asks for the name of an item. A sheet, because an alert can hold only an ordinary field, which allows copying.
+struct NameSheet: View {
+    let title: LocalizedStringResource
+    let action: LocalizedStringResource
+    @State var name: String
+    /// Gets `nil` when the user cancels.
+    let onFinish: (String?) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(title).font(Theme.Fonts.title).accessibilityAddTraits(.isHeader)
+            field
+                .padding(.horizontal, 12)
+                .frame(height: Theme.Metrics.controlHeight)
+                .background(Theme.Colors.control, in: shape)
+                .overlay(shape.strokeBorder(Theme.Colors.controlBorder))
+            HStack(spacing: 12) {
+                Spacer()
+                Button(.common("Cancel")) { onFinish(nil) }
+                    .buttonStyle(.themeSecondary)
+                    .keyboardShortcut(.cancelAction)
+                Button(action, action: submit)
+                    .buttonStyle(.themePrimary)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(name.isEmpty)
+            }
+        }
+        .sheetStyle(width: 400)
+    }
+
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Theme.Metrics.controlRadius) }
+
+    private var field: some View {
+        ProtectedSearchField(
+            text: $name, prompt: .mainWindow("Name"), focus: ProtectedSearchField.Focus(), isFocusedAtStart: true,
+            onSubmit: submit, onCancel: { onFinish(nil) })
+    }
+
+    private func submit() {
+        if !name.isEmpty { onFinish(name) }
+    }
+}
+
 /// Chooses the folder to move items into.
 struct MoveSheet: View {
     struct Target {
