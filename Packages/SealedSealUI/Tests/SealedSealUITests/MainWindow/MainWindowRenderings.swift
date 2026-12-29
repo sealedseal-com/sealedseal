@@ -31,7 +31,7 @@ struct MainWindowRenderings {
         browser.select(lease.id)
         await service.setStatus(ItemStatus(state: .missing), of: video.id)
         try await OffscreenRenderer.render(
-            MainWindowView(model: browser, layout: .constant(.list)), named: "main-1-list")
+            MainWindowView(model: browser, layout: .constant(.list)).environment(AutoLock {}), named: "main-1-list")
         browser.importProgress = ImportProgress(
             fileName: "vypis-z-uctu.pdf", finishedFiles: 1, totalFiles: 3, fraction: 0.5)
         let grid = MainWindowView(model: browser, layout: .constant(.grid))
