@@ -1,51 +1,51 @@
-# SealedSealCore (šifrovací jádro) Implementation Plan
+# SealedSealCore (Crypto Core) Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Swift balíček `SealedSealCore`, který umí vytvořit klíč trezoru, zabalit ho heslem a obnovovacím klíčem, šifrovat soubory po kouscích a šifrovat položky katalogu, vše pokryté testy a pevnými testovacími vektory.
+**Goal:** A Swift package, `SealedSealCore`, that creates a vault key, wraps it with a password and a recovery key, encrypts files in chunks and encrypts catalog entries, all covered by tests and frozen test vectors.
 
-**Architecture:** Čistá knihovna bez UI, sítě a Klíčenky. Vstupem a výstupem jsou `Data`, `URL` a hodnotové typy; CloudKit, lokální databázi a Klíčenku připojí až další fáze. Všechny klíče se odvozují z jednoho 256bitového klíče trezoru pomocí HKDF, data šifruje AES-256-GCM.
+**Architecture:** A pure library with no UI, network or Keychain. Inputs and outputs are `Data`, `URL` and value types; CloudKit, the local database and the Keychain are attached in later phases. All keys are derived from one 256-bit vault key with HKDF, and data is encrypted with AES-256-GCM.
 
 **Tech Stack:** Swift 6, Swift Package Manager, CryptoKit (AES-GCM, HKDF-SHA256), Swift-Sodium 0.11.0 (Argon2id), Swift Testing.
 
-**Spec:** `docs/zadani.md`, oddíly 2, 3 a 4.
+**Spec:** `docs/specification.md`, sections 2, 3 and 4.
 
 ## Global Constraints
 
-- Platformy balíčku: iOS 26, macOS 26 (iPadOS jde přes iOS).
-- Šifra: AES-256-GCM. Klíče: 256 bitů. Žádná asymetrická kryptografie, žádný ML-KEM.
-- Heslo → klíč: Argon2id; parametry jsou uložené u trezoru, aby šly časem zvýšit.
-- Obnovovací klíč: 256 náhodných bitů.
-- Čitelná data ani klíče se nezapisují na disk, do protokolů ani do chybových hlášek.
-- Soubor se šifruje po kouscích; každý kousek se šifruje a ověřuje zvlášť a do ověření vstupuje identita souboru a pořadí kousku.
-- Šifruje se i katalog: názvy, složky, typy, velikosti, data.
-- Změna hesla přebalí jen klíč trezoru, data se nepřešifrovávají.
-- Jediná závislost mimo systém je Swift-Sodium.
-- Řetězce formátu (`info`, AAD, magic) jsou ASCII a po vydání první verze se nemění; změna formátu znamená nové číslo verze.
+- Package platforms: iOS 26, macOS 26 (iPadOS is covered by iOS).
+- Cipher: AES-256-GCM. Keys: 256 bits. No asymmetric cryptography, no ML-KEM.
+- Password to key: Argon2id; the parameters are stored with the vault so they can be raised over time.
+- Recovery key: 256 random bits.
+- Readable data and keys are never written to disk, to logs or into error messages.
+- A file is encrypted in chunks; each chunk is encrypted and authenticated separately, and the authentication covers the file's identity and the chunk's position.
+- The catalog is encrypted too: names, folders, types, sizes, dates.
+- Changing the password rewraps only the vault key; data is not re-encrypted.
+- The only dependency outside the system is Swift-Sodium.
+- Format strings (`info`, AAD, magic) are ASCII and do not change once the first version ships; a format change means a new version number.
 
 ## Review Focus
 
-1. Heslo s diakritikou zadané na Macu a na iPhonu se může lišit normalizací Unicode (NFC proti NFD); uživatel čeká, že stejné heslo odemkne na obou. Test v úkolu 4.
-2. Prázdný soubor a soubor dlouhý přesně násobek velikosti kousku; uživatel čeká, že se uloží a přečte beze změny. Testy v úkolu 3.
-3. Chybné heslo proti poškozené hlavičce trezoru; uživatel čeká „špatné heslo“, ne obecnou chybu, a naopak. Test v úkolu 4.
-4. Hlavička trezoru nebo kousek z novější verze formátu; starší aplikace má odmítnout s jasnou chybou, ne číst nesmysly. Testy v úkolech 2 a 4.
-5. Argon2id selže na zařízení s málo paměti; uživatel čeká srozumitelnou chybu, ne pád. Test v úkolu 4.
+1. A password with diacritics typed on a Mac and on an iPhone can differ in Unicode normalization (NFC versus NFD); the user expects the same password to unlock on both. Test in Task 4.
+2. An empty file, and a file whose length is an exact multiple of the chunk size; the user expects it to be stored and read back unchanged. Tests in Task 3.
+3. A wrong password versus a corrupted vault header; the user expects "wrong password", not a generic error, and the reverse. Test in Task 4.
+4. A vault header or chunk from a newer format version; an older app should refuse it with a clear error instead of reading garbage. Tests in Tasks 2 and 4.
+5. Argon2id failing on a device short of memory; the user expects a clear error, not a crash. Test in Task 4.
 
 ---
 
-## Struktura souborů
+## File structure
 
 ```
 Packages/SealedSealCore/
   Package.swift
   Sources/SealedSealCore/
-    VaultKey.swift          klíč trezoru a odvozování podklíčů
-    ChunkCipher.swift       šifrování jednoho kousku
-    FileSealer.swift        šifrování a čtení celého souboru po kouscích
+    VaultKey.swift          vault key and subkey derivation
+    ChunkCipher.swift       encryption of a single chunk
+    FileSealer.swift        chunked encryption and reading of a whole file
     PasswordKDF.swift       Argon2id
-    VaultHeader.swift       zabalené klíče a parametry, ukládá se do záznamu trezoru
-    CatalogEntry.swift      položka katalogu a její šifrování
-    CoreError.swift         chyby jádra
+    VaultHeader.swift       wrapped keys and parameters, stored in the vault record
+    CatalogEntry.swift      catalog entry and its encryption
+    CoreError.swift         core errors
   Tests/SealedSealCoreTests/
     VaultKeyTests.swift
     ChunkCipherTests.swift
@@ -54,14 +54,14 @@ Packages/SealedSealCore/
     CatalogEntryTests.swift
     FormatVectorsTests.swift
     Vectors/format-v1.json
-docs/format-v1.md           popis binárního formátu
+docs/format-v1.md           description of the binary format
 ```
 
-Všechny příkazy `swift test` se spouštějí ve složce `Packages/SealedSealCore`.
+All `swift test` commands run in `Packages/SealedSealCore`.
 
 ---
 
-### Task 1: Balíček, klíč trezoru a podklíče
+### Task 1: Package, vault key and subkeys
 
 **Files:**
 - Create: `Packages/SealedSealCore/Package.swift`
@@ -71,16 +71,16 @@ Všechny příkazy `swift test` se spouštějí ve složce `Packages/SealedSealC
 
 **Interfaces:**
 - Produces:
-  - `public struct FileID: Hashable, Sendable, Codable { public let bytes: Data /* 16 bajtů */; public init(); public init(bytes: Data) throws }`
+  - `public struct FileID: Hashable, Sendable, Codable { public let bytes: Data /* 16 bytes */; public init(); public init(bytes: Data) throws }`
   - `public struct VaultKey: Sendable { public init(); public init(rawBytes: Data) throws; public var rawBytes: Data { get } }`
-  - `public func catalogKey() -> SymmetricKey`, `public func thumbnailKey() -> SymmetricKey`, `public func fileKey(for: FileID) -> SymmetricKey` na `VaultKey`
+  - `public func catalogKey() -> SymmetricKey`, `public func thumbnailKey() -> SymmetricKey`, `public func fileKey(for: FileID) -> SymmetricKey` on `VaultKey`
   - `public enum CoreError: Error, Equatable { case invalidKeyLength, invalidFileID, authenticationFailed, unsupportedVersion(UInt8), wrongPassword, corruptedHeader, kdfFailed, malformed }`
 
-- [ ] **Step 1: Založ balíček**
+- [ ] **Step 1: Create the package**
 
-`Package.swift`: jméno `SealedSealCore`, `swift-tools-version: 6.0`, `platforms: [.iOS("26.0"), .macOS("26.0")]`, knihovna `SealedSealCore`, závislost `https://github.com/jedisct1/swift-sodium.git` `from: "0.11.0"` (produkt `Sodium`), testovací cíl `SealedSealCoreTests` s `resources: [.copy("Vectors")]`.
+`Package.swift`: name `SealedSealCore`, `swift-tools-version: 6.0`, `platforms: [.iOS("26.0"), .macOS("26.0")]`, library `SealedSealCore`, dependency `https://github.com/jedisct1/swift-sodium.git` `from: "0.11.0"` (product `Sodium`), test target `SealedSealCoreTests` with `resources: [.copy("Vectors")]`.
 
-- [ ] **Step 2: Napiš padající testy**
+- [ ] **Step 2: Write the failing tests**
 
 ```swift
 import Testing, Foundation, CryptoKit
@@ -107,24 +107,24 @@ import Testing, Foundation, CryptoKit
 }
 ```
 
-- [ ] **Step 3: Ověř, že testy padají**
+- [ ] **Step 3: Verify the tests fail**
 
 Run: `swift test --filter VaultKeyTests`
-Expected: chyba překladu, typy neexistují.
+Expected: compile error, the types do not exist.
 
-- [ ] **Step 4: Implementuj `CoreError`, `FileID`, `VaultKey`**
+- [ ] **Step 4: Implement `CoreError`, `FileID`, `VaultKey`**
 
-Podklíče: HKDF-SHA256, `inputKeyMaterial` = klíč trezoru, prázdná sůl, výstup 32 bajtů, `info` jako ASCII:
-- katalog: `sealedseal/v1/catalog`
-- náhledy: `sealedseal/v1/thumbnail`
-- soubor: `sealedseal/v1/file/` následované 16 bajty `FileID`
+Subkeys: HKDF-SHA256, `inputKeyMaterial` = the vault key, empty salt, 32 bytes of output, `info` as ASCII:
+- catalog: `sealedseal/v1/catalog`
+- thumbnails: `sealedseal/v1/thumbnail`
+- file: `sealedseal/v1/file/` followed by the 16 bytes of the `FileID`
 
-`VaultKey()` a `FileID()` berou bajty ze systémového generátoru náhodných čísel.
+`VaultKey()` and `FileID()` take their bytes from the system random number generator.
 
-- [ ] **Step 5: Ověř, že testy procházejí**
+- [ ] **Step 5: Verify the tests pass**
 
 Run: `swift test --filter VaultKeyTests`
-Expected: PASS, 4 testy.
+Expected: PASS, 4 tests.
 
 - [ ] **Step 6: Commit**
 
@@ -135,7 +135,7 @@ git commit -m "core: vault key and HKDF subkeys"
 
 ---
 
-### Task 2: Šifrování jednoho kousku
+### Task 2: Encrypting a single chunk
 
 **Files:**
 - Create: `Packages/SealedSealCore/Sources/SealedSealCore/ChunkCipher.swift`
@@ -148,10 +148,10 @@ git commit -m "core: vault key and HKDF subkeys"
   - `public func seal(_ plaintext: Data, index: UInt64, isFinal: Bool) throws -> Data`
   - `public func open(_ sealed: Data, index: UInt64, isFinal: Bool) throws -> Data`
 
-Formát zašifrovaného kousku: `verze (1 bajt = 1) ‖ nonce (12 náhodných bajtů) ‖ šifrový text ‖ tag (16 bajtů)`.
-AAD: ASCII `SSF1` ‖ `FileID` (16 bajtů) ‖ `index` (UInt64, big-endian) ‖ `isFinal` (1 bajt, 0 nebo 1).
+Sealed chunk format: `version (1 byte = 1) ‖ nonce (12 random bytes) ‖ ciphertext ‖ tag (16 bytes)`.
+AAD: ASCII `SSF1` ‖ `FileID` (16 bytes) ‖ `index` (UInt64, big-endian) ‖ `isFinal` (1 byte, 0 or 1).
 
-- [ ] **Step 1: Napiš padající testy**
+- [ ] **Step 1: Write the failing tests**
 
 ```swift
 func cipher(_ id: UInt8 = 1) throws -> ChunkCipher {
@@ -160,7 +160,7 @@ func cipher(_ id: UInt8 = 1) throws -> ChunkCipher {
     return ChunkCipher(key: vk.fileKey(for: fid), fileID: fid)
 }
 @Test func roundTrip() throws {
-    let c = try cipher(); let p = Data("tajné".utf8)
+    let c = try cipher(); let p = Data("secret".utf8)
     let s = try c.seal(p, index: 3, isFinal: false)
     #expect(s.count == p.count + ChunkCipher.overhead)
     #expect(try c.open(s, index: 3, isFinal: false) == p)
@@ -200,19 +200,19 @@ func cipher(_ id: UInt8 = 1) throws -> ChunkCipher {
 }
 ```
 
-- [ ] **Step 2: Ověř, že testy padají**
+- [ ] **Step 2: Verify the tests fail**
 
 Run: `swift test --filter ChunkCipherTests`
-Expected: chyba překladu.
+Expected: compile error.
 
-- [ ] **Step 3: Implementuj `ChunkCipher`**
+- [ ] **Step 3: Implement `ChunkCipher`**
 
-`AES.GCM.seal` a `AES.GCM.open` s AAD podle formátu výše. Každou chybu CryptoKitu při otevírání převeď na `CoreError.authenticationFailed`.
+`AES.GCM.seal` and `AES.GCM.open` with the AAD from the format above. Map every CryptoKit error on opening to `CoreError.authenticationFailed`.
 
-- [ ] **Step 4: Ověř, že testy procházejí**
+- [ ] **Step 4: Verify the tests pass**
 
 Run: `swift test --filter ChunkCipherTests`
-Expected: PASS, 9 testů.
+Expected: PASS, 9 tests.
 
 - [ ] **Step 5: Commit**
 
@@ -223,7 +223,7 @@ git commit -m "core: per-chunk AES-256-GCM bound to file id, index and final fla
 
 ---
 
-### Task 3: Šifrování a čtení celého souboru
+### Task 3: Encrypting and reading a whole file
 
 **Files:**
 - Create: `Packages/SealedSealCore/Sources/SealedSealCore/FileSealer.swift`
@@ -233,18 +233,18 @@ git commit -m "core: per-chunk AES-256-GCM bound to file id, index and final fla
 - Consumes: `ChunkCipher`
 - Produces:
   - `public struct ChunkLayout: Sendable, Equatable, Codable { public static let defaultChunkSize = 4 * 1024 * 1024; public let chunkSize: Int; public let plaintextLength: Int64; public init(chunkSize: Int = defaultChunkSize, plaintextLength: Int64) }`
-  - na `ChunkLayout`: `public var chunkCount: Int { get }` (prázdný soubor má 1 kousek), `public func chunkIndex(forOffset: Int64) -> Int`, `public func plaintextRange(ofChunk: Int) -> Range<Int64>`, `public func isFinal(_ index: Int) -> Bool`
+  - on `ChunkLayout`: `public var chunkCount: Int { get }` (an empty file has 1 chunk), `public func chunkIndex(forOffset: Int64) -> Int`, `public func plaintextRange(ofChunk: Int) -> Range<Int64>`, `public func isFinal(_ index: Int) -> Bool`
   - `public struct FileSealer: Sendable { public init(cipher: ChunkCipher, chunkSize: Int = ChunkLayout.defaultChunkSize) }`
   - `public func seal(contentsOf url: URL, emit: (_ index: Int, _ sealedChunk: Data) throws -> Void) throws -> ChunkLayout`
   - `public struct FileOpener: Sendable { public init(cipher: ChunkCipher, layout: ChunkLayout) }`
   - `public func open(chunk: Data, index: Int) throws -> Data`
   - `public func read(range: Range<Int64>, fetch: (_ index: Int) throws -> Data) throws -> Data`
 
-`seal` čte zdroj po kouscích přes `FileHandle`, nikdy nenačte celý soubor do paměti. `read` slouží přehrávači videa: stáhne a dešifruje jen kousky, které rozsah zasahuje.
+`seal` reads the source chunk by chunk through `FileHandle` and never loads the whole file into memory. `read` serves the video player: it fetches and decrypts only the chunks the range touches.
 
-- [ ] **Step 1: Napiš padající testy**
+- [ ] **Step 1: Write the failing tests**
 
-Pomocná funkce `roundTrip(length:chunkSize:)` zapíše do dočasného souboru `length` bajtů se vzorem `UInt8(i % 251)`, zašifruje ho s daným `chunkSize` do slovníku `[Int: Data]`, přečte zpět přes `FileOpener.read(range: 0..<Int64(length))` a vrátí `(layout, data)`.
+A helper `roundTrip(length:chunkSize:)` writes `length` bytes with the pattern `UInt8(i % 251)` to a temporary file, seals it with the given `chunkSize` into a `[Int: Data]` dictionary, reads it back through `FileOpener.read(range: 0..<Int64(length))` and returns `(layout, data)`.
 
 ```swift
 @Test(arguments: [0, 1, 1023, 1024, 1025, 4096, 5000])
@@ -267,30 +267,30 @@ func roundTripsEveryLength(length: Int) throws {
     #expect(l.plaintextRange(ofChunk: 1) == 1024..<2048)
 }
 @Test func partialRangeFetchesOnlyNeededChunks() throws {
-    // soubor 5000 bajtů, kousky po 1024; rozsah 1500..<2600 smí vyžádat jen kousky 1 a 2
-    // ověř množinu indexů předaných do fetch a obsah vrácených dat
+    // 5000-byte file, 1024-byte chunks; the range 1500..<2600 may request only chunks 1 and 2
+    // assert the set of indices passed to fetch and the content of the returned data
 }
 @Test func missingLastChunkIsTruncation() throws {
-    // zašifruj 3000 bajtů (3 kousky), jako layout předej plaintextLength 2048 (2 kousky)
-    // čtení posledního kousku musí skončit CoreError.authenticationFailed, protože isFinal nesedí
+    // seal 3000 bytes (3 chunks), pass a layout with plaintextLength 2048 (2 chunks)
+    // reading the last chunk must end in CoreError.authenticationFailed, because isFinal does not match
 }
 @Test func swappedChunksAreRejected() throws {
-    // prohoď kousky 0 a 1 ve slovníku; čtení skončí CoreError.authenticationFailed
+    // swap chunks 0 and 1 in the dictionary; reading ends in CoreError.authenticationFailed
 }
 ```
 
-Tři testy s komentářem dopiš podle popisu; tvrzení v komentáři jsou závazná.
+Write out the three commented tests from their descriptions; the assertions named in the comments are binding.
 
-- [ ] **Step 2: Ověř, že testy padají**
+- [ ] **Step 2: Verify the tests fail**
 
 Run: `swift test --filter FileSealerTests`
-Expected: chyba překladu.
+Expected: compile error.
 
-- [ ] **Step 3: Implementuj `ChunkLayout`, `FileSealer`, `FileOpener`**
+- [ ] **Step 3: Implement `ChunkLayout`, `FileSealer`, `FileOpener`**
 
-Dešifrovaný kousek, jehož délka neodpovídá `plaintextRange(ofChunk:)`, je `CoreError.malformed`.
+A decrypted chunk whose length does not match `plaintextRange(ofChunk:)` is `CoreError.malformed`.
 
-- [ ] **Step 4: Ověř, že testy procházejí**
+- [ ] **Step 4: Verify the tests pass**
 
 Run: `swift test --filter FileSealerTests`
 Expected: PASS.
@@ -304,7 +304,7 @@ git commit -m "core: chunked file sealing with random-access reads"
 
 ---
 
-### Task 4: Heslo, obnovovací klíč a hlavička trezoru
+### Task 4: Password, recovery key and vault header
 
 **Files:**
 - Create: `Packages/SealedSealCore/Sources/SealedSealCore/PasswordKDF.swift`
@@ -314,7 +314,7 @@ git commit -m "core: chunked file sealing with random-access reads"
 **Interfaces:**
 - Consumes: `VaultKey`, `CoreError`
 - Produces:
-  - `public struct KDFParameters: Sendable, Equatable, Codable { public let salt: Data /* 16 bajtů */; public let opsLimit: Int; public let memLimitBytes: Int; public static func standard() -> KDFParameters /* nová náhodná sůl, opsLimit 3, memLimitBytes 64 MiB */ }`
+  - `public struct KDFParameters: Sendable, Equatable, Codable { public let salt: Data /* 16 bytes */; public let opsLimit: Int; public let memLimitBytes: Int; public static func standard() -> KDFParameters /* fresh random salt, opsLimit 3, memLimitBytes 64 MiB */ }`
   - `public protocol PasswordHashing: Sendable { func deriveKey(password: String, parameters: KDFParameters) throws -> SymmetricKey }`
   - `public struct Argon2idHasher: PasswordHashing { public init() }`
   - `public struct RecoveryKey: Sendable, Equatable { public init(); public init(rawBytes: Data) throws; public var rawBytes: Data { get } }`
@@ -324,20 +324,20 @@ git commit -m "core: chunked file sealing with random-access reads"
   - `public func unlock(recoveryKey: RecoveryKey) throws -> VaultKey`
   - `public func changingPassword(to newPassword: String, vaultKey: VaultKey, hasher: PasswordHashing = Argon2idHasher(), kdf: KDFParameters = .standard()) throws -> VaultHeader`
 
-Pravidla:
-- Heslo se před odvozením převede na Unicode NFC (`precomposedStringWithCanonicalMapping`) a na UTF-8.
-- Zabalení: AES-256-GCM nad 32 bajty klíče trezoru, výstup `nonce ‖ šifrový text ‖ tag`. AAD = ASCII `sealedseal/v1/wrap/password` nebo `sealedseal/v1/wrap/recovery`, následované 16 bajty `vaultID`.
-- `unlock(password:)`: neplatný tag → `CoreError.wrongPassword`. Hlavička s jinou délkou polí nebo soli → `CoreError.corruptedHeader`. `version != 1` → `CoreError.unsupportedVersion`.
-- `Argon2idHasher`: Swift-Sodium `PWHash`, algoritmus Argon2id, výstup 32 bajtů; když knihovna vrátí `nil`, vyhoď `CoreError.kdfFailed`. Přesný podpis volání ověř v dokumentaci Swift-Sodium 0.11.0 před psaním.
+Rules:
+- Before derivation the password is converted to Unicode NFC (`precomposedStringWithCanonicalMapping`) and to UTF-8.
+- Wrapping: AES-256-GCM over the 32 bytes of the vault key, output `nonce ‖ ciphertext ‖ tag`. AAD = ASCII `sealedseal/v1/wrap/password` or `sealedseal/v1/wrap/recovery`, followed by the 16 bytes of `vaultID`.
+- `unlock(password:)`: an invalid tag → `CoreError.wrongPassword`. A header whose fields or salt have the wrong length → `CoreError.corruptedHeader`. `version != 1` → `CoreError.unsupportedVersion`.
+- `Argon2idHasher`: Swift-Sodium `PWHash`, algorithm Argon2id, 32 bytes of output; when the library returns `nil`, throw `CoreError.kdfFailed`. Check the exact call signature in the Swift-Sodium 0.11.0 documentation before writing.
 
-- [ ] **Step 1: Napiš padající testy**
+- [ ] **Step 1: Write the failing tests**
 
-Testy používají rychlé parametry `KDFParameters(salt: …, opsLimit: 1, memLimitBytes: 8 * 1024 * 1024)`, aby běžely krátce.
+The tests use fast parameters, `KDFParameters(salt: …, opsLimit: 1, memLimitBytes: 8 * 1024 * 1024)`, so they run quickly.
 
 ```swift
 @Test func createThenUnlockWithPassword() throws {
-    let (h, vk, _) = try VaultHeader.create(password: "správné heslo", kdf: fast())
-    #expect(try h.unlock(password: "správné heslo").rawBytes == vk.rawBytes)
+    let (h, vk, _) = try VaultHeader.create(password: "correct password", kdf: fast())
+    #expect(try h.unlock(password: "correct password").rawBytes == vk.rawBytes)
 }
 @Test func wrongPasswordIsReported() throws {
     let (h, _, _) = try VaultHeader.create(password: "a", kdf: fast())
@@ -367,30 +367,30 @@ Testy používají rychlé parametry `KDFParameters(salt: …, opsLimit: 1, memL
     #expect(try JSONDecoder().decode(VaultHeader.self, from: JSONEncoder().encode(h)) == h)
 }
 @Test func corruptedHeaderIsNotWrongPassword() throws {
-    // hlavička s wrappedByPassword zkráceným o 1 bajt → CoreError.corruptedHeader
+    // a header with wrappedByPassword shortened by 1 byte → CoreError.corruptedHeader
 }
 @Test func futureHeaderVersionIsRejected() throws {
-    // hlavička s version 2 → CoreError.unsupportedVersion(2)
+    // a header with version 2 → CoreError.unsupportedVersion(2)
 }
 @Test func kdfFailureSurfacesAsError() throws {
-    // PasswordHashing, který vždy vyhodí CoreError.kdfFailed → create i unlock vyhodí CoreError.kdfFailed
+    // a PasswordHashing that always throws CoreError.kdfFailed → create and unlock both throw CoreError.kdfFailed
 }
 @Test func twoVaultsWithSamePasswordDiffer() throws {
-    // dvě create se stejným heslem dají různé vaultKey, různou sůl a různé wrappedByPassword
+    // two create calls with the same password give different vaultKey, salt and wrappedByPassword
 }
 ```
 
-- [ ] **Step 2: Ověř, že testy padají**
+- [ ] **Step 2: Verify the tests fail**
 
 Run: `swift test --filter VaultHeaderTests`
-Expected: chyba překladu.
+Expected: compile error.
 
-- [ ] **Step 3: Implementuj `PasswordKDF.swift` a `VaultHeader.swift`**
+- [ ] **Step 3: Implement `PasswordKDF.swift` and `VaultHeader.swift`**
 
-- [ ] **Step 4: Ověř, že testy procházejí**
+- [ ] **Step 4: Verify the tests pass**
 
 Run: `swift test --filter VaultHeaderTests`
-Expected: PASS, 10 testů.
+Expected: PASS, 10 tests.
 
 - [ ] **Step 5: Commit**
 
@@ -401,7 +401,7 @@ git commit -m "core: Argon2id password wrap, recovery key and vault header"
 
 ---
 
-### Task 5: Šifrovaná položka katalogu
+### Task 5: Encrypted catalog entry
 
 **Files:**
 - Create: `Packages/SealedSealCore/Sources/SealedSealCore/CatalogEntry.swift`
@@ -417,35 +417,35 @@ git commit -m "core: Argon2id password wrap, recovery key and vault header"
   - `public func open(_ sealed: Data, recordName: String) throws -> CatalogEntry`
   - `public static func kind(forFilename: String) -> EntryKind?`
 
-Pravidla:
-- `recordName` je náhodný identifikátor záznamu v CloudKitu; vstupuje do AAD (`sealedseal/v1/catalog/` + UTF-8 `recordName`), takže zašifrovanou položku nejde přenést pod jiný záznam.
-- Serializace: JSON s `sortedKeys`, data jako sekundy od epochy. Výstup `verze (1) ‖ nonce ‖ šifrový text ‖ tag`.
-- `kind(forFilename:)` podle přípony bez ohledu na velikost písmen: `jpg`, `jpeg`, `heic` → `.photo`; `mp4`, `mov` → `.video`; `pdf` → `.pdf`; `txt` → `.text`; cokoli jiného → `nil`.
-- Složka má `layout == nil`.
+Rules:
+- `recordName` is the random identifier of the CloudKit record; it goes into the AAD (`sealedseal/v1/catalog/` + UTF-8 `recordName`), so a sealed entry cannot be moved under another record.
+- Serialization: JSON with `sortedKeys`, dates as seconds since the epoch. Output `version (1) ‖ nonce ‖ ciphertext ‖ tag`.
+- `kind(forFilename:)` by extension, case-insensitive: `jpg`, `jpeg`, `heic` → `.photo`; `mp4`, `mov` → `.video`; `pdf` → `.pdf`; `txt` → `.text`; anything else → `nil`.
+- A folder has `layout == nil`.
 
-- [ ] **Step 1: Napiš padající testy**
+- [ ] **Step 1: Write the failing tests**
 
 ```swift
-@Test func entryRoundTrips() throws { /* seal → open vrátí stejnou položku včetně českého názvu "Nájemní smlouva.pdf" */ }
-@Test func sealedEntryDoesNotContainName() throws { /* UTF-8 názvu se v zašifrovaných bajtech nevyskytuje */ }
-@Test func entryCannotMoveToAnotherRecord() throws { /* open s jiným recordName → CoreError.authenticationFailed */ }
-@Test func entryFromAnotherVaultIsRejected() throws { /* jiný VaultKey → CoreError.authenticationFailed */ }
+@Test func entryRoundTrips() throws { /* seal → open returns the same entry, including the Czech name "Nájemní smlouva.pdf" */ }
+@Test func sealedEntryDoesNotContainName() throws { /* the UTF-8 bytes of the name do not occur in the sealed bytes */ }
+@Test func entryCannotMoveToAnotherRecord() throws { /* open with a different recordName → CoreError.authenticationFailed */ }
+@Test func entryFromAnotherVaultIsRejected() throws { /* a different VaultKey → CoreError.authenticationFailed */ }
 @Test(arguments: [("a.JPG", EntryKind.photo), ("b.heic", .photo), ("c.MOV", .video), ("d.mp4", .video), ("e.pdf", .pdf), ("f.txt", .text)])
 func supportedExtensions(name: String, kind: EntryKind) { #expect(CatalogCipher.kind(forFilename: name) == kind) }
-@Test(arguments: ["a.docx", "b.raw", "c.mkv", "bez-pripony", ""])
+@Test(arguments: ["a.docx", "b.raw", "c.mkv", "no-extension", ""])
 func unsupportedExtensions(name: String) { #expect(CatalogCipher.kind(forFilename: name) == nil) }
 ```
 
-Čtyři testy s komentářem dopiš podle popisu.
+Write out the four commented tests from their descriptions.
 
-- [ ] **Step 2: Ověř, že testy padají**
+- [ ] **Step 2: Verify the tests fail**
 
 Run: `swift test --filter CatalogEntryTests`
-Expected: chyba překladu.
+Expected: compile error.
 
-- [ ] **Step 3: Implementuj `CatalogEntry.swift`**
+- [ ] **Step 3: Implement `CatalogEntry.swift`**
 
-- [ ] **Step 4: Ověř, že testy procházejí**
+- [ ] **Step 4: Verify the tests pass**
 
 Run: `swift test --filter CatalogEntryTests`
 Expected: PASS.
@@ -459,7 +459,7 @@ git commit -m "core: encrypted catalog entries bound to their record"
 
 ---
 
-### Task 6: Pevné testovací vektory a popis formátu
+### Task 6: Frozen test vectors and format description
 
 **Files:**
 - Create: `Packages/SealedSealCore/Tests/SealedSealCoreTests/Vectors/format-v1.json`
@@ -467,37 +467,37 @@ git commit -m "core: encrypted catalog entries bound to their record"
 - Create: `docs/format-v1.md`
 
 **Interfaces:**
-- Consumes: vše z úkolů 1 až 5
+- Consumes: everything from Tasks 1 to 5
 
-Smysl: jakmile existují skutečné trezory, žádná pozdější změna kódu nesmí změnit, jak se čtou. Vektory to hlídají.
+Purpose: once real vaults exist, no later code change may alter how they are read. The vectors guard that.
 
-- [ ] **Step 1: Vygeneruj vektory**
+- [ ] **Step 1: Generate the vectors**
 
-Jednorázovým testem (po vygenerování ho smaž) vytvoř `format-v1.json` s hex hodnotami pro pevné vstupy: klíč trezoru `07` × 32, `FileID` `01` × 16, `vaultID` `00000000-0000-0000-0000-000000000001`, heslo `příliš`, sůl `02` × 16, `opsLimit` 1, `memLimitBytes` 8 MiB. Soubor obsahuje:
-- `catalogKey`, `thumbnailKey`, `fileKey` (výstupy HKDF),
-- `passwordKey` (výstup Argon2id),
-- `sealedChunk` pro otevřený text `sealedseal`, index 0, `isFinal` true,
-- `sealedEntry` pro pevnou položku katalogu a `recordName` `rec-1`,
-- `header` jako JSON.
+With a one-off test (delete it after generating), create `format-v1.json` with hex values for fixed inputs: vault key `07` × 32, `FileID` `01` × 16, `vaultID` `00000000-0000-0000-0000-000000000001`, password `příliš`, salt `02` × 16, `opsLimit` 1, `memLimitBytes` 8 MiB. The file contains:
+- `catalogKey`, `thumbnailKey`, `fileKey` (HKDF outputs),
+- `passwordKey` (Argon2id output),
+- `sealedChunk` for the plaintext `sealedseal`, index 0, `isFinal` true,
+- `sealedEntry` for a fixed catalog entry and `recordName` `rec-1`,
+- `header` as JSON.
 
-- [ ] **Step 2: Napiš testy nad vektory**
+- [ ] **Step 2: Write the tests over the vectors**
 
 ```swift
-@Test func hkdfOutputsMatchVectors() throws { /* tři podklíče se rovnají hodnotám v souboru */ }
-@Test func argon2OutputMatchesVector() throws { /* passwordKey se rovná hodnotě v souboru */ }
-@Test func storedChunkStillOpens() throws { /* sealedChunk se otevře na "sealedseal" */ }
-@Test func storedEntryStillOpens() throws { /* sealedEntry se otevře na pevnou položku */ }
-@Test func storedHeaderStillUnlocks() throws { /* header se odemkne heslem "příliš" na klíč 07 × 32 */ }
+@Test func hkdfOutputsMatchVectors() throws { /* the three subkeys equal the values in the file */ }
+@Test func argon2OutputMatchesVector() throws { /* passwordKey equals the value in the file */ }
+@Test func storedChunkStillOpens() throws { /* sealedChunk opens to "sealedseal" */ }
+@Test func storedEntryStillOpens() throws { /* sealedEntry opens to the fixed entry */ }
+@Test func storedHeaderStillUnlocks() throws { /* header unlocks with the password "příliš" to the key 07 × 32 */ }
 ```
 
-- [ ] **Step 3: Ověř, že testy procházejí a generátor je smazaný**
+- [ ] **Step 3: Verify the tests pass and the generator is gone**
 
 Run: `swift test`
-Expected: PASS, všechny testy balíčku; `grep -r "generateVectors" Tests` nic nevypíše.
+Expected: PASS, every test in the package; `grep -r "generateVectors" Tests` prints nothing.
 
-- [ ] **Step 4: Napiš `docs/format-v1.md`**
+- [ ] **Step 4: Write `docs/format-v1.md`**
 
-Obsah: řetěz klíčů, všechny řetězce `info` a AAD, bajtové rozložení zašifrovaného kousku, položky katalogu a zabalených klíčů, výchozí velikost kousku 4 MiB, výchozí parametry Argon2id, pravidlo NFC pro heslo, co znamená číslo verze. Bez ukázek kódu.
+Contents: the key chain, every `info` and AAD string, the byte layout of a sealed chunk, of a catalog entry and of the wrapped keys, the default 4 MiB chunk size, the default Argon2id parameters, the NFC rule for the password, and what the version number means. No code samples.
 
 - [ ] **Step 5: Commit**
 
@@ -508,6 +508,6 @@ git commit -m "core: frozen format vectors and format description"
 
 ---
 
-## Co tento plán neřeší
+## What this plan does not cover
 
-Klíčenku a biometrii, CloudKit, lokální databázi, náhledy, podobu obnovovacího klíče pro zobrazení uživateli a rozhraní. Patří do fází 2 až 7 podle `docs/plan-stavby.md`.
+The Keychain and biometrics, CloudKit, the local database, thumbnails, the user-facing form of the recovery key, and the interface. These belong to phases 2 to 7 in `docs/build-plan.md`.

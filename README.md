@@ -1,19 +1,28 @@
 # SealedSeal
 
-Šifrovaný trezor na citlivé a soukromé soubory pro iPhone, iPad a Mac. Trezor se synchronizuje mezi zařízeními jednoho uživatele přes iCloud (CloudKit) a šifruje se v aplikaci, takže obsah nevidí Apple, síť ani nikdo s přístupem k disku.
+<img src="assets/brand/logo.png" alt="SealedSeal logo: a seal looking out of a vault door" width="160">
 
-Web: <https://sealedseal.com>
+An encrypted vault for sensitive and private files on iPhone, iPad and Mac. The vault syncs across one user's devices through iCloud (CloudKit) and is encrypted inside the app, so its content is invisible to Apple, to the network and to anyone with access to the disk.
 
-## Dokumentace
+Website: <https://sealedseal.com>
 
-| Dokument | Obsah |
+## Documentation
+
+| Document | Contents |
 | --- | --- |
-| [docs/zadani.md](docs/zadani.md) | Zadání: technologie, bezpečnost, synchronizace, funkce, zamykání, UX |
-| [docs/zadani.pdf](docs/zadani.pdf) | Totéž jako PDF včetně náhledů obrazovek |
-| [docs/nahledy/](docs/nahledy/) | Náhledy navržených obrazovek |
-| [docs/plan-stavby.md](docs/plan-stavby.md) | Plán stavby po fázích |
-| [docs/superpowers/plans/](docs/superpowers/plans/) | Podrobné prováděcí plány jednotlivých fází |
+| [docs/specification.md](docs/specification.md) | Specification: technology, security, sync, features, locking, UX |
+| [docs/specification.pdf](docs/specification.pdf) | The same as a PDF, including screen previews |
+| [docs/screens/](docs/screens/) | Previews of the designed screens (shown in the Czech localization) |
+| [assets/brand/logo.png](assets/brand/logo.png) | App logo, the source for icons |
+| [docs/build-plan.md](docs/build-plan.md) | Build plan by phase |
+| [docs/superpowers/plans/](docs/superpowers/plans/) | Detailed implementation plans for individual phases |
 
-## Stav
+## Status
 
-Zadání je schválené, kód zatím není. První krok jsou pokusy předem (fáze 0) a šifrovací jádro (fáze 1).
+The specification is approved; there is no code yet. The first steps are the up-front spikes (phase 0) and the crypto core (phase 1).
+
+## License
+
+Copyright © 2026 Jiří Václavovič.
+
+The source is published so that anyone can inspect how SealedSeal protects data. It is licensed under the [PolyForm Strict License 1.0.0](LICENSE.md): you may read it and use it for noncommercial purposes, but you may not distribute it or make changes or new works based on it. Using this code in another project requires written permission from the copyright holder.

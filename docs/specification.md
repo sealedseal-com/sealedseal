@@ -1,0 +1,251 @@
+# SealedSeal – Specification
+
+As of 29 December 2026 · Jiří Václavovič
+
+## 1. Summary
+
+A native app for iPhone, iPad and Mac that keeps sensitive and private files in an encrypted vault and syncs it across one user's devices through iCloud. Content is viewed inside the app and is never unpacked into an unencrypted form.
+
+- **Audience:** one user with their own devices. The app may be published on the App Store. Sharing a vault with other people is not planned.
+- **Core promise:** nobody but the owner can reach the content: not Apple, not anyone on the network, and not someone who obtains the disk or an unlocked phone without the vault password.
+- **Size:** a vault of several gigabytes.
+- **File types:** photos (JPG, HEIC), videos (MP4, MOV), PDF, TXT.
+- **App name:** SealedSeal. The domain sealedseal.com was purchased on 29 December 2026.
+- **Repository:** <https://github.com/sealedseal-com/sealedseal>
+
+## 2. Platforms and technology
+
+One native app for iPhone and iPad and one for Mac, both built only on Apple system technologies, with no server of our own.
+
+| Area                    | Requirement                                                              |
+|-------------------------|--------------------------------------------------------------------------|
+| Minimum system          | iOS 26, iPadOS 26, macOS 26                                              |
+| Sync                    | CloudKit, the user's private database. Not iCloud Drive.                 |
+| Cloud storage           | The user's iCloud storage; the vault counts against their quota          |
+| Data encryption         | AES-256-GCM in the app, before upload                                    |
+| Password key derivation | Argon2id (bundled library)                                               |
+| Key storage on device   | Device Keychain, not synced, bound to biometrics and the device passcode |
+| Biometrics              | Face ID, Touch ID                                                        |
+| Video playback          | The system player, fed chunk by chunk with data the app decrypts         |
+| PDF                     | System PDF rendering from data in memory                                 |
+| Interface languages     | English and Czech                                                        |
+| Server                  | None of our own                                                          |
+
+The programming language, the UI technology and how much code iOS and Mac share are left to the builder.
+
+## 3. Security: keys and encryption
+
+All data is encrypted with one random 256-bit vault key that never leaves a device in readable form. Security must not depend on whether the user has Advanced Data Protection turned on.
+
+### Keys
+
+1.  Vault key: 256 random bits, created when the vault is set up.
+2.  Separate keys for the catalog, the thumbnails and each individual file are derived from it.
+3.  The vault key is stored wrapped twice: with a key derived from the password and with the recovery key. Both wrapped forms live in CloudKit.
+4.  Recovery key: 256 random bits, shown once at setup to be written down or printed.
+5.  Each device also keeps a copy of the vault key in its Keychain, not synced, bound to the current biometric enrollment and the device passcode.
+
+### Unlocking
+
+- Normally with biometrics (Face ID or Touch ID, depending on the device).
+- With the password on a new device, after the biometric enrollment changes, after the device passcode is removed, and on a Mac without a fingerprint reader.
+- With the recovery key when the password is forgotten, followed by setting a new password.
+- Losing both the password and the recovery key means the data is lost for good. The app says so plainly at setup.
+
+### Encryption
+
+- AES-256-GCM; a file is split into chunks, each encrypted and authenticated separately.
+- Each chunk's authentication covers the file's identity and the chunk's position, so chunks cannot be swapped, reordered or cut off undetected.
+- The catalog (names, folders, types, sizes, dates) and the thumbnails are encrypted too.
+- Post-quantum resistance comes from 256-bit symmetric keys. The design has no key exchange, so ML-KEM is not used.
+- Changing the password rewraps only the vault key; data is not re-encrypted.
+
+### What must never happen
+
+- Readable data or a key anywhere outside the running app's memory: temporary files, system previews, the clipboard, logs.
+- Readable file names, folder names or thumbnails on the iCloud side.
+
+**What Apple can still see:** the number of records, their approximate size and the times they changed.
+
+## 4. Sync and local storage
+
+CloudKit serves only as storage for opaque blocks; all logic and encryption live in the app.
+
+### What is stored in CloudKit
+
+- Vault record: the wrapped keys and the password derivation parameters.
+- Catalog records: one encrypted entry per file or folder, with a random identifier.
+- Chunk records: an encrypted chunk of a file.
+- Thumbnail records: an encrypted thumbnail.
+
+### What a device keeps locally
+
+| Layer                          | iPhone and iPad                                                       | Mac             |
+|--------------------------------|-----------------------------------------------------------------------|-----------------|
+| Catalog and thumbnails         | always complete                                                       | always complete |
+| Pinned files and folders       | permanently                                                           | permanently     |
+| Recently opened                | a cache up to a configured limit; the oldest items are released first | same            |
+| "Keep everything local" option | no                                                                    | yes, optional   |
+
+Local copies are stored in the same encrypted form as in CloudKit and are decrypted only into memory.
+
+### Transfers
+
+- Uploads and downloads run chunk by chunk and resume where they stopped after an interruption.
+- A file appears as complete on other devices only after all its chunks have been uploaded.
+- Progress is visible on each item; large transfers continue in the background as far as the system allows.
+- When iCloud storage is full, the app says so clearly and pauses uploading; nothing is discarded.
+- An interrupted sync must never lead to silent data loss.
+
+### Offline
+
+- Browsing the catalog with thumbnails always works.
+- Everything stored locally can be opened.
+- Imported files are queued and uploaded once the device is back online.
+
+**Concurrent changes:** for renames and moves, the newer change wins. Deleting on one device moves the item to the trash on all of them.
+
+## 5. Features
+
+The vault is a tree of folders holding files of four types; each type opens in a built-in viewer.
+
+### Folders and items
+
+- Folders as in a file system, nested to any depth.
+- A folder is shown as a list or as a grid of thumbnails.
+- Actions on an item: open, pin to the device or release, rename, move, export, delete.
+- Status on every item: on device, pinned, in iCloud only, transfer in progress with a percentage.
+- Vault trash: deleted items are removed permanently after 30 days.
+
+### Viewers
+
+| Type               | Behavior                                                                                                                                 |
+|--------------------|------------------------------------------------------------------------------------------------------------------------------------------|
+| Photos (JPG, HEIC) | Zooming, paging through the photos in a folder                                                                                           |
+| Video (MP4, MOV)   | Playback with seeking; an unpinned video is downloaded and decrypted chunk by chunk according to the playback position; full-screen mode |
+| PDF                | Paging, zooming, search within the document                                                                                              |
+| TXT                | Reading the text                                                                                                                         |
+
+Everything is displayed from memory; no readable form is ever written to disk.
+
+### Importing into the vault
+
+- iPhone and iPad: pick from Photos, pick from Files, and a "Save to vault" item in other apps' share sheet.
+- Mac: drag and drop into the window, and a file picker.
+- After an import the app asks whether to delete the original. For Photos it reminds the user that the picture stays in Recently Deleted for 30 days.
+- An unsupported file type is refused with a clear message.
+
+### Exporting from the vault
+
+- Always a deliberate action with a warning that the file is leaving the vault.
+- iPhone and iPad: to Files, to Photos or through the share sheet.
+- Mac: a save dialog or dragging out of the window.
+- No "Open in another app" without an export, and no vault content on the clipboard.
+
+## 6. Locking and protection while sharing
+
+The vault locks itself according to its settings and does not unlock while the device is sharing its screen or sending audio elsewhere.
+
+### Auto-lock
+
+- Configured separately on each device: after a chosen number of minutes of inactivity, and optionally right when the phone or Mac is locked.
+- iPhone and iPad: by default the vault locks as soon as the app goes to the background; a delay in minutes can be set.
+- Mac: by default the vault locks after 5 minutes of inactivity and always when the screen locks or the Mac sleeps.
+- Manual locking with the Lock button.
+- On locking, keys and decrypted content are wiped from memory.
+
+### Window blur
+
+- As soon as the app stops being active, its window is blurred. This applies on iPhone, iPad and Mac, even when a lock delay is set.
+- On iPhone and iPad the content is therefore not visible in the app switcher, and on Mac not when switching to another app.
+
+### Screen and audio sharing
+
+- While the screen is being mirrored or recorded, or the device's audio is routed to AirPlay (HomePod, Apple TV), the app does not unlock.
+- Instead of content it shows a warning, "Careful, you are sharing your screen" or "Careful, audio is going to another device", with the target's name when the system provides it.
+- If sharing starts while the vault is unlocked, the app locks immediately, stops playback and shows the same warning.
+- The vault can be unlocked only after sharing ends. The app does not turn sharing off or reroute it by itself.
+- The video player has external playback of the picture turned off, and the app has no AirPlay button.
+- The device speaker and headphones (wired or Bluetooth) do not count as sharing.
+- Mac: same behavior; the fallback for audio is a fixed output device on the player.
+
+**Accepted gap:** the app cannot detect iPhone Mirroring to a Mac. This is left as is, because it involves the user's own Mac.
+
+## 7. UX and visual design
+
+A modern, minimalist interface with the emphasis on Mac, where there is room for it. Direction: a dark graphite look, a single teal accent color, the system typeface. Previews of the designed screens are in section 8.
+
+### Layout by window width
+
+- Narrow window (iPhone, iPad in Split View): a single column with drill-down navigation into folders.
+- Wide window (iPad, Mac): the folder tree on the left, content on the right.
+- Works in portrait and landscape, and on iPad in multiple windows next to other apps.
+
+### Principles
+
+- The full-screen player matters most on iPhone and iPad.
+- Video in the player runs edge to edge and up to the toolbar, with no frame.
+- The protection status is always visible: where a file is stored, that it is decrypted only in memory, that picture and sound stay on the device.
+- Unlocking must be fast (biometrics) so that strict locking is not a nuisance.
+- Messages are clear and say what the user should do (storage full, unsupported type, sharing active).
+
+### Localization
+
+- English and Czech from the first version.
+- The language follows the system setting; English is used for all other languages.
+- Texts are kept separate from code so that more languages can be added later.
+
+The screens for iPhone (file list), the locked state, the sharing warning, vault setup and settings have not been designed yet.
+
+## 8. Screen previews
+
+The previews show the Czech localization. File names and numbers in them are sample data.
+
+<figure>
+<img src="screens/mac-file-list.png" alt="Mac – file list" />
+<figcaption><strong>Mac – file list.</strong> Folder tree on the left, a list with each item's status, the list/grid switch, the Import button, local storage use on this Mac and the Lock button.</figcaption>
+</figure>
+
+<figure>
+<img src="screens/mac-video-player.png" alt="Mac – video player" />
+<figcaption><strong>Mac – video player.</strong> Video edge to edge, a timeline showing the played and the already downloaded part, protection status labels, Pin to device and Export.</figcaption>
+</figure>
+
+<figure class="phone">
+<img src="screens/iphone-fullscreen-player.png" alt="iPhone – full-screen player" />
+<figcaption><strong>iPhone – full-screen player.</strong> Video across the whole display in landscape, controls over the picture that hide on a tap.</figcaption>
+</figure>
+
+## 9. Out of scope for the first version
+
+- Sharing a vault or items with other people.
+- Editing files inside the vault.
+- Other formats (office documents, RAW, other video containers).
+- Searching file contents across the vault.
+- Adding a device with a QR code.
+- Unlocking with Apple Watch.
+- Rotating the vault key with re-encryption of all data.
+- Versions for the web, Windows or Android.
+
+## 10. Open items
+
+### To try with a prototype before building
+
+| Risk                                          | What to try                                                                                  | Fallback                                         |
+|-----------------------------------------------|----------------------------------------------------------------------------------------------|--------------------------------------------------|
+| Playing encrypted video chunk by chunk        | 2 GB MP4 and MOV files, seeking to random positions, video stored locally and in iCloud only | Download the whole video before playback         |
+| Moving gigabytes through CloudKit             | Uploading and downloading 5 GB, network interruptions, going to the background, full storage | Smaller chunks, uploading only in the foreground |
+| First sync of a new device                    | A catalog of 10,000 items with thumbnails                                                    | Catalog in batches, thumbnails on demand         |
+| Detecting the audio target and screen sharing | iPhone, iPad and Mac with AirPlay, mirroring and screen recording                            | A fixed audio output on Mac                      |
+| Window blur on Mac                            | Whether it also shows in Mission Control previews                                            | Lock as soon as the window loses focus           |
+
+### Not verified
+
+- That Argon2id is not part of CryptoKit and a library has to be bundled; the choice of library and of parameters for iPhone.
+- App Store requirements for apps that use encryption (export compliance).
+- The 50 GB limit per CloudKit asset rests on an Apple engineer's forum answer; it is not in the official documentation.
+
+### To decide
+
+- The form of the recovery key (words, or grouped characters).
+- The remaining screens listed in section 7.
