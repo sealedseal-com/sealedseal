@@ -12,7 +12,7 @@ public final class AppModel {
         case recoveryKey(RecoveryKeyModel)
         case locked(UnlockModel)
         case recovery(RecoveryModel)
-        case unlocked
+        case unlocked(VaultBrowser)
     }
 
     public private(set) var phase = Phase.loading
@@ -53,7 +53,10 @@ public final class AppModel {
     public func beginLocking() -> Task<Void, Never> {
         let locking = gate.lock()
         switch phase {
-        case .unlocked, .locked, .recovery: showLocked()
+        case .unlocked(let browser):
+            browser.close()
+            showLocked()
+        case .locked, .recovery: showLocked()
         // A running creation already has its own copy of the password.
         case .setup(let setup): setup.newPassword = NewPassword()
         case .recoveryKey, .loading, .failed: break
@@ -74,7 +77,9 @@ public final class AppModel {
 
     /// The one step into the unlocked vault. After a lock that came meanwhile it asks for the password.
     private func showOpenVault() {
-        if gate.isOpen { phase = .unlocked } else { showLocked() }
+        guard gate.isOpen else { return showLocked() }
+        // The viewers of https://github.com/sealedseal-com/sealedseal/issues/24 come in through `onOpenFile`.
+        phase = .unlocked(VaultBrowser(service: service, onLocked: { [weak self] in self?.beginLocking() }))
     }
 
     private func showLocked() {
