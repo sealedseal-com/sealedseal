@@ -150,6 +150,16 @@ final class JobRunnerTests: Sendable {
         #expect(all.parts[1].seconds >= all.parts[0].seconds)
     }
 
+    @Test func repeatedCatalogBatchReplacesItsRecords() async throws {
+        // The app was killed after the batch reached the server and before the journal was written.
+        let catalog = CatalogPlan(itemCount: 500)
+        let batch = catalog.batch(0)
+        try await store.saveRecords(batch.items.map { catalog.record(batch.kind, $0) }, kind: batch.kind)
+        _ = try await run(Job(.createCatalog(catalog)))
+        #expect(await store.records[.entries]?.count == 500)
+        #expect(try await CatalogLoader(store: store).load(catalog, withThumbnails: true).isComplete)
+    }
+
     @Test func incompleteCatalogIsReported() async throws {
         let catalog = CatalogPlan(itemCount: 500)
         _ = try await run(Job(.createCatalog(catalog)))
