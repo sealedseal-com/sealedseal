@@ -33,6 +33,13 @@ actor HookedVault: VaultService {
     func unlock(recoveryKey: RecoveryKeyCode, newPassword: String) async throws {
         try await vault.unlock(recoveryKey: recoveryKey, newPassword: newPassword)
     }
+    func changePassword(from current: String, to new: String) async throws {
+        try await vault.changePassword(from: current, to: new)
+    }
+    func replaceRecoveryKey(password: String) async throws -> RecoveryKeyCode {
+        try await vault.replaceRecoveryKey(password: password)
+    }
+    func needsNewRecoveryKey() async throws -> Bool { try await vault.needsNewRecoveryKey() }
     func lock() async { await vault.lock() }
     func item(_ id: FileID) async throws -> CatalogEntry { try await vault.item(id) }
     func children(of folder: FileID?) async throws -> [CatalogEntry] { try await vault.children(of: folder) }

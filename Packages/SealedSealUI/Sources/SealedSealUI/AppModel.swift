@@ -22,12 +22,15 @@ public final class AppModel {
     /// Whether the content of the window is hidden because the app is not active.
     public internal(set) var isCovered = false
     public let service: any VaultService
+    /// The part of the settings about the password and the recovery key.
+    public let keys: KeySettingsModel
 
     private let gate: VaultGate
 
     public init(service: any VaultService) {
         self.service = service
         gate = VaultGate(service: service)
+        keys = KeySettingsModel(service: service)
     }
 
     /// Finds out whether there is a vault. Called when the app starts and after a failure.
@@ -55,6 +58,7 @@ public final class AppModel {
     @discardableResult
     public func beginLocking() -> Task<Void, Never> {
         let locking = gate.lock()
+        keys.vaultDidLock()
         switch phase {
         case .unlocked(let browser):
             browser.close()
@@ -85,6 +89,7 @@ public final class AppModel {
             VaultBrowser(
                 service: service, onOpenFile: { [weak self] in self?.openViewer(for: $0) },
                 onLocked: { [weak self] in self?.beginLocking() }))
+        keys.vaultDidOpen()
     }
 
     private func openViewer(for entry: CatalogEntry) {

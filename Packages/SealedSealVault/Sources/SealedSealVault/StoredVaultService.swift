@@ -26,6 +26,9 @@ public actor StoredVaultService: VaultService {
     private var cache = ChunkCache()
     /// Grows with every `lock()`, so that an unlocking that was already running does not leave the vault open.
     private var lockCount = 0
+    /// Held while the header is read, changed and stored, so that two changes never undo each other.
+    private var isChangingHeader = false
+    private var headerWaiters: [CheckedContinuation<Void, Never>] = []
 
     public init(root: URL = StoredVaultService.defaultLocation, hasher: any PasswordHashing = Argon2idHasher()) {
         self.root = root
@@ -64,6 +67,8 @@ public actor StoredVaultService: VaultService {
 
     public func unlock(recoveryKey: RecoveryKeyCode, newPassword: String) async throws {
         let startedAt = lockCount
+        await beginHeaderChange()
+        defer { endHeaderChange() }
         let (opened, newHeader) = try mappingErrors {
             guard let header = try storedHeader() else { throw VaultError.vaultNotFound }
             let vaultKey: VaultKey
@@ -98,6 +103,57 @@ public actor StoredVaultService: VaultService {
         cache.close()
         cache = ChunkCache()
         await closing?.close()
+    }
+
+    // MARK: Keys
+
+    public func changePassword(from current: String, to new: String) async throws {
+        try await changeHeader(password: current) { [hasher] header, vaultKey in
+            (try header.changingPassword(to: new, vaultKey: vaultKey, hasher: hasher), ())
+        }
+    }
+
+    public func replaceRecoveryKey(password: String) async throws -> RecoveryKeyCode {
+        try await changeHeader(password: password) { header, vaultKey in
+            let (newHeader, recoveryKey) = try header.replacingRecoveryKey(vaultKey: vaultKey)
+            // Before anything is stored: a key that cannot be shown must not replace the old one.
+            guard let code = RecoveryKeyCode(rawBytes: recoveryKey.rawBytes) else { throw CoreError.invalidKeyLength }
+            return (newHeader, code)
+        }
+    }
+
+    public func needsNewRecoveryKey() throws -> Bool {
+        _ = try openStore()
+        return try mappingErrors { try storedHeader()?.isRecoveryPartDamaged ?? false }
+    }
+
+    /// Checks the password, which also gives the vault key of exactly this header, and stores the changed header.
+    private func changeHeader<T: Sendable>(
+        password: String, _ change: (VaultHeader, VaultKey) throws -> (VaultHeader, T)
+    ) async throws -> T {
+        await beginHeaderChange()
+        defer { endHeaderChange() }
+        let store = try openStore()
+        let (newHeader, result) = try mappingErrors {
+            guard let header = try storedHeader() else { throw VaultError.vaultNotFound }
+            return try change(header, try header.unlock(password: password, hasher: hasher))
+        }
+        // A lock may come during the `await`: the store then either has the new header, or refuses it as closed.
+        try await mappingErrors { try await store.replaceHeader(newHeader) }
+        return result
+    }
+
+    private func beginHeaderChange() async {
+        if isChangingHeader {
+            await withCheckedContinuation { headerWaiters.append($0) }
+        } else {
+            isChangingHeader = true
+        }
+    }
+
+    /// Hands the turn over to the next waiting change, if there is one.
+    private func endHeaderChange() {
+        if headerWaiters.isEmpty { isChangingHeader = false } else { headerWaiters.removeFirst().resume() }
     }
 
     // MARK: Browsing

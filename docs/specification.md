@@ -42,7 +42,7 @@ All data is encrypted with one random 256-bit vault key that never leaves a devi
 1.  Vault key: 256 random bits, created when the vault is set up.
 2.  Separate keys for the catalog, the thumbnails and each individual file are derived from it.
 3.  The vault key is stored wrapped twice: with a key derived from the password and with the recovery key. Both wrapped forms live in CloudKit.
-4.  Recovery key: 256 random bits, shown once at setup to be written down or printed.
+4.  Recovery key: 256 random bits, shown once at setup to be written down or printed. In the settings it can be replaced by a new one after entering the password; the old one then stops working. The app offers this by itself when the stored recovery part is damaged.
 5.  Each device also keeps a copy of the vault key in its Keychain, not synced, bound to the current biometric enrollment and the device passcode.
 
 ### Unlocking
@@ -50,6 +50,7 @@ All data is encrypted with one random 256-bit vault key that never leaves a devi
 - Normally with biometrics (Face ID or Touch ID, depending on the device).
 - With the password on a new device, after the biometric enrollment changes, after the device passcode is removed, and on a Mac without a fingerprint reader.
 - With the recovery key when the password is forgotten, followed by setting a new password.
+- The password can be changed in the settings after entering the current one. The files are not encrypted again.
 - Losing both the password and the recovery key means the data is lost for good. The app says so plainly at setup.
 
 ### Encryption
