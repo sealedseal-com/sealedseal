@@ -54,6 +54,12 @@ import Testing
         #expect(RecoveryKeyCode(rawBytes: Data(count: 31)) == nil)
     }
 
+    @Test func typedTextIsGrouped() {
+        #expect(RecoveryKeyCode.grouped("") == "")
+        #expect(RecoveryKeyCode.grouped("ab-cd 12\u{2013}u") == "ABCD 12U")
+        #expect(RecoveryKeyCode.grouped("abcd1234") == "ABCD 1234")
+    }
+
     @Test func descriptionHidesKey() throws {
         let code = try #require(zeros)
         var dumped = ""

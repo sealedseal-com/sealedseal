@@ -43,6 +43,14 @@ public struct RecoveryKeyCode: Sendable, Equatable, CustomStringConvertible, Cus
         rawBytes = key
     }
 
+    /// An unfinished or wrong key as typed, in the same groups as the shown key, for comparing with the paper.
+    static func grouped(_ typed: String) -> String {
+        let characters = Array(typed.uppercased().filter { !$0.isWhitespace && !isDash($0) })
+        return stride(from: 0, to: characters.count, by: groupLength)
+            .map { String(characters[$0..<min($0 + groupLength, characters.count)]) }
+            .joined(separator: " ")
+    }
+
     /// The groups to show, in reading order.
     public var groups: [String] {
         let characters = Self.regroup(Array(rawBytes) + Self.checksum(of: rawBytes), from: 8, to: 5)
