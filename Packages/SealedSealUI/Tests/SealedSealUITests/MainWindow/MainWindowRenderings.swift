@@ -39,6 +39,8 @@ struct MainWindowRenderings {
 
         let move = MoveSheet(folders: browser.moveDestinations(for: [year])) { _ in }
         try await OffscreenRenderer.render(move, named: "main-3-move", size: CGSize(width: 400, height: 440))
+        let rename = NameSheet(title: .mainWindow("Rename"), action: .mainWindow("Rename"), name: lease.name) { _ in }
+        try await OffscreenRenderer.render(rename, named: "main-3-rename", size: CGSize(width: 400, height: 200))
         let outcome = ImportOutcome(
             originals: [
                 ImportedOriginal(url: URL(filePath: "/a.pdf")), ImportedOriginal(url: URL(filePath: "/b.pdf")),
