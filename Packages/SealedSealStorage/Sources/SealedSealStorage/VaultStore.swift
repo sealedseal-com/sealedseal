@@ -169,7 +169,8 @@ extension VaultStore {
             guard try database.rows("SELECT 1 FROM meta UNION ALL SELECT 1 FROM entries LIMIT 1").isEmpty else {
                 throw StorageError.vaultAlreadyExists
             }
-            try store(header, in: database)
+            // `Self`, because older compilers would take the constant below for it.
+            try Self.store(header, in: database)
         }
         let store = VaultStore(
             root: root, database: database, vaultKey: vaultKey, configuration: configuration,
@@ -218,7 +219,7 @@ extension VaultStore {
     /// The cache limit skips files that are being read, so it is applied again when the last reader is gone.
     private nonisolated func applyCacheLimitAfterReading() {
         session.setOnLastRelease { [weak self] _ in
-            Task { await self?.applyCacheLimit() }
+            Task { [weak self] in await self?.applyCacheLimit() }
         }
     }
 
