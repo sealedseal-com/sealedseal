@@ -1,0 +1,285 @@
+import Foundation
+import Observation
+import SealedSealCore
+
+/// What the main window shows on the right.
+public enum VaultLocation: Hashable, Sendable {
+    /// `nil` is the top level of the vault.
+    case folder(FileID?)
+    case trash
+}
+
+/// One row of the folder tree.
+public struct FolderNode: Identifiable, Equatable, Sendable {
+    public let entry: CatalogEntry
+    /// The folder it is shown in; `entry.parentID` may name a folder that does not exist.
+    public let parent: FileID?
+    public let depth: Int
+    public let itemCount: Int
+
+    public var id: FileID { entry.id }
+}
+
+/// A problem to tell the user about.
+public enum BrowserProblem: Equatable, Sendable {
+    case vault(VaultError)
+    /// These original files stayed where they were after an import.
+    case originalsKept(count: Int)
+}
+
+/// The state of the main window: the folder tree, the open folder or the trash, the selection and the actions.
+///
+/// It belongs to one unlocked session. After a lock it is empty for good; create a new one after unlocking.
+@MainActor @Observable
+public final class VaultBrowser {
+    public enum SelectionMode: Sendable {
+        case replace, toggle, extend
+    }
+
+    public private(set) var location = VaultLocation.folder(nil)
+    /// The whole folder tree in the order it is shown, each folder followed by its subfolders.
+    public private(set) var folders: [FolderNode] = []
+    public private(set) var items: [CatalogEntry] = []
+    public private(set) var usage: StorageUsage?
+    /// The items belong to `location`. Until then nothing is known about them, not even that there are none.
+    public private(set) var isLoaded = false
+    /// Grows with every finished load, so that rows know when to ask for their status again.
+    public private(set) var revision = 0
+    public private(set) var selection: Set<FileID> = []
+    /// The item the keyboard moves from.
+    public private(set) var cursor: FileID?
+    public private(set) var isLocked = false
+    public var problem: BrowserProblem?
+
+    public internal(set) var importProgress: ImportProgress?
+    /// The finished import waiting for the user's decision about the originals.
+    public internal(set) var importOutcome: ImportOutcome?
+    public internal(set) var isExporting = false
+
+    @ObservationIgnored let service: any VaultService
+    @ObservationIgnored let trashOriginal: @Sendable (URL) throws -> Void
+    @ObservationIgnored private let onOpenFile: (CatalogEntry) -> Void
+    @ObservationIgnored private let onLocked: () -> Void
+    @ObservationIgnored private var anchor: FileID?
+    @ObservationIgnored private var loadNumber = 0
+    @ObservationIgnored var importQueue: [ImportJob] = []
+    @ObservationIgnored var currentImport: Task<CatalogEntry, any Error>?
+
+    /// - Parameters:
+    ///   - trashOriginal: Moves an imported original to the Trash of the Mac.
+    ///   - onOpenFile: The one entry point for viewers. It gets a file, never a folder.
+    ///   - onLocked: Called once, after the Lock button or when the vault turns out to be locked.
+    public init(
+        service: any VaultService,
+        trashOriginal: @escaping @Sendable (URL) throws -> Void = {
+            try FileManager.default.trashItem(at: $0, resultingItemURL: nil)
+        },
+        onOpenFile: @escaping (CatalogEntry) -> Void,
+        onLocked: @escaping () -> Void
+    ) {
+        self.service = service
+        self.trashOriginal = trashOriginal
+        self.onOpenFile = onOpenFile
+        self.onLocked = onLocked
+    }
+
+    // MARK: Browsing
+
+    /// The open folder, `nil` for the top level and the trash.
+    public var currentFolder: FolderNode? {
+        guard case .folder(let id?) = location else { return nil }
+        return folder(id)
+    }
+
+    /// The folders above the open one, from the top level down.
+    public var currentPath: [FolderNode] {
+        var path: [FolderNode] = []
+        var parent = currentFolder?.parent
+        while let id = parent, let node = folder(id) {
+            path.insert(node, at: 0)
+            parent = node.parent
+        }
+        return path
+    }
+
+    public func folder(_ id: FileID) -> FolderNode? {
+        folders.first { $0.id == id }
+    }
+
+    /// An item of the open folder or any folder of the tree.
+    public func entry(_ id: FileID) -> CatalogEntry? {
+        items.first { $0.id == id } ?? folder(id)?.entry
+    }
+
+    public func go(to location: VaultLocation) async {
+        if location != self.location {
+            self.location = location
+            items = []
+            isLoaded = false
+            clearSelection()
+        }
+        await reload()
+    }
+
+    /// Opens a folder here and a file in a viewer. Items in the trash have to be restored first.
+    public func open(_ id: FileID) async {
+        guard location != .trash, let entry = entry(id) else { return }
+        if entry.kind == .folder { await go(to: .folder(id)) } else { onOpenFile(entry) }
+    }
+
+    /// Loads everything again. When the open folder is gone, its nearest remaining parent opens.
+    public func reload() async {
+        guard !isLocked else { return }
+        loadNumber += 1
+        let number = loadNumber
+        do {
+            let newFolders = try await loadFolders()
+            let newLocation = remainingLocation(in: newFolders)
+            let newItems =
+                switch newLocation {
+                case .folder(let id): try await service.children(of: id)
+                case .trash: try await service.trash()
+                }
+            let newUsage = try await service.usage()
+            // A newer load, or a lock, has replaced this one.
+            guard number == loadNumber else { return }
+            folders = newFolders
+            location = newLocation
+            items = newItems
+            usage = newUsage
+            isLoaded = true
+            revision += 1
+            keepSelection(of: Set(newItems.map(\.id)))
+        } catch {
+            if number == loadNumber { report(error) }
+        }
+    }
+
+    /// `nil` when it is not known, for example because the item has just been removed.
+    public func status(of id: FileID) async -> ItemStatus? {
+        do { return try await service.status(of: id) } catch {
+            if error as? VaultError == .locked { report(error) }
+            return nil
+        }
+    }
+
+    private struct PendingFolder {
+        let entry: CatalogEntry
+        let parent: FileID?
+        let depth: Int
+    }
+
+    private func loadFolders() async throws -> [FolderNode] {
+        var result: [FolderNode] = []
+        var seen: Set<FileID> = []
+        // A stack instead of recursion: folders may be nested to any depth.
+        var pending = try await service.children(of: nil).filter { $0.kind == .folder }.reversed()
+            .map { PendingFolder(entry: $0, parent: nil, depth: 0) }
+        while let next = pending.popLast() {
+            let id = next.entry.id
+            guard seen.insert(id).inserted else { continue }
+            let children: [CatalogEntry]
+            do { children = try await service.children(of: id) } catch VaultError.itemNotFound {
+                continue  // removed since its parent was read
+            }
+            result.append(
+                FolderNode(entry: next.entry, parent: next.parent, depth: next.depth, itemCount: children.count))
+            pending += children.filter { $0.kind == .folder }.reversed()
+                .map { PendingFolder(entry: $0, parent: id, depth: next.depth + 1) }
+        }
+        return result
+    }
+
+    private func remainingLocation(in newFolders: [FolderNode]) -> VaultLocation {
+        guard case .folder(var candidate) = location else { return location }
+        let remaining = Set(newFolders.map(\.id))
+        while let id = candidate, !remaining.contains(id) { candidate = folder(id)?.parent }
+        return .folder(candidate)
+    }
+
+    // MARK: Selection
+
+    public var selectedItems: [CatalogEntry] {
+        items.filter { selection.contains($0.id) }
+    }
+
+    /// `extend` selects everything between the item selected last without extending and this one.
+    public func select(_ id: FileID, _ mode: SelectionMode = .replace) {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+        cursor = id
+        switch mode {
+        case .replace:
+            selection = [id]
+            anchor = id
+        case .toggle:
+            if selection.remove(id) == nil { selection.insert(id) }
+            anchor = id
+        case .extend:
+            let start = items.firstIndex { $0.id == anchor } ?? index
+            selection = Set(items[min(start, index)...max(start, index)].map(\.id))
+            anchor = items[start].id
+        }
+    }
+
+    /// Moves the selection by a number of items and stops at the ends. Without a selection it starts at the first item.
+    public func moveSelection(by offset: Int, extending: Bool = false) {
+        guard !items.isEmpty else { return }
+        let current = items.firstIndex { $0.id == cursor }
+        let target = current.map { min(max($0 + offset, 0), items.count - 1) } ?? 0
+        select(items[target].id, extending ? .extend : .replace)
+    }
+
+    public func selectAll() {
+        selection = Set(items.map(\.id))
+    }
+
+    public func clearSelection() {
+        selection = []
+        cursor = nil
+        anchor = nil
+    }
+
+    private func keepSelection(of ids: Set<FileID>) {
+        selection.formIntersection(ids)
+        if let id = cursor, !ids.contains(id) { cursor = nil }
+        if let id = anchor, !ids.contains(id) { anchor = nil }
+    }
+
+    // MARK: Lock and errors
+
+    public func lock() async {
+        // First the window, so that no name stays visible while the vault wipes its keys.
+        forgetEverything()
+        await service.lock()
+        onLocked()
+    }
+
+    /// Shows the error, unless it only says that somebody cancelled the work or locked the vault.
+    func report(_ error: any Error) {
+        guard !isLocked, !(error is CancellationError) else { return }
+        // The vault throws nothing but `VaultError`; an unknown error must not show its own text.
+        let error = error as? VaultError ?? .storage(code: -1)
+        guard error == .locked else {
+            problem = .vault(error)
+            return
+        }
+        forgetEverything()
+        onLocked()
+    }
+
+    private func forgetEverything() {
+        isLocked = true
+        loadNumber += 1
+        currentImport?.cancel()
+        importQueue = []
+        importProgress = nil
+        importOutcome = nil
+        problem = nil
+        folders = []
+        items = []
+        usage = nil
+        isLoaded = false
+        location = .folder(nil)
+        clearSelection()
+    }
+}
