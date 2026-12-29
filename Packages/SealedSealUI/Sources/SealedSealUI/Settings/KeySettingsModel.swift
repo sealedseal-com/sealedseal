@@ -68,10 +68,12 @@ public final class KeySettingsModel {
             RecoveryKeyRequestModel(service: service) { [weak self] in self?.showRecoveryKey($0) })
     }
 
-    /// Leaves a form that is not working right now. A new recovery key must be confirmed instead.
+    /// Leaves a form, also when the window is closed. A running password change goes on without its form, so that the
+    /// typed passwords do not stay when it fails. A running request for a recovery key stays; it drops its password
+    /// itself. A new recovery key must be confirmed instead.
     public func cancel() {
         switch screen {
-        case .passwordChange(let form) where !form.isWorking: screen = .overview
+        case .passwordChange: screen = .overview
         case .recoveryKeyRequest(let form) where !form.isWorking: screen = .overview
         default: break
         }

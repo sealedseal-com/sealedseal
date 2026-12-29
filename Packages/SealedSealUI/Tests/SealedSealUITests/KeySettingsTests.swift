@@ -150,6 +150,27 @@ import Testing
         #expect(await service.vault.currentRecoveryKey() == shown.key)
     }
 
+    /// The window can be closed while the change is running. The typed passwords must not wait there for its next opening.
+    @Test(arguments: [false, true])
+    func closingWindowDropsRunningPasswordForm(isRefused: Bool) async throws {
+        let service = SlowVaultService(InMemoryVaultService(password: password))
+        await service.finish()
+        let model = try await unlockedModel(service)
+        await service.reset()
+        if isRefused { await service.vault.setFailure(.diskFull, for: .changeKeys) }
+        let form = try passwordForm(model.keys)
+        let submitting = Task { await form.submit() }
+        await service.waitUntilStarted()
+        model.keys.cancel()
+        #expect(isOverview(model.keys))
+        await service.finish()
+        await submitting.value
+        #expect(isOverview(model.keys))
+        #expect(model.keys.isPasswordChanged == !isRefused)
+        await model.lock()
+        try await unlock(model, isRefused ? password : newPassword)
+    }
+
     @Test func passwordChangeRefusedByLockIsNotReported() async throws {
         let service = SlowVaultService(InMemoryVaultService(password: password))
         await service.finish()
