@@ -72,7 +72,6 @@ private func altered(
         altered(h, wrappedByPassword: h.wrappedByPassword.dropLast()),
         altered(h, wrappedByPassword: h.wrappedByPassword + [0]),
         altered(h, wrappedByPassword: Data()),
-        altered(h, wrappedByRecovery: h.wrappedByRecovery.dropLast()),
         altered(h, kdf: KDFParameters(salt: salt.dropLast(), opsLimit: 1, memLimitBytes: 8 * 1024 * 1024)),
         altered(h, kdf: KDFParameters(salt: salt, opsLimit: 0, memLimitBytes: 8 * 1024 * 1024)),
         altered(h, kdf: KDFParameters(salt: salt, opsLimit: 1, memLimitBytes: -1)),
@@ -91,6 +90,7 @@ private func altered(
     #expect(throws: CoreError.unsupportedVersion(2)) {
         try future.changingPassword(to: "b", vaultKey: vk, kdf: fast())
     }
+    #expect(throws: CoreError.unsupportedVersion(2)) { try future.replacingRecoveryKey(vaultKey: vk) }
     let json = Data(#"{"version":2,"somethingNew":true}"#.utf8)
     #expect(throws: CoreError.unsupportedVersion(2)) { try JSONDecoder().decode(VaultHeader.self, from: json) }
 }
@@ -178,13 +178,39 @@ private func altered(
     #expect(try repaired.unlock(password: "b").rawBytes == vk.rawBytes)
 }
 
-@Test func damagedRecoveryPartIsReported() throws {
+@Test func passwordOpensAHeaderWithADamagedRecoveryPart() throws {
     let (h, vk, rk) = try VaultHeader.create(password: "a", kdf: fast())
-    let damaged = altered(h, wrappedByRecovery: h.wrappedByRecovery.dropLast())
-    #expect(throws: CoreError.corruptedHeader) { try damaged.unlock(recoveryKey: rk) }
-    #expect(throws: CoreError.corruptedHeader) {
-        try damaged.changingPassword(to: "b", vaultKey: vk, kdf: fast())
+    #expect(!h.isRecoveryPartDamaged)
+    for part in [h.wrappedByRecovery.dropLast(), h.wrappedByRecovery + [0], Data()] {
+        let damaged = altered(h, wrappedByRecovery: part)
+        #expect(damaged.isRecoveryPartDamaged)
+        #expect(try damaged.unlock(password: "a").rawBytes == vk.rawBytes)
+        #expect(throws: CoreError.wrongPassword) { try damaged.unlock(password: "b") }
+        #expect(throws: CoreError.corruptedHeader) { try damaged.unlock(recoveryKey: rk) }
+        // The password can still be changed; the damage stays visible.
+        let changed = try damaged.changingPassword(to: "b", vaultKey: vk, kdf: fast())
+        #expect(try changed.unlock(password: "b").rawBytes == vk.rawBytes)
+        #expect(changed.isRecoveryPartDamaged)
     }
+}
+
+@Test func replacingRecoveryKeyKeepsEverythingElse() throws {
+    let (h, vk, oldKey) = try VaultHeader.create(password: "a", kdf: fast())
+    let (h2, newKey) = try h.replacingRecoveryKey(vaultKey: vk)
+    #expect(newKey != oldKey)
+    #expect(try h2.unlock(recoveryKey: newKey).rawBytes == vk.rawBytes)
+    #expect(throws: CoreError.authenticationFailed) { try h2.unlock(recoveryKey: oldKey) }
+    #expect(try h2.unlock(password: "a").rawBytes == vk.rawBytes)
+    #expect(altered(h2, wrappedByRecovery: h.wrappedByRecovery) == h)
+}
+
+@Test func replacingRecoveryKeyRepairsADamagedRecoveryPart() throws {
+    let (h, _, _) = try VaultHeader.create(password: "a", kdf: fast())
+    let damaged = altered(h, wrappedByRecovery: h.wrappedByRecovery.dropLast())
+    let vk = try damaged.unlock(password: "a")
+    let (repaired, newKey) = try damaged.replacingRecoveryKey(vaultKey: vk)
+    #expect(!repaired.isRecoveryPartDamaged)
+    #expect(try repaired.unlock(recoveryKey: newKey).rawBytes == vk.rawBytes)
 }
 
 @Test func invalidParametersAreRefusedWhenWrapping() throws {

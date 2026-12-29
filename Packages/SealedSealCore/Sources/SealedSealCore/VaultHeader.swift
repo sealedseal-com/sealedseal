@@ -43,6 +43,13 @@ public struct VaultHeader: Sendable, Equatable, Codable {
     public let wrappedByPassword: Data
     public let wrappedByRecovery: Data
 
+    /// Whether the recovery part has a wrong length, so that the vault needs a new recovery key
+    /// (`replacingRecoveryKey`). `false` does not mean that the part is intact: damage that keeps the length
+    /// cannot be detected without the recovery key.
+    public var isRecoveryPartDamaged: Bool {
+        wrappedByRecovery.count != Self.wrappedLength
+    }
+
     init(version: UInt8, vaultID: UUID, kdf: KDFParameters, wrappedByPassword: Data, wrappedByRecovery: Data) {
         self.version = version
         self.vaultID = vaultID
@@ -78,11 +85,11 @@ public struct VaultHeader: Sendable, Equatable, Codable {
     }
 
     /// Throws `CoreError.wrongPassword` when the password does not fit and `CoreError.corruptedHeader` when
-    /// the header is visibly damaged. Damage that keeps the lengths cannot be told from a wrong password.
+    /// its password part is visibly damaged. Damage that keeps the lengths cannot be told from a wrong password.
+    /// A damaged recovery part does not matter here; check `isRecoveryPartDamaged`.
     public func unlock(password: String, hasher: any PasswordHashing = Argon2idHasher()) throws -> VaultKey {
         try Self.checkVersion(version)
-        guard kdf.isValid, wrappedByPassword.count == Self.wrappedLength, wrappedByRecovery.count == Self.wrappedLength
-        else { throw CoreError.corruptedHeader }
+        guard kdf.isValid, wrappedByPassword.count == Self.wrappedLength else { throw CoreError.corruptedHeader }
         let key = try hasher.deriveKey(password: password, parameters: kdf)
         guard let vaultKey = unwrap(wrappedByPassword, with: key, purpose: .password) else {
             throw CoreError.wrongPassword
@@ -91,9 +98,11 @@ public struct VaultHeader: Sendable, Equatable, Codable {
     }
 
     /// Works even when the password part of the header is damaged.
-    /// Throws `CoreError.authenticationFailed` when the recovery key does not fit.
+    /// Throws `CoreError.authenticationFailed` when the recovery key does not fit and
+    /// `CoreError.corruptedHeader` when the recovery part has a wrong length.
     public func unlock(recoveryKey: RecoveryKey) throws -> VaultKey {
-        try checkRecoveryPart()
+        try Self.checkVersion(version)
+        guard !isRecoveryPartDamaged else { throw CoreError.corruptedHeader }
         guard let vaultKey = unwrap(wrappedByRecovery, with: recoveryKey.key, purpose: .recovery) else {
             throw CoreError.authenticationFailed
         }
@@ -107,7 +116,7 @@ public struct VaultHeader: Sendable, Equatable, Codable {
         to newPassword: String, vaultKey: VaultKey, hasher: any PasswordHashing = Argon2idHasher(),
         kdf: KDFParameters = .standard()
     ) throws -> VaultHeader {
-        try checkRecoveryPart()
+        try Self.checkVersion(version)
         return VaultHeader(
             version: version, vaultID: vaultID, kdf: kdf,
             wrappedByPassword: try Self.wrap(
@@ -115,13 +124,21 @@ public struct VaultHeader: Sendable, Equatable, Codable {
             wrappedByRecovery: wrappedByRecovery)
     }
 
-    private static func checkVersion(_ version: UInt8) throws {
-        guard version == currentVersion else { throw CoreError.unsupportedVersion(version) }
+    /// Wraps the vault key with a new random recovery key; the password stays valid.
+    ///
+    /// The old recovery key does not open the new header, but it still opens any older copy of the header.
+    /// `vaultKey` must come from unlocking this header. A key of another vault cannot be detected here.
+    public func replacingRecoveryKey(vaultKey: VaultKey) throws -> (header: VaultHeader, recoveryKey: RecoveryKey) {
+        try Self.checkVersion(version)
+        let recoveryKey = RecoveryKey()
+        let header = VaultHeader(
+            version: version, vaultID: vaultID, kdf: kdf, wrappedByPassword: wrappedByPassword,
+            wrappedByRecovery: try Self.wrap(vaultKey, with: recoveryKey.key, purpose: .recovery, vaultID: vaultID))
+        return (header, recoveryKey)
     }
 
-    private func checkRecoveryPart() throws {
-        try Self.checkVersion(version)
-        guard wrappedByRecovery.count == Self.wrappedLength else { throw CoreError.corruptedHeader }
+    private static func checkVersion(_ version: UInt8) throws {
+        guard version == currentVersion else { throw CoreError.unsupportedVersion(version) }
     }
 
     private static func wrap(
