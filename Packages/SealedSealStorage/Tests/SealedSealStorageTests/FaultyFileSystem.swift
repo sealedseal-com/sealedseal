@@ -22,10 +22,13 @@ final class FaultyFileSystem: FileSystem {
 
     private let base = PosixFileSystem()
     private let fault: Fault?
+    private let availableCapacity: Int64?
     private let counts = Mutex(Counts())
 
-    init(_ fault: Fault? = nil) {
+    /// `availableCapacity` replaces the real free space.
+    init(_ fault: Fault? = nil, availableCapacity: Int64? = nil) {
         self.fault = fault
+        self.availableCapacity = availableCapacity
     }
 
     var operationCount: Int { counts.withLock { $0.operations } }
@@ -82,7 +85,7 @@ final class FaultyFileSystem: FileSystem {
 
     func availableCapacity(at url: URL) throws -> Int64 {
         try countOperation()
-        return try base.availableCapacity(at: url)
+        return try availableCapacity ?? base.availableCapacity(at: url)
     }
 
     private func countOperation() throws {
