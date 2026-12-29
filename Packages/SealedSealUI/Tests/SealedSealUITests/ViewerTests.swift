@@ -121,8 +121,27 @@ import UniformTypeIdentifiers
         zoom.toggleActualPixels(displayScale: 2)
         #expect(zoom.chosen == nil)
         zoom.toggleActualPixels(displayScale: 2)
-        zoom.change(by: 4, fit: fit)
+        zoom.change(by: 4, fit: fit, displayScale: 2)
         #expect(zoom.scale(fit: fit) == 2)
+    }
+
+    /// Zooming out must never enlarge a photo that is shown smaller than the window.
+    @Test func zoomingOutEndsAtActualPixels() {
+        let fit: CGFloat = 0.875
+        var zoom = PhotoZoom()
+        zoom.toggleActualPixels(displayScale: 2)
+        zoom.change(by: 1 / PhotoZoom.step, fit: fit, displayScale: 2)
+        #expect(zoom.scale(fit: fit) == 0.5)
+        // A pinch out and back again.
+        zoom.set(0.7, fit: fit, displayScale: 2)
+        zoom.set(0.6, fit: fit, displayScale: 2)
+        #expect(zoom.scale(fit: fit) == 0.6)
+        zoom.reset()
+        zoom.change(by: 1 / PhotoZoom.step, fit: fit, displayScale: 2)
+        #expect(abs(zoom.scale(fit: fit) - fit / PhotoZoom.step) < 0.001)
+        // A large photo still ends at the size of the window, which it then follows.
+        zoom.set(0.1, fit: 0.25, displayScale: 2)
+        #expect(zoom.chosen == nil)
     }
 
     @Test func zoomStaysInLimits() {

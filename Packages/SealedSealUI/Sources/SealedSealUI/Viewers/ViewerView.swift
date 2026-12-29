@@ -203,7 +203,7 @@ private struct PhotoView: View {
                     .onChanged { value in
                         let start = pinchStart ?? scale
                         pinchStart = start
-                        model.zoom.set(start * value.magnification, fit: fit)
+                        model.zoom.set(start * value.magnification, fit: fit, displayScale: displayScale)
                     }
                     .onEnded { _ in pinchStart = nil }
             )
@@ -213,8 +213,9 @@ private struct PhotoView: View {
             .overlay(alignment: .topLeading) { MemoryLabel() }
             ControlBar(entry: model.entry) {
                 ZoomButtons(
-                    zoomOut: { model.zoom.change(by: 1 / PhotoZoom.step, fit: fit) }, fit: { model.zoom.reset() },
-                    zoomIn: { model.zoom.change(by: PhotoZoom.step, fit: fit) })
+                    zoomOut: { model.zoom.change(by: 1 / PhotoZoom.step, fit: fit, displayScale: displayScale) },
+                    fit: { model.zoom.reset() },
+                    zoomIn: { model.zoom.change(by: PhotoZoom.step, fit: fit, displayScale: displayScale) })
                 if model.photoCount > 1 { PhotoPaging(model: model) }
             }
         }
