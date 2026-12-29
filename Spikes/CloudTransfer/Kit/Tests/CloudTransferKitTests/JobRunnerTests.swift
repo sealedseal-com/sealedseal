@@ -49,8 +49,14 @@ final class JobRunnerTests: Sendable {
     }
 
     @Test func pauseAndRestartContinueWithoutRepeatedWork() async throws {
-        let task = Task { try await run(Job(.upload(plan))) }
+        // The upload waits for the hook, otherwise it could pass the seventh save before the hook is set.
+        let (gate, opener) = AsyncStream.makeStream(of: Void.self)
+        let task = Task {
+            for await _ in gate { break }
+            return try await run(Job(.upload(plan)))
+        }
         await store.set(onSave: { if $0 == 7 { task.cancel() } })
+        opener.yield()
         await #expect(throws: CancellationError.self) { try await task.value }
         #expect(await store.manifest == nil)
         let saved = try #require(try journal.load())
