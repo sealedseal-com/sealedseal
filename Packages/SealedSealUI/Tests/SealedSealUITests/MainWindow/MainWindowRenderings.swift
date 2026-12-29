@@ -1,0 +1,72 @@
+#if os(macOS)
+import Foundation
+import SealedSealCore
+import SealedSealInMemoryVault
+import SwiftUI
+import Testing
+
+@testable import SealedSealUI
+
+/// Images of the main window for a comparison with `docs/screens/mac-file-list.png`; see `OffscreenRenderer`.
+@MainActor @Suite(.enabled(if: OffscreenRenderer.directory != nil))
+struct MainWindowRenderings {
+    @Test func folderWithItems() async throws {
+        let (service, browser) = try await makeVault()
+        let documents = try await service.createFolder(named: "Dokumenty", in: nil).id
+        let contracts = try await service.createFolder(named: "Smlouvy", in: documents).id
+        for name in ["Fotky", "Videa"] { _ = try await service.createFolder(named: name, in: nil) }
+        _ = try await service.createFolder(named: "Doklady", in: documents)
+        let year = try await service.createFolder(named: "2025", in: contracts).id
+        for number in 1...12 { try await service.addFile(named: "\(number).txt", content: Data([1]), into: year) }
+        let files = [
+            ("najem-byt.pdf", 1_200_000), ("predavaci-protokol-01.heic", 3_400_000), ("predani-bytu.mov", 9_100_000),
+            ("poznamky-k-jednani.txt", 4_000), ("kupni-smlouva-auto.pdf", 860_000),
+        ]
+        for (name, size) in files {
+            try await service.addFile(named: name, content: Data(count: size), into: contracts)
+        }
+        await browser.go(to: .folder(contracts))
+        let lease = try #require(browser.items.first { $0.name == "najem-byt.pdf" })
+        let video = try #require(browser.items.first { $0.kind == .video })
+        browser.select(lease.id)
+        await service.setStatus(ItemStatus(state: .missing), of: video.id)
+        try await OffscreenRenderer.render(MainWindowView(model: browser), named: "main-1-list")
+        browser.importProgress = ImportProgress(
+            fileName: "vypis-z-uctu.pdf", finishedFiles: 1, totalFiles: 3, fraction: 0.5)
+        let grid = MainWindowView(model: browser, layout: .grid)
+        try await OffscreenRenderer.render(grid, named: "main-2-grid", size: CGSize(width: 860, height: 720))
+
+        let move = MoveSheet(folders: browser.moveDestinations(for: [year])) { _ in }
+        try await OffscreenRenderer.render(move, named: "main-3-move", size: CGSize(width: 400, height: 440))
+        let outcome = ImportOutcome(
+            originals: [
+                ImportedOriginal(url: URL(filePath: "/a.pdf")), ImportedOriginal(url: URL(filePath: "/b.pdf")),
+            ],
+            failures: [
+                ImportFailure(fileName: "tabulka.xlsx", error: .unsupportedType),
+                ImportFailure(fileName: "video.mov", error: .diskFull),
+            ])
+        try await OffscreenRenderer.render(
+            ImportOutcomeView(model: browser, outcome: outcome), named: "main-4-import",
+            size: CGSize(width: 480, height: 400))
+    }
+
+    @Test func emptyStates() async throws {
+        let (service, browser) = try await makeVault()
+        await browser.reload()
+        try await OffscreenRenderer.render(MainWindowView(model: browser), named: "main-5-empty")
+        await browser.go(to: .trash)
+        try await OffscreenRenderer.render(MainWindowView(model: browser), named: "main-6-trash")
+        await service.setFailure(.storage(code: 11), for: .children)
+        await browser.go(to: .folder(nil))
+        browser.problem = nil
+        try await OffscreenRenderer.render(MainWindowView(model: browser), named: "main-7-failed")
+    }
+
+    private func makeVault() async throws -> (InMemoryVaultService, VaultBrowser) {
+        let service = InMemoryVaultService(chunkSize: 1 << 20)
+        _ = try await service.createVault(password: "made-up password")
+        return (service, VaultBrowser(service: service, onLocked: {}))
+    }
+}
+#endif

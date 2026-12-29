@@ -57,13 +57,14 @@ import Testing
     }
 
     /// `.setup("…")` in the code must be in `Setup.xcstrings` and the other way round.
-    @Test(arguments: ["Common", "Setup", "Viewers"])
+    @Test(arguments: ["Common", "MainWindow", "Setup", "Viewers"])
     func codeAndCatalogAgree(table: String) throws {
         let sources = URL(filePath: #filePath).deletingLastPathComponent()
             .appending(path: "../../Sources/SealedSealUI").standardized
         let url = try #require(Self.catalogs.first { $0.lastPathComponent == "\(table).xcstrings" })
         let keys = try JSONDecoder().decode(Catalog.self, from: Data(contentsOf: url)).strings.keys
-        let call = try Regex<(Substring, Substring)>("\\.\(table.lowercased())\\(\\s*\"([^\"]+)\"")
+        let call = try Regex<(Substring, Substring)>(
+            "\\.\(table.prefix(1).lowercased() + table.dropFirst())\\(\\s*\"([^\"]+)\"")
         let files = FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil)
         var used: Set<String> = []
         while let file = files?.nextObject() as? URL {

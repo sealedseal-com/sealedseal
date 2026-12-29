@@ -1,0 +1,52 @@
+import Foundation
+import SealedSealCore
+import Synchronization
+
+/// What the work running outside the actor (an import, open readers) shares with the vault: whether it is still open,
+/// and the keys of the files being read. `close` drops the keys, so a reader that lives longer cannot decrypt.
+final class Session: Sendable {
+    private struct State {
+        var isClosed = false
+        var openers: [UUID: (id: FileID, opener: FileOpener)] = [:]
+    }
+
+    private let state = Mutex(State())
+
+    func check() throws {
+        try state.withLock { if $0.isClosed { throw StorageError.closed } }
+    }
+
+    func close() {
+        state.withLock {
+            $0.isClosed = true
+            $0.openers.removeAll()
+        }
+    }
+
+    /// Returns a token for `opener` and `release`.
+    func register(_ id: FileID, _ opener: FileOpener) throws -> UUID {
+        try state.withLock {
+            if $0.isClosed { throw StorageError.closed }
+            let token = UUID()
+            $0.openers[token] = (id, opener)
+            return token
+        }
+    }
+
+    /// Do not keep the result, it contains the key of the file.
+    func opener(_ token: UUID) throws -> FileOpener {
+        try state.withLock {
+            guard let opener = $0.openers[token]?.opener else { throw StorageError.closed }
+            return opener
+        }
+    }
+
+    func release(_ token: UUID) {
+        state.withLock { _ = $0.openers.removeValue(forKey: token) }
+    }
+
+    /// Whether some reader of the file exists.
+    func isOpen(_ id: FileID) -> Bool {
+        state.withLock { $0.openers.values.contains { $0.id == id } }
+    }
+}
