@@ -93,14 +93,10 @@ struct NameSheet: View {
 
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Theme.Metrics.controlRadius) }
 
-    @ViewBuilder private var field: some View {
-        #if os(macOS)
+    private var field: some View {
         ProtectedSearchField(
             text: $name, prompt: .mainWindow("Name"), focus: ProtectedSearchField.Focus(), isFocusedAtStart: true,
             onSubmit: submit, onCancel: { onFinish(nil) })
-        #else
-        TextField(.mainWindow("Name"), text: $name).onSubmit(submit)
-        #endif
     }
 
     private func submit() {

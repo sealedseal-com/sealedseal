@@ -146,7 +146,7 @@ final class ProtectedFieldEditor: NSTextView {
 #elseif os(iOS)
 import SwiftUI
 
-/// A visible text field whose text cannot leave it: the user may type a confidential phrase from a document.
+/// A visible text field whose text cannot leave it: a confidential phrase from a document or the name of an item.
 struct ProtectedSearchField: UIViewRepresentable {
     /// Lets a keyboard shortcut move the focus to the field.
     @MainActor final class Focus {
@@ -158,18 +158,24 @@ struct ProtectedSearchField: UIViewRepresentable {
     @Binding var text: String
     let prompt: LocalizedStringResource
     let focus: Focus
+    /// Takes the focus and selects the text when it appears.
+    var isFocusedAtStart = false
     let onSubmit: () -> Void
+    /// Not used: Escape on a hardware keyboard presses the Cancel button.
+    var onCancel: (() -> Void)?
     @Environment(\.locale) private var locale
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIView(context: Context) -> UITextField {
         let field = ProtectedTextField()
+        field.isFocusedAtStart = isFocusedAtStart
         // Limited, because the field has a fixed height.
         field.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: 17), maximumPointSize: 28)
         field.adjustsFontForContentSizeCategory = true
         field.textColor = UIColor(Theme.Colors.textPrimary)
-        field.returnKeyType = .search
+        // Searching keeps the field open; a name is finished.
+        field.returnKeyType = isFocusedAtStart ? .done : .search
         // The system must neither learn the words nor process them.
         field.autocorrectionType = .no
         field.spellCheckingType = .no
@@ -209,15 +215,37 @@ struct ProtectedSearchField: UIViewRepresentable {
             return false
         }
 
-        /// The menu would offer Look Up, Translate and sharing.
+        /// Only Paste. The suggested menu also has Look Up, Translate and sharing.
         func textField(
             _ textField: UITextField, editMenuForCharactersIn range: NSRange, suggestedActions: [UIMenuElement]
-        ) -> UIMenu? { UIMenu(children: []) }
+        ) -> UIMenu? { UIMenu(children: Self.pasteCommands(in: suggestedActions)) }
+
+        /// The command of the system, because an own one would ask for permission to paste.
+        private static func pasteCommands(in elements: [UIMenuElement]) -> [UIMenuElement] {
+            elements.flatMap { element -> [UIMenuElement] in
+                if let menu = element as? UIMenu { return pasteCommands(in: menu.children) }
+                let action = (element as? UICommand)?.action
+                return action == #selector(UIResponderStandardEditActions.paste(_:)) ? [element] : []
+            }
+        }
     }
 }
 
 /// Text can be typed and pasted, but not copied or cut.
 private final class ProtectedTextField: UITextField {
+    var isFocusedAtStart = false
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard isFocusedAtStart, window != nil else { return }
+        isFocusedAtStart = false
+        // Later, because the sheet is still being put together.
+        Task { [weak self] in
+            guard let self, becomeFirstResponder() else { return }
+            selectedTextRange = textRange(from: beginningOfDocument, to: endOfDocument)
+        }
+    }
+
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
         action == #selector(paste(_:)) && super.canPerformAction(action, withSender: sender)
     }
