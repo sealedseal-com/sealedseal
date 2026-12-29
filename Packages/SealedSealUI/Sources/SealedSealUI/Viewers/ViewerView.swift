@@ -48,6 +48,8 @@ public struct ViewerView: View {
                 .truncationMode(.middle)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
+            // A page fills the whole width, so there is no free place for the label above it.
+            if case .pdf = model.content { MemoryLabel().fixedSize() }
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
@@ -72,7 +74,7 @@ public struct ViewerView: View {
         case .photo(let image): PhotoView(model: model, image: image)
         case .pdf(let pdf):
             VStack(spacing: 0) {
-                PDFDocumentView(model: pdf).overlay(alignment: .topLeading) { MemoryLabel() }
+                PDFDocumentView(model: pdf)
                 ControlBar(entry: model.entry) { PDFControls(model: pdf) }
             }
             .onReceive(NotificationCenter.default.publisher(for: .PDFViewPageChanged)) { _ in pdf.updatePage() }
@@ -80,7 +82,7 @@ public struct ViewerView: View {
             VideoView(model: video, isFullScreen: $model.isFullScreen) { FileInfo(entry: model.entry) }
         case .text(let text):
             VStack(spacing: 0) {
-                PlainTextView(text: text).overlay(alignment: .topLeading) { MemoryLabel() }
+                PlainTextView(text: text).overlay(alignment: .topLeading) { MemoryLabel().padding(16) }
                 ControlBar(entry: model.entry) { EmptyView() }
             }
         }
@@ -98,7 +100,6 @@ struct MemoryLabel: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
         .background(Theme.Colors.player.opacity(0.82), in: RoundedRectangle(cornerRadius: 8))
-        .padding(16)
         .allowsHitTesting(false)
     }
 }
@@ -231,7 +232,7 @@ private struct PhotoView: View {
                 // One pixel of the photo on one pixel of the display.
                 if model.zoom.chosen == nil { model.zoom.set(1 / displayScale, fit: fit) } else { model.zoom.reset() }
             }
-            .overlay(alignment: .topLeading) { MemoryLabel() }
+            .overlay(alignment: .topLeading) { MemoryLabel().padding(16) }
             ControlBar(entry: model.entry) {
                 ZoomButtons(
                     zoomOut: { model.zoom.change(by: 1 / PhotoZoom.step, fit: fit) }, fit: { model.zoom.reset() },
