@@ -90,7 +90,13 @@ struct RecoveryView: View {
             icon: "key", title: .setup("Unlock with the recovery key"),
             text: .setup("Type the key you wrote down when you created the vault, and choose a new password.")
         ) {
-            LabeledField(label: .setup("Recovery key"), text: $model.keyText, isSecure: false)
+            LabeledField(label: .setup("Recovery key"), text: $model.keyText)
+            if !model.keyText.isEmpty {
+                // Shows what was typed, so that a mistake can be found. Not selectable, unlike an ordinary field.
+                Text(verbatim: RecoveryKeyCode.grouped(model.keyText))
+                    .font(.system(size: 13, design: .monospaced))
+                    .speechSpellsOutCharacters()
+            }
             if case .key(let error) = model.failure { ErrorText(error.message) }
             NewPasswordFields(newPassword: $model.newPassword)
             if case .vault(let error) = model.failure { ErrorText(error.message) }

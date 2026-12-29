@@ -29,10 +29,10 @@ struct FormScreen<Content: View>: View {
     }
 }
 
+/// A field for a secret. Always a secure one, because the system then refuses to copy, cut or drag the text out.
 struct LabeledField: View {
     let label: LocalizedStringResource
     @Binding var text: String
-    var isSecure = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -40,22 +40,14 @@ struct LabeledField: View {
                 .font(Theme.Fonts.caption)
                 .foregroundStyle(Theme.Colors.textSecondary)
                 .accessibilityHidden(true)
-            Group {
-                if isSecure {
-                    SecureField(text: $text, prompt: noPrompt) { Text(label) }
-                } else {
-                    TextField(text: $text, prompt: noPrompt, axis: .vertical) { Text(label) }
-                        .font(.system(size: 13, design: .monospaced))
-                        .autocorrectionDisabled()
-                }
-            }
-            .labelsHidden()
-            .textFieldStyle(.plain)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .frame(minHeight: Theme.Metrics.controlHeight)
-            .background(Theme.Colors.control, in: shape)
-            .overlay(shape.strokeBorder(Theme.Colors.controlBorder))
+            SecureField(text: $text, prompt: noPrompt) { Text(label) }
+                .labelsHidden()
+                .textFieldStyle(.plain)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .frame(minHeight: Theme.Metrics.controlHeight)
+                .background(Theme.Colors.control, in: shape)
+                .overlay(shape.strokeBorder(Theme.Colors.controlBorder))
         }
     }
 
