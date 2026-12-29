@@ -58,7 +58,7 @@ final class MacProbe: SystemProbe {
                 parts.append(CGDisplayMirrorsDisplay(id) == kCGNullDirectDisplay ? "mirror source" : "mirror copy")
             }
             parts.append("vendor \(CGDisplayVendorNumber(id)), model \(CGDisplayModelNumber(id))")
-            return Reading(name: "Display \(index + 1)", value: parts.joined(separator: ", "))
+            return Reading(name: "Display", number: index + 1, value: parts.joined(separator: ", "))
         }
     }
 

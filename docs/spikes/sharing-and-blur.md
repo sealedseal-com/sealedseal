@@ -30,6 +30,8 @@ The project is not committed, so the team stays on your Mac. Running `build.sh` 
 - **Play tone** plays a quiet generated tone. On iPhone and iPad it first activates the audio session; **Activate audio session** does that without playing.
 - On Mac, the **Blur** tab with made-up content.
 
+The app is in English and Czech, by the language of the device. This document uses the English names. The log and the technical details of devices are always in English.
+
 ## API used
 
 | What | iPhone, iPad | Mac |

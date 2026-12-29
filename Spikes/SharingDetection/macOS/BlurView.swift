@@ -28,10 +28,10 @@ struct BlurView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Picker("Cover", selection: $cover) {
-                ForEach(Cover.allCases, id: \.self) { Text($0.rawValue) }
+                ForEach(Cover.allCases, id: \.self) { Text(localized($0.rawValue)) }
             }
             Picker("Cover when", selection: $trigger) {
-                ForEach(Trigger.allCases, id: \.self) { Text($0.rawValue) }
+                ForEach(Trigger.allCases, id: \.self) { Text(localized($0.rawValue)) }
             }
             content
                 .blur(radius: isCovered && cover == .blur ? 40 : 0)

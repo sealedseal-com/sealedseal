@@ -9,13 +9,24 @@ enum Verdict: String {
     case unclear = "UNCLEAR"
 }
 
+/// Looks up a text chosen at run time. The model and the log stay in English, only the view translates;
+/// names of devices and other values from the system are not in the catalog and come back unchanged.
+func localized(_ text: String) -> String {
+    Bundle.main.localizedString(forKey: text, value: text, table: nil)
+}
+
 /// One value reported by the system. Without a verdict it is only context.
 struct Reading: Equatable, Identifiable {
     let name: String
+    /// Distinguishes several readings of the same name (displays).
+    var number: Int?
     let value: String
     var verdict: Verdict?
 
-    var id: String { name }
+    var id: String { title(name) }
+    var localizedTitle: String { title(localized(name)) }
+
+    private func title(_ name: String) -> String { number.map { "\(name) \($0)" } ?? name }
 }
 
 struct LogEntry: Identifiable {
@@ -83,8 +94,8 @@ final class Monitor {
         }
         readings = new
         for reading in new where !old.contains(reading) { add("[\(source)] \(describe(reading))") }
-        for reading in old where !new.contains(where: { $0.name == reading.name }) {
-            add("[\(source)] \(reading.name): gone")
+        for reading in old where !new.contains(where: { $0.id == reading.id }) {
+            add("[\(source)] \(reading.id): gone")
         }
     }
 
@@ -98,6 +109,6 @@ final class Monitor {
 
     private func describe(_ reading: Reading) -> String {
         let verdict = reading.verdict.map { " → \($0.rawValue)" } ?? ""
-        return "\(reading.name): \(reading.value)\(verdict)"
+        return "\(reading.id): \(reading.value)\(verdict)"
     }
 }

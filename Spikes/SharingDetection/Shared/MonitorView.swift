@@ -73,10 +73,10 @@ private struct ReadingRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(reading.name).font(.headline).foregroundStyle(.secondary)
-            Text(reading.value).font(.title.bold())
+            Text(reading.localizedTitle).font(.headline).foregroundStyle(.secondary)
+            Text(localized(reading.value)).font(.title.bold())
             if let verdict = reading.verdict {
-                Text(verdict.rawValue).font(.title3.bold()).foregroundStyle(color(of: verdict))
+                Text(localized(verdict.rawValue)).font(.title3.bold()).foregroundStyle(color(of: verdict))
             }
         }
         .accessibilityElement(children: .combine)
