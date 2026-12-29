@@ -95,9 +95,12 @@ import Testing
     func closingStopsImport(afterChunk chunk: Int64) async throws {
         let state = try await VaultWithFile()
         let store = try state.vault.open()
+        let thread = ImportThread()
         await #expect(throws: StorageError.closed) {
-            try await store.importFile(at: state.newSource) { sealedBytes in
-                if state.chunkCount(sealedBytes) == chunk { wait { await store.close() } }
+            try await withTaskExecutorPreference(thread) {
+                try await store.importFile(at: state.newSource) { sealedBytes in
+                    if state.chunkCount(sealedBytes) == chunk { thread.wait { await store.close() } }
+                }
             }
         }
         #expect(try state.vault.names(in: "staging").isEmpty)
@@ -165,9 +168,12 @@ import Testing
         let state = try await VaultWithFile()
         let store = try state.vault.open()
         let folder = try await store.createFolder(named: "Smlouvy", in: nil)
+        let thread = ImportThread()
         await #expect(throws: StorageError.itemNotFound) {
-            try await store.importFile(at: state.newSource, into: folder.id) { sealedBytes in
-                if state.chunkCount(sealedBytes) == 1 { wait { try await store.trash(folder.id) } }
+            try await withTaskExecutorPreference(thread) {
+                try await store.importFile(at: state.newSource, into: folder.id) { sealedBytes in
+                    if state.chunkCount(sealedBytes) == 1 { thread.wait { try await store.trash(folder.id) } }
+                }
             }
         }
         // The folder has its own entry; nothing else may have been added.
@@ -271,12 +277,26 @@ extension Result where Failure == any Error {
     }
 }
 
-/// Runs asynchronous work from the synchronous `progress` and waits until it ends.
-private func wait(for work: @escaping @Sendable () async throws -> Void) {
-    let done = DispatchSemaphore(value: 0)
-    Task.detached {
-        do { try await work() } catch { Issue.record(error) }
-        done.signal()
+/// Runs an import on a thread of its own, so that its synchronous `progress` can wait for asynchronous work.
+///
+/// That work needs a thread of the cooperative pool, so waiting on one of them hangs on a machine with few cores.
+private final class ImportThread: TaskExecutor {
+    private let queue = DispatchQueue(label: "ImportInterruptionTests.import")
+
+    func enqueue(_ job: consuming ExecutorJob) {
+        let job = UnownedJob(job)
+        queue.async { job.runSynchronously(on: self.asUnownedTaskExecutor()) }
     }
-    done.wait()
+
+    /// Holds the import until the work ends. To be called only from `progress` of an import on this thread.
+    func wait(for work: @escaping @Sendable () async throws -> Void) {
+        dispatchPrecondition(condition: .onQueue(queue))
+        let done = DispatchSemaphore(value: 0)
+        // A detached task does not inherit the executor, so it runs on the pool.
+        Task.detached {
+            do { try await work() } catch { Issue.record(error) }
+            done.signal()
+        }
+        done.wait()
+    }
 }
