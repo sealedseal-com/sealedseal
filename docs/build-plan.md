@@ -1,6 +1,6 @@
 # SealedSeal – Build Plan
 
-The build proceeds in phases, each ending in something that can be tried on its own. The specification is in [specification.md](specification.md). Detailed implementation plans for individual phases live in [superpowers/plans/](superpowers/plans/); so far there is a plan for phase 1.
+The build proceeds in phases, each ending in something that can be tried on its own. The specification is in [specification.md](specification.md). Detailed implementation plans for individual phases live in [superpowers/plans/](superpowers/plans/); so far there are plans for phases 1 and 2.
 
 ## Technical decisions for the build
 
