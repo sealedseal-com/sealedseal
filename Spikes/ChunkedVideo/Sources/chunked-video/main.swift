@@ -227,8 +227,12 @@ func runAll(megabytes: Int, latency: Double, speed: Double, only: String?) async
         Variant(name: "MP4, index at the beginning", type: .mp4, indexFirst: true),
         Variant(name: "MOV, index at the end", type: .mov, indexFirst: false),
     ]
-    for (number, variant) in variants.prefix(quick ? 1 : 3).enumerated()
-    where only?.hasPrefix(variant.name) ?? true {
+    // `only` may be shorter than the name of a variant ("MOV") or longer (one case of it).
+    let selected = variants.filter { variant in
+        only.map { $0.hasPrefix(variant.name) || variant.name.hasPrefix($0) } ?? true
+    }
+    if selected.isEmpty { print("No case name starts with the given text.") }
+    for variant in selected.prefix(quick ? 1 : 3) {
         let plain = folder.appendingPathComponent("plain")
         try await TestVideo.assemble(
             segment, times: times, to: plain, type: variant.type, indexFirst: variant.indexFirst)
@@ -249,7 +253,7 @@ func runAll(megabytes: Int, latency: Double, speed: Double, only: String?) async
         cloud.latency = latency / 1000
         cloud.megabitsPerSecond = speed
         var tests = [local, cloud]
-        if number == 0 {
+        if variant.name == variants[0].name {
             var immediate = cloud
             immediate.name += ", immediate start"
             immediate.immediate = true
