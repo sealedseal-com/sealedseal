@@ -46,20 +46,7 @@ public struct RootView: View {
         case .recoveryKey(let recoveryKey): RecoveryKeyView(model: recoveryKey)
         case .locked(let unlock): UnlockView(model: unlock)
         case .recovery(let recovery): RecoveryView(model: recovery)
-        case .unlocked:
-            // The main window comes with https://github.com/sealedseal-com/sealedseal/issues/23.
-            FormScreen(icon: "lock.open", title: .setup("The vault is unlocked"), text: nil) {
-                Button {
-                    Task { await model.lock() }
-                } label: {
-                    Label {
-                        Text(.common("Lock"))
-                    } icon: {
-                        Image(systemName: "lock")
-                    }.frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.themeSecondary)
-            }
+        case .unlocked(let browser): MainWindowView(model: browser)
         }
     }
 }

@@ -4,7 +4,8 @@ import SealedSealInMemoryVault
 import SealedSealUI
 import Synchronization
 
-/// Creating and unlocking wait for `finish()`, so that a test can lock in the meantime.
+/// Creating and unlocking wait for `finish()`, so that a test can lock in the meantime. Locking waits only after
+/// `holdLocks()`.
 actor SlowVaultService: VaultService {
     final class Counter: Sendable {
         private let count = Atomic(0)
@@ -15,9 +16,12 @@ actor SlowVaultService: VaultService {
     let vault: InMemoryVaultService
     nonisolated let finishedLocks = Counter()
     private var isStarted = false
+    var hasStarted: Bool { isStarted }
     private var isFinished = false
     private var startWaiters: [CheckedContinuation<Void, Never>] = []
     private var finishWaiters: [CheckedContinuation<Void, Never>] = []
+    private var isHoldingLocks = false
+    private var lockWaiters: [CheckedContinuation<Void, Never>] = []
 
     init(_ vault: InMemoryVaultService) { self.vault = vault }
 
@@ -29,6 +33,14 @@ actor SlowVaultService: VaultService {
         isFinished = true
         finishWaiters.forEach { $0.resume() }
         finishWaiters = []
+    }
+
+    func holdLocks() { isHoldingLocks = true }
+
+    func releaseLocks() {
+        isHoldingLocks = false
+        lockWaiters.forEach { $0.resume() }
+        lockWaiters = []
     }
 
     private func pause() async {
@@ -52,6 +64,7 @@ actor SlowVaultService: VaultService {
         try await vault.unlock(recoveryKey: recoveryKey, newPassword: newPassword)
     }
     func lock() async {
+        if isHoldingLocks { await withCheckedContinuation { lockWaiters.append($0) } }
         await vault.lock()
         finishedLocks.increment()
     }

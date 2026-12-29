@@ -8,12 +8,12 @@ public final class UnlockModel {
     public private(set) var isWorking = false
     public private(set) var error: VaultError?
 
-    private let service: any VaultService
+    private let gate: VaultGate
     private let onUnlock: () -> Void
     private let onForgottenPassword: () -> Void
 
-    init(service: any VaultService, onUnlock: @escaping () -> Void, onForgottenPassword: @escaping () -> Void) {
-        self.service = service
+    init(gate: VaultGate, onUnlock: @escaping () -> Void, onForgottenPassword: @escaping () -> Void) {
+        self.gate = gate
         self.onUnlock = onUnlock
         self.onForgottenPassword = onForgottenPassword
     }
@@ -26,7 +26,7 @@ public final class UnlockModel {
         error = nil
         defer { isWorking = false }
         do {
-            try await service.unlock(password: password)
+            try await gate.unlock(password: password)
             password = ""
             onUnlock()
         } catch {
@@ -55,12 +55,12 @@ public final class RecoveryModel {
     public private(set) var isWorking = false
     public private(set) var failure: Failure?
 
-    private let service: any VaultService
+    private let gate: VaultGate
     private let onUnlock: () -> Void
     private let onCancel: () -> Void
 
-    init(service: any VaultService, onUnlock: @escaping () -> Void, onCancel: @escaping () -> Void) {
-        self.service = service
+    init(gate: VaultGate, onUnlock: @escaping () -> Void, onCancel: @escaping () -> Void) {
+        self.gate = gate
         self.onUnlock = onUnlock
         self.onCancel = onCancel
     }
@@ -74,7 +74,7 @@ public final class RecoveryModel {
         defer { isWorking = false }
         do {
             let key = try RecoveryKeyCode(parsing: keyText)
-            try await service.unlock(recoveryKey: key, newPassword: newPassword.password)
+            try await gate.unlock(recoveryKey: key, newPassword: newPassword.password)
             keyText = ""
             newPassword = NewPassword()
             onUnlock()

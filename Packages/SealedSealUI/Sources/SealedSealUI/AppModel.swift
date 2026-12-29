@@ -12,7 +12,7 @@ public final class AppModel {
         case recoveryKey(RecoveryKeyModel)
         case locked(UnlockModel)
         case recovery(RecoveryModel)
-        case unlocked
+        case unlocked(VaultBrowser)
     }
 
     public private(set) var phase = Phase.loading
@@ -20,13 +20,11 @@ public final class AppModel {
     public internal(set) var isCovered = false
     public let service: any VaultService
 
-    /// Tells an unlocking that was running during a lock from a later one.
-    private var lockCount = 0
-    /// The vault was locked while it was being created or while its recovery key was shown.
-    private var isLockedDuringSetup = false
+    private let gate: VaultGate
 
     public init(service: any VaultService) {
         self.service = service
+        gate = VaultGate(service: service)
     }
 
     /// Finds out whether there is a vault. Called when the app starts and after a failure.
@@ -53,51 +51,48 @@ public final class AppModel {
     /// confirms it, because it cannot be shown again.
     @discardableResult
     public func beginLocking() -> Task<Void, Never> {
-        lockCount += 1
+        let locking = gate.lock()
         switch phase {
-        case .unlocked, .locked, .recovery: showLocked()
-        case .recoveryKey: isLockedDuringSetup = true
-        case .setup(let setup): if setup.isWorking { isLockedDuringSetup = true }
-        case .loading, .failed: break
+        case .unlocked(let browser):
+            browser.close()
+            showLocked()
+        case .locked, .recovery: showLocked()
+        // A running creation already has its own copy of the password.
+        case .setup(let setup): setup.newPassword = NewPassword()
+        case .recoveryKey, .loading, .failed: break
         }
-        return Task.detached(priority: .userInitiated) { [service] in await service.lock() }
+        return locking
     }
 
     private func showSetup() {
         phase = .setup(
-            SetupModel(service: service) { [weak self] key in
+            SetupModel(gate: gate) { [weak self] key in
                 self?.showRecoveryKey(key)
             })
     }
 
     private func showRecoveryKey(_ key: RecoveryKeyCode) {
-        phase = .recoveryKey(
-            RecoveryKeyModel(key: key) { [weak self] in
-                guard let self else { return }
-                if isLockedDuringSetup { showLocked() } else { phase = .unlocked }
-            })
-        // The lock may have come before the vault was created and unlocked.
-        if isLockedDuringSetup { beginLocking() }
+        phase = .recoveryKey(RecoveryKeyModel(key: key) { [weak self] in self?.showOpenVault() })
     }
 
-    /// A lock during the unlocking wins, even if the service has finished the unlocking after it.
-    private func didUnlock(startedAt count: Int) {
-        if count == lockCount { phase = .unlocked } else { beginLocking() }
+    /// The one step into the unlocked vault. After a lock that came meanwhile it asks for the password.
+    private func showOpenVault() {
+        guard gate.isOpen else { return showLocked() }
+        // The viewers of https://github.com/sealedseal-com/sealedseal/issues/24 come in through `onOpenFile`.
+        phase = .unlocked(VaultBrowser(service: service, onLocked: { [weak self] in self?.beginLocking() }))
     }
 
     private func showLocked() {
-        let count = lockCount
         phase = .locked(
             UnlockModel(
-                service: service, onUnlock: { [weak self] in self?.didUnlock(startedAt: count) },
+                gate: gate, onUnlock: { [weak self] in self?.showOpenVault() },
                 onForgottenPassword: { [weak self] in self?.showRecovery() }))
     }
 
     private func showRecovery() {
-        let count = lockCount
         phase = .recovery(
             RecoveryModel(
-                service: service, onUnlock: { [weak self] in self?.didUnlock(startedAt: count) },
+                gate: gate, onUnlock: { [weak self] in self?.showOpenVault() },
                 onCancel: { [weak self] in self?.showLocked() }))
     }
 }
