@@ -191,7 +191,7 @@ extension VaultStore {
         guard case .int(let bytes)? = uploaded.first?.first, bytes > configuration.cacheLimitBytes else { return }
 
         let released = try database.transaction { () -> [FileID] in
-            let pins = try pins(in: database)
+            let pins = try Self.pins(in: database)
             let cache = try localContents(in: database).filter {
                 $0.isUploaded && $0.chunkCount > 0
                     && !mayBePinned($0.id, by: pins, in: contents.index, isComplete: contents.unreadableCount == 0)
