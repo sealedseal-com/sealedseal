@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import SealedSealCore
 
 /// Which screen the app shows. It owns the models of the screens before unlocking.
 @MainActor @Observable
@@ -12,10 +13,12 @@ public final class AppModel {
         case recoveryKey(RecoveryKeyModel)
         case locked(UnlockModel)
         case recovery(RecoveryModel)
-        case unlocked
+        case unlocked(VaultBrowser)
     }
 
     public private(set) var phase = Phase.loading
+    /// The open file; it covers the main window of the unlocked vault.
+    public private(set) var viewer: ViewerModel?
     /// Whether the content of the window is hidden because the app is not active.
     public internal(set) var isCovered = false
     public let service: any VaultService
@@ -57,7 +60,11 @@ public final class AppModel {
     public func beginLocking() -> Task<Void, Never> {
         lockCount += 1
         switch phase {
-        case .unlocked, .locked, .recovery: showLocked()
+        case .unlocked(let browser):
+            // The content disappears first; wiping the keys may take a moment.
+            browser.close()
+            showLocked()
+        case .locked, .recovery: showLocked()
         case .recoveryKey: isLockedDuringSetup = true
         case .setup(let setup):
             // A running creation already has its own copy of the password.
@@ -84,7 +91,7 @@ public final class AppModel {
         phase = .recoveryKey(
             RecoveryKeyModel(key: key) { [weak self] in
                 guard let self else { return }
-                if isLockedDuringSetup { showLocked() } else { phase = .unlocked }
+                if isLockedDuringSetup { showLocked() } else { showUnlocked() }
             })
         // The lock may have come before the vault was created and unlocked.
         if isLockedDuringSetup { beginLocking() }
@@ -92,10 +99,28 @@ public final class AppModel {
 
     /// A lock during the unlocking wins, even if the service has finished the unlocking after it.
     private func didUnlock(startedAt count: Int) {
-        if count == lockCount { phase = .unlocked } else { beginLocking() }
+        if count == lockCount { showUnlocked() } else { beginLocking() }
+    }
+
+    private func showUnlocked() {
+        phase = .unlocked(
+            VaultBrowser(
+                service: service, onOpenFile: { [weak self] in self?.openViewer(for: $0) },
+                onLocked: { [weak self] in self?.beginLocking() }))
+    }
+
+    private func openViewer(for entry: CatalogEntry) {
+        guard case .unlocked(let browser) = phase else { return }
+        viewer?.close()
+        viewer = ViewerModel(
+            service: service, entry: entry, folderItems: browser.items,
+            folderName: browser.currentFolder?.entry.name, onClose: { [weak self] in self?.viewer = nil },
+            onLocked: { [weak self] in self?.beginLocking() })
     }
 
     private func showLocked() {
+        viewer?.close()
+        viewer = nil
         let count = lockCount
         phase = .locked(
             UnlockModel(

@@ -6,6 +6,10 @@ extension LocalizedStringResource {
         LocalizedStringResource(key, table: "Common", bundle: .module)
     }
 
+    static func mainWindow(_ key: String.LocalizationValue) -> LocalizedStringResource {
+        LocalizedStringResource(key, table: "MainWindow", bundle: .module)
+    }
+
     static func setup(_ key: String.LocalizationValue) -> LocalizedStringResource {
         LocalizedStringResource(key, table: "Setup", bundle: .module)
     }
