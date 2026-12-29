@@ -11,7 +11,7 @@
 #   NOTARY_PROFILE         keychain profile of notarytool; without it the app is not notarized
 #
 # The output never contains the name, the hash or the team of the identity.
-set -euo pipefail
+set -Eeuo pipefail
 cd "$(dirname "$0")/.."
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 
@@ -27,6 +27,10 @@ EXPECTED_ENTITLEMENTS='{"com.apple.security.app-sandbox":true,"com.apple.securit
 
 fail() { echo "error: $*" >&2; exit 1; }
 ok() { echo "ok: $*"; }
+# Anything that fails without its own message. BASH_COMMAND is not expanded, so it does not show the identity.
+# A failure in a subshell is reported by the main shell, unless it is handled there.
+unexpected() { [ "$BASH_SUBSHELL" -gt 0 ] || echo "error: line $2 failed with exit code $1: $3" >&2; }
+trap 'unexpected "$?" "$LINENO" "$BASH_COMMAND"' ERR
 
 AD_HOC=no
 LABEL=
@@ -75,7 +79,7 @@ else
   WANTED=$(setting DEVELOPER_ID_IDENTITY)
   [ -n "$WANTED" ] || fail "no signing identity. Set DEVELOPER_ID_IDENTITY in the environment or in \
 Config/Local.xcconfig, for example to \"Developer ID Application\". For a build only for this Mac use --ad-hoc."
-  IDENTITY=$(find_identity "$WANTED")
+  IDENTITY=$(find_identity "$WANTED") || exit 1
   TIMESTAMP=--timestamp
 fi
 
@@ -123,8 +127,23 @@ sign --options runtime --entitlements "$ENTITLEMENTS" "$APP"
 
 VERSION=$(plutil -extract CFBundleShortVersionString raw "$APP/Contents/Info.plist")
 DMG="$OUT/$NAME-$VERSION-$BUILD${LABEL:+-$LABEL}.dmg"
+IMAGE="$(pwd -P)/$DMG"
+
+# Detaches our image wherever it is attached, also when it has no mounted volume. Other images are not touched.
+detach_image() {
+  local devices device
+  devices=$(hdiutil info -plist | plutil -convert json -o - - | jq -r --arg image "$IMAGE" \
+    '.images[] | select(."image-path" == $image) | ."system-entities"[0]."dev-entry"') || return 1
+  for device in $devices; do
+    hdiutil detach -quiet "$device" 2>/dev/null || hdiutil detach -quiet "$@" "$device" || return 1
+  done
+}
+
+# An earlier run may have left the image attached; it must not be overwritten in that state.
+detach_image || fail "$DMG is attached and cannot be detached; eject it and try again"
 ln -s /Applications "$STAGE/Applications"
-hdiutil create -quiet -ov -volname "$NAME" -srcfolder "$STAGE" -format UDZO "$DMG"
+hdiutil create -quiet -ov -volname "$NAME" -srcfolder "$STAGE" -format UDZO "$DMG" ||
+  fail "the disk image could not be created"
 [ "$AD_HOC" = yes ] || sign "$DMG"
 
 if [ -n "$NOTARY" ]; then
@@ -138,12 +157,27 @@ fi
 
 MOUNT=$(mktemp -d)
 cleanup() {
-  hdiutil detach -quiet "$MOUNT" 2>/dev/null || hdiutil detach -quiet -force "$MOUNT" 2>/dev/null || true
+  detach_image -force || echo "warning: $DMG is still attached" >&2
   rmdir "$MOUNT" 2>/dev/null || true
 }
 trap cleanup EXIT
 
-hdiutil attach -quiet -readonly -nobrowse -noautoopen -mountpoint "$MOUNT" "$DMG"
+# Mounting right after signing sometimes fails and leaves the image attached without a volume.
+mount_image() {
+  local attempt message
+  for attempt in 1 2 3; do
+    if message=$(hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$MOUNT" "$DMG" 2>&1) &&
+      mount | grep -F " on $(cd "$MOUNT" && pwd -P) (" >/dev/null; then
+      return 0
+    fi
+    echo "note: mounting the disk image failed, attempt $attempt of 3: $message" >&2
+    detach_image -force || fail "the disk image could not be detached after a failed mount"
+    [ "$attempt" -eq 3 ] || sleep 5
+  done
+  fail "the disk image could not be mounted"
+}
+
+mount_image
 PACKED="$MOUNT/$NAME.app"
 PLIST="$PACKED/Contents/Info.plist"
 [ -d "$PACKED" ] || fail "the disk image does not contain the app"
