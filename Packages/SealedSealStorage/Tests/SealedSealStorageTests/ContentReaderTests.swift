@@ -1,5 +1,6 @@
 import Foundation
 import SealedSealCore
+import Synchronization
 import Testing
 
 @testable import SealedSealStorage
@@ -241,6 +242,23 @@ import Testing
         #expect(try await healthy.openContent(entry.id).read(0..<5000) == content)
     }
 
+    /// Another process could otherwise store the same chunk just before the cleanup removes it.
+    @Test func failedStoringCleansUpUnderWriteLock() async throws {
+        let (store, (entry, _)) = try await vaultWithFile()
+        let sealed = try Data(contentsOf: chunkURL(entry, 1))
+        try FileManager.default.removeItem(at: chunkURL(entry, 1))
+        _ = try await store.openContent(entry.id)
+        await store.close()
+
+        let fileSystem = LockCheckingFileSystem(chunk: chunkURL(entry, 1), database: vault.root)
+        let checked = try vault.open(fileSystem: fileSystem)
+        try await checked.runInDatabase(
+            "CREATE TEMP TRIGGER refuse BEFORE INSERT ON chunks BEGIN SELECT RAISE(ABORT, 'refused'); END")
+        await #expect(throws: StorageError.self) { try await checked.storeChunk(sealed, index: 1, of: entry.id) }
+        #expect(fileSystem.wasLocked.withLock { $0 } == [true])
+        #expect(try vault.names(in: "chunks/\(entry.id.hex)") == ["0", "2", "3", "4"])
+    }
+
     // MARK: Helpers
 
     /// With the default length the file has five chunks.
@@ -253,6 +271,38 @@ import Testing
     private func chunkURL(_ entry: CatalogEntry, _ index: Int) -> URL {
         vault.root.appending(path: "chunks/\(entry.id.hex)/\(index)")
     }
+}
+
+/// Records whether the database was locked for writing each time the given chunk was removed.
+private final class LockCheckingFileSystem: FileSystem {
+    let wasLocked = Mutex<[Bool]>([])
+    private let base = PosixFileSystem()
+    private let chunk: URL
+    private let database: URL
+
+    init(chunk: URL, database root: URL) {
+        self.chunk = chunk
+        database = root.appending(path: "catalog.sqlite")
+    }
+
+    func remove(_ url: URL) throws {
+        if url.path == chunk.path {
+            let other = try Database(url: database, create: false)
+            defer { other.close() }
+            try other.run("PRAGMA busy_timeout = 0")
+            let isFree = (try? other.transaction {}) != nil
+            wasLocked.withLock { $0.append(!isFree) }
+        }
+        try base.remove(url)
+    }
+
+    func createDirectory(_ url: URL) throws { try base.createDirectory(url) }
+    func write(_ data: Data, to url: URL) throws { try base.write(data, to: url) }
+    func flush(_ directory: URL) throws { try base.flush(directory) }
+    func move(_ source: URL, to target: URL) throws { try base.move(source, to: target) }
+    func read(_ url: URL) throws -> Data { try base.read(url) }
+    func names(in directory: URL) throws -> [String] { try base.names(in: directory) }
+    func availableCapacity(at url: URL) throws -> Int64 { try base.availableCapacity(at: url) }
 }
 
 extension VaultStore {

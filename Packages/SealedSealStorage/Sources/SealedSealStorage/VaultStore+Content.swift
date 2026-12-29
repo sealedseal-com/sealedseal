@@ -32,11 +32,8 @@ extension VaultStore {
             try openDatabase().transaction {
                 let database = try openDatabase()
                 let key: [SQLValue] = [.text(id.hex), .int(Int64(index))]
-                let isRecorded = try !database.rows(
-                    "SELECT 1 FROM chunks WHERE file_id = ? AND idx = ?", key
-                ).isEmpty
                 if try chunks.localIndexes(of: id).contains(index) {
-                    if isRecorded { return }
+                    if try isRecorded(index, of: id, in: database) { return }
                     // A leftover of an interrupted change; it may be incomplete.
                     try removeChunkFile(index, of: id)
                 }
@@ -58,7 +55,7 @@ extension VaultStore {
             }
         } catch {
             // What cannot be removed now is removed when the vault is opened again.
-            if isAdopted { try? removeChunkFile(index, of: id) }
+            if isAdopted { try? removeUnrecordedChunk(index, of: id) }
             throw error
         }
     }
@@ -87,6 +84,21 @@ extension VaultStore {
             try database.run(
                 "UPDATE contents SET last_use = (SELECT MAX(last_use) + 1 FROM contents) WHERE file_id = ?", [file])
         }
+    }
+
+    /// The failed transaction has released its lock, so another process may have stored the same chunk since.
+    private func removeUnrecordedChunk(_ index: Int, of id: FileID) throws {
+        let database = try openDatabase()
+        try database.transaction {
+            guard try !isRecorded(index, of: id, in: database) else { return }
+            try removeChunkFile(index, of: id)
+        }
+    }
+
+    private func isRecorded(_ index: Int, of id: FileID, in database: Database) throws -> Bool {
+        try !database.rows(
+            "SELECT 1 FROM chunks WHERE file_id = ? AND idx = ?", [.text(id.hex), .int(Int64(index))]
+        ).isEmpty
     }
 
     private func removeChunkFile(_ index: Int, of id: FileID) throws {
