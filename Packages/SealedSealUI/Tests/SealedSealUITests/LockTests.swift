@@ -55,6 +55,17 @@ import AppKit
         _ = try unlockModel(model)
     }
 
+    @Test func lockDropsTypedNewPassword() async throws {
+        let model = AppModel(service: InMemoryVaultService())
+        await model.start()
+        guard case .setup(let setup) = model.phase else { throw WrongPhase() }
+        setup.newPassword.password = password
+        setup.newPassword.confirmation = password
+        await model.lock()
+        #expect(setup.newPassword == NewPassword())
+        #expect(!setup.canSubmit)
+    }
+
     /// The service finishes the unlocking only after it was asked to lock.
     @Test func lockDuringUnlockingWins() async throws {
         let service = SlowVaultService(InMemoryVaultService(password: password))

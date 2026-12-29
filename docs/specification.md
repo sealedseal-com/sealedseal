@@ -157,6 +157,7 @@ The vault locks itself according to its settings and does not unlock while the d
 ### Window blur
 
 - As soon as the app stops being active, its window is blurred. This applies on iPhone, iPad and Mac, even when a lock delay is set.
+- On Mac an opaque cover is used instead of a blur, because large text and pictures can be recognized through a blur.
 - On iPhone and iPad the content is therefore not visible in the app switcher, and on Mac not when switching to another app.
 
 ### Screen and audio sharing

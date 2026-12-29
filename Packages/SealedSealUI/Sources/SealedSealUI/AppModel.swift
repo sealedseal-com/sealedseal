@@ -57,7 +57,10 @@ public final class AppModel {
         switch phase {
         case .unlocked, .locked, .recovery: showLocked()
         case .recoveryKey: isLockedDuringSetup = true
-        case .setup(let setup): if setup.isWorking { isLockedDuringSetup = true }
+        case .setup(let setup):
+            // A running creation already has its own copy of the password.
+            setup.newPassword = NewPassword()
+            if setup.isWorking { isLockedDuringSetup = true }
         case .loading, .failed: break
         }
         return Task.detached(priority: .userInitiated) { [service] in await service.lock() }
