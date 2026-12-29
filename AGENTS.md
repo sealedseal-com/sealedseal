@@ -1,0 +1,79 @@
+# Instructions for developers (humans and agents)
+
+SealedSeal is an encrypted vault for private files on iPhone, iPad and Mac. What it must do is in `docs/specification.md`, why in `docs/design-decisions.md`, the phases in `docs/build-plan.md` and the detailed plans in `docs/superpowers/plans/`.
+
+## Language
+
+- Code, identifiers, file names, comments, documentation, issues, PRs and commit messages: **English**.
+- UI texts go through localization, never hardcoded. English is the source language, Czech is the second one.
+
+## Repository structure
+
+- `Packages/` – Swift packages with the core. Dependencies point only downwards.
+- `Apps/` – thin app targets on top of the packages (from phase 2 on).
+- `Spikes/` – throwaway prototypes of phase 0. Nothing in `Packages/` or `Apps/` may depend on them. Results are in `docs/spikes/`.
+- `docs/` – specification, decisions, plans.
+
+## Build and tests
+
+Xcode comes from the environment (`xcode-select` may point elsewhere; do not switch it):
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+```
+
+- `make test` – tests of all packages; one package: `make test TEST_PACKAGES=Packages/<Package>`.
+- `make lint` – SwiftLint and swift-format; `make format` fixes the formatting.
+- Run every other build or test through `scripts/safetest.sh <command>`, which stops it above 8 GB of memory or after 30 minutes. If it kills something (exit code 137), stop and report it.
+
+The repository is public. Never commit a Team ID, personal data, absolute home paths or a personal e-mail address; commit with a GitHub noreply address.
+
+## Security rules
+
+- Readable data and keys never go to disk, logs, error messages, the clipboard or a temporary file. In tests only made-up data may be written.
+- Cryptography only as described in the specification and the plans. Do not invent formats, parameters or shortcuts; if something does not fit, stop and ask.
+- Format strings, byte layouts and frozen test vectors do not change without a new format version.
+- No new dependency beyond those in `docs/build-plan.md` without the owner's approval.
+
+## Rules for developers
+
+- Do only what is in the issue and touch only the files it lists. Put extra ideas into the PR description ("Out of scope").
+- Tests are part of every change of the core: first a failing test, then the code. No `TODO` without a link to an issue.
+- A fix starts with a test that reproduces the problem. Verify with data of a realistic size, not only with tiny samples.
+- When a change alters something described in `docs/`, update the document in the same PR.
+- If you do not know (unclear task, conflict with the specification), stop and describe the question instead of guessing. Product decisions belong to the owner.
+- Never start an app on the Mac somebody works on, neither directly nor through a script (`open`, `osascript`, the app binary, Simulator.app): it takes the focus. Tests must not show windows or play sound. If a check in a running app is really necessary, stop, say what would start, why and for how long, and wait for an explicit yes of the owner; it is valid for one run only.
+- Do not overload the machine: one build or test run at a time per developer, only the affected package, no stress loops.
+
+## Branches and PRs
+
+- Never commit directly to `main`. Work in an isolated git worktree on a branch from the current `origin/main`.
+- Branch name: `feat/<issue>-<description>`, `fix/…`, `infra/…`, `spike/…`.
+- Small commits with an English message in the imperative mood.
+- Before opening the PR and before every Codex round, merge `origin/main` (merge, not rebase; no force push) and verify tests and lint again. After Codex approval only on a conflict.
+- PR description follows `.github/pull_request_template.md` and contains the results of the tests and `Closes #N`.
+
+## Review and merge
+
+- There is no separate first review: once tests and lint pass, open the PR. Codex (`chatgpt-codex-connector[bot]`) reviews it.
+- Codex starts by itself when a PR is opened. After a push of a merge commit, or when it does not react, request it with the comment `@codex review`.
+- Every Codex comment gets a fix or a reply with reasons. A PR with an unanswered comment is not merged.
+- **The developer does not merge.** After Codex approval of the current commit and green CI, the coordinator squash-merges, deletes the branch and removes the worktree.
+
+## Agentic dev
+
+Development is driven by the plugin [`agentic-dev`](https://github.com/jvaclavovic/agentic-dev): the coordinator (main session in Orca) follows the skill `agentic-dev:coordinator`, developers are Orca workers following `agentic-dev:feature-worker`. These values take precedence over the defaults in the skills:
+
+| Setting | Value |
+| --- | --- |
+| Developer model | Claude Opus 5.6 (`claude-opus-5-6`) |
+| Concurrent developers | at most 5 |
+| First review | skipped, Codex reviews directly |
+| Tests | `make test TEST_PACKAGES=Packages/<Package>` for affected packages |
+| Lint | `make lint` |
+| Local time limit | tests of one package 15 min, lint 5 min |
+| CI workflow | `CI` (`.github/workflows/ci.yml`), runs on every push to a PR |
+| Concurrent CI runs with macOS | at most 4 |
+| PR size cap | ~800 added lines, larger issues are split |
+| Codex | acknowledgement within 5 min, result within 20 min, at most 3 rounds with findings |
+| CI | queue 15 min, run 30 min |

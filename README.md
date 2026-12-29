@@ -19,6 +19,7 @@ Website: <https://sealedseal.com>
 | [assets/brand/app-icon-1024.png](assets/brand/app-icon-1024.png) | The same icon rendered at 1024 × 1024 |
 | [docs/build-plan.md](docs/build-plan.md) | Build plan by phase |
 | [docs/superpowers/plans/](docs/superpowers/plans/) | Detailed implementation plans for individual phases |
+| [AGENTS.md](AGENTS.md) | How the project is developed: rules, commands, review and merge |
 
 ## Status
 

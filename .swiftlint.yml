@@ -1,0 +1,56 @@
+# SwiftLint – sensible defaults without excessive strictness. Formatting is handled by swift-format.
+included:
+  - Apps
+  - Packages
+  - Spikes
+excluded:
+  - .build
+  - "**/.build"
+  - "**/DerivedData"
+
+disabled_rules:
+  - todo # allowed, but a TODO must link to an issue (see AGENTS.md)
+  - trailing_comma # formatting is handled by swift-format
+
+opt_in_rules:
+  - empty_count
+  - first_where
+  - contains_over_first_not_nil
+  - sorted_first_last
+
+line_length:
+  warning: 140
+  error: 200
+  ignores_urls: true
+  ignores_comments: true
+
+file_length:
+  warning: 600
+  error: 1200
+
+function_body_length:
+  warning: 80
+  error: 150
+
+type_body_length:
+  warning: 400
+  error: 800
+
+cyclomatic_complexity:
+  warning: 15
+  error: 30
+
+identifier_name:
+  min_length:
+    warning: 2
+  # Short names are idiomatic in cryptography and in tests.
+  excluded: [id, i, c, d, f, h, k, l, n, p, s, v]
+
+type_name:
+  min_length: 2
+  max_length:
+    warning: 50
+    error: 70
+
+nesting:
+  type_level: 3
