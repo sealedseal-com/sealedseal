@@ -119,13 +119,20 @@ struct PhotoZoom: Equatable {
 
     func scale(fit: CGFloat) -> CGFloat { chosen ?? fit }
 
-    mutating func change(by factor: CGFloat, fit: CGFloat) {
-        set(scale(fit: fit) * factor, fit: fit)
+    mutating func change(by factor: CGFloat, fit: CGFloat, displayScale: CGFloat = 1) {
+        set(scale(fit: fit) * factor, fit: fit, displayScale: displayScale)
     }
 
-    /// Never smaller than the window; reaching that size fits the photo again.
-    mutating func set(_ scale: CGFloat, fit: CGFloat) {
-        chosen = scale <= fit ? nil : min(scale, Self.maximum)
+    /// Zooming out ends at the size of the window, or at the actual pixels of the photo when they are smaller.
+    /// Reaching the size of the window fits the photo again.
+    mutating func set(_ scale: CGFloat, fit: CGFloat, displayScale: CGFloat = 1) {
+        let scale = min(max(scale, min(fit, 1 / displayScale)), Self.maximum)
+        chosen = scale == fit ? nil : scale
+    }
+
+    /// One pixel of the photo on one pixel of the display, even when that is smaller than the photo in the window.
+    mutating func toggleActualPixels(displayScale: CGFloat) {
+        chosen = chosen == nil ? 1 / displayScale : nil
     }
 
     mutating func reset() { chosen = nil }

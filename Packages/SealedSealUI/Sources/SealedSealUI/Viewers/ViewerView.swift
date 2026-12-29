@@ -210,19 +210,19 @@ private struct PhotoView: View {
                     .onChanged { value in
                         let start = pinchStart ?? scale
                         pinchStart = start
-                        model.zoom.set(start * value.magnification, fit: fit)
+                        model.zoom.set(start * value.magnification, fit: fit, displayScale: displayScale)
                     }
                     .onEnded { _ in pinchStart = nil }
             )
             .onTapGesture(count: 2) {
-                // One pixel of the photo on one pixel of the display.
-                if model.zoom.chosen == nil { model.zoom.set(1 / displayScale, fit: fit) } else { model.zoom.reset() }
+                model.zoom.toggleActualPixels(displayScale: displayScale)
             }
             .overlay(alignment: .topLeading) { MemoryLabel() }
             ControlBar(entry: model.entry) {
                 ZoomButtons(
-                    zoomOut: { model.zoom.change(by: 1 / PhotoZoom.step, fit: fit) }, fit: { model.zoom.reset() },
-                    zoomIn: { model.zoom.change(by: PhotoZoom.step, fit: fit) })
+                    zoomOut: { model.zoom.change(by: 1 / PhotoZoom.step, fit: fit, displayScale: displayScale) },
+                    fit: { model.zoom.reset() },
+                    zoomIn: { model.zoom.change(by: PhotoZoom.step, fit: fit, displayScale: displayScale) })
                 if model.photoCount > 1 { PhotoPaging(model: model) }
             }
         }

@@ -323,11 +323,18 @@ git commit -m "core: chunked file sealing with random-access reads"
   - `public func unlock(password: String, hasher: PasswordHashing = Argon2idHasher()) throws -> VaultKey`
   - `public func unlock(recoveryKey: RecoveryKey) throws -> VaultKey`
   - `public func changingPassword(to newPassword: String, vaultKey: VaultKey, hasher: PasswordHashing = Argon2idHasher(), kdf: KDFParameters = .standard()) throws -> VaultHeader`
+  - `public var isRecoveryPartDamaged: Bool { get } /* wrappedByRecovery has a wrong length */`
+  - `public func replacingRecoveryKey(vaultKey: VaultKey) throws -> (header: VaultHeader, recoveryKey: RecoveryKey)`
 
 Rules:
 - Before derivation the password is converted to Unicode NFC (`precomposedStringWithCanonicalMapping`) and to UTF-8.
 - Wrapping: AES-256-GCM over the 32 bytes of the vault key, output `nonce ‖ ciphertext ‖ tag`. AAD = ASCII `sealedseal/v1/wrap/password` or `sealedseal/v1/wrap/recovery`, followed by the 16 bytes of `vaultID`.
-- `unlock(password:)`: an invalid tag → `CoreError.wrongPassword`. A header whose fields or salt have the wrong length → `CoreError.corruptedHeader`. `version != 1` → `CoreError.unsupportedVersion`.
+- Every operation checks the version first: `version != 1` → `CoreError.unsupportedVersion`.
+- `unlock(password:)`: an invalid tag → `CoreError.wrongPassword`. A salt or `wrappedByPassword` of the wrong length, or derivation parameters outside the bounds → `CoreError.corruptedHeader`, before the derivation starts. A damaged `wrappedByRecovery` does not stop it.
+- Bounds of the parameters read from a header: 1 to 20 passes and 8 KiB to 1 GiB of memory. Raising the parameters above them requires a new header version. Wrapping with parameters outside the bounds → `CoreError.malformed`.
+- `unlock(recoveryKey:)`: an invalid tag → `CoreError.authenticationFailed`; `wrappedByRecovery` of the wrong length → `CoreError.corruptedHeader`.
+- `isRecoveryPartDamaged` tells the app to offer a new recovery key. Damage that keeps the length cannot be detected without the recovery key.
+- `replacingRecoveryKey` wraps the vault key with a new random recovery key. The password part, the `vaultID` and the vault key stay the same; the old recovery key does not open the new header.
 - `Argon2idHasher`: Swift-Sodium `PWHash`, algorithm Argon2id, 32 bytes of output; when the library returns `nil`, throw `CoreError.kdfFailed`. Check the exact call signature in the Swift-Sodium 0.11.0 documentation before writing.
 
 - [ ] **Step 1: Write the failing tests**
@@ -378,6 +385,15 @@ The tests use fast parameters, `KDFParameters(salt: …, opsLimit: 1, memLimitBy
 @Test func twoVaultsWithSamePasswordDiffer() throws {
     // two create calls with the same password give different vaultKey, salt and wrappedByPassword
 }
+@Test func kdfLimitsOutsideTheBoundsAreRefused() throws {
+    // just above and below the bounds → CoreError.corruptedHeader without running the derivation; at the bounds accepted
+}
+@Test func passwordOpensAHeaderWithADamagedRecoveryPart() throws {
+    // wrappedByRecovery of a wrong length: the password works, isRecoveryPartDamaged is true, the recovery key → CoreError.corruptedHeader
+}
+@Test func replacingRecoveryKeyKeepsEverythingElse() throws {
+    // the new key and the password open the new header, the old key → CoreError.authenticationFailed
+}
 ```
 
 - [ ] **Step 2: Verify the tests fail**
@@ -390,7 +406,7 @@ Expected: compile error.
 - [ ] **Step 4: Verify the tests pass**
 
 Run: `swift test --filter VaultHeaderTests`
-Expected: PASS, 10 tests.
+Expected: PASS, at least the 13 tests above.
 
 - [ ] **Step 5: Commit**
 
