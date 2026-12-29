@@ -12,7 +12,7 @@ public final class AppModel {
         case recoveryKey(RecoveryKeyModel)
         case locked(UnlockModel)
         case recovery(RecoveryModel)
-        case unlocked
+        case unlocked(VaultBrowser)
     }
 
     public private(set) var phase = Phase.loading
@@ -37,30 +37,34 @@ public final class AppModel {
     }
 
     public func lock() async {
-        guard case .unlocked = phase else { return }
+        guard case .unlocked(let browser) = phase else { return }
         // The content disappears first; wiping the keys may take a moment.
-        showLocked()
-        await service.lock()
+        await browser.lock()
     }
 
     private func showSetup() {
         phase = .setup(
             SetupModel(service: service) { [weak self] key in
-                self?.phase = .recoveryKey(RecoveryKeyModel(key: key) { [weak self] in self?.phase = .unlocked })
+                self?.phase = .recoveryKey(RecoveryKeyModel(key: key) { [weak self] in self?.showUnlocked() })
             })
+    }
+
+    private func showUnlocked() {
+        // The viewers of https://github.com/sealedseal-com/sealedseal/issues/24 come in through `onOpenFile`.
+        phase = .unlocked(VaultBrowser(service: service, onLocked: { [weak self] in self?.showLocked() }))
     }
 
     private func showLocked() {
         phase = .locked(
             UnlockModel(
-                service: service, onUnlock: { [weak self] in self?.phase = .unlocked },
+                service: service, onUnlock: { [weak self] in self?.showUnlocked() },
                 onForgottenPassword: { [weak self] in self?.showRecovery() }))
     }
 
     private func showRecovery() {
         phase = .recovery(
             RecoveryModel(
-                service: service, onUnlock: { [weak self] in self?.phase = .unlocked },
+                service: service, onUnlock: { [weak self] in self?.showUnlocked() },
                 onCancel: { [weak self] in self?.showLocked() }))
     }
 }
