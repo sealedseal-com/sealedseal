@@ -131,7 +131,7 @@ import UniformTypeIdentifiers
         (
             "Příliš žluťoučký kůň úpěl ďábelské ódy, šest švestek",
             [
-                .isoLatin2, .utf16LittleEndian, .utf16BigEndian, .utf32,
+                .isoLatin2, .utf16LittleEndian, .utf16BigEndian, .utf32, .utf32LittleEndian, .utf32BigEndian,
             ]
         ),
         ("Zażółć gęślą jaźń", [.windowsCP1250, .isoLatin2]),

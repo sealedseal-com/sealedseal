@@ -108,8 +108,19 @@ enum TextDecoder {
             if let text = String(data: data.dropFirst(mark.bytes.count), encoding: mark.encoding) { return text }
         }
         if let text = String(data: data, encoding: .utf8), !text.contains("\0") { return text }
-        if let encoding = utf16WithoutMark(data), let text = String(data: data, encoding: encoding) { return text }
+        let unicode = utf32WithoutMark(data) ?? utf16WithoutMark(data)
+        if let unicode, let text = String(data: data, encoding: unicode) { return text }
         return String(data: data, encoding: singleByteEncoding(data)) ?? String(data: data, encoding: .isoLatin1) ?? ""
+    }
+
+    /// Characters end at 0x10FFFF, so the highest byte of every four is zero and the next one at most 0x10.
+    private static func utf32WithoutMark(_ data: Data) -> String.Encoding? {
+        guard !data.isEmpty, data.count.isMultiple(of: 4) else { return nil }
+        let bytes = [UInt8](data.prefix(4096))
+        let units = stride(from: 0, to: bytes.count, by: 4)
+        if units.allSatisfy({ bytes[$0 + 3] == 0 && bytes[$0 + 2] <= 0x10 }) { return .utf32LittleEndian }
+        if units.allSatisfy({ bytes[$0] == 0 && bytes[$0 + 1] <= 0x10 }) { return .utf32BigEndian }
+        return nil
     }
 
     /// Mostly Latin text in UTF-16 has a zero in every other byte.
