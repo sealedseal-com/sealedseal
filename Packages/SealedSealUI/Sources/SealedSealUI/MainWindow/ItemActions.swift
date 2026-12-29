@@ -1,0 +1,158 @@
+import SealedSealCore
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// The actions on items, in context menus and in the header.
+struct ItemMenu: View {
+    let model: VaultBrowser
+    let entries: [CatalogEntry]
+    let isInTrash: Bool
+    let onPrompt: (Prompt) -> Void
+
+    private var ids: [FileID] { entries.map(\.id) }
+
+    var body: some View {
+        if isInTrash {
+            Button(.mainWindow("Restore")) { Task { await model.restore(ids) } }
+            Button(.mainWindow("Delete Permanently…"), role: .destructive) { onPrompt(.deletePermanently(ids)) }
+        } else {
+            if entries.count == 1, let entry = entries.first {
+                if model.canOpen(entry) {
+                    Button(.mainWindow("Open")) { Task { await model.open(entry.id) } }
+                }
+                Button(.mainWindow("Rename…")) { onPrompt(.rename(entry)) }
+                if entry.kind != .folder {
+                    Button(.mainWindow("Export…")) { onPrompt(.export(entry)) }.disabled(model.isExporting)
+                }
+            }
+            Button(.mainWindow("Move to…")) { onPrompt(.move(ids)) }
+            Divider()
+            Button(.mainWindow("Move to Trash"), role: .destructive) { Task { await model.moveToTrash(ids) } }
+        }
+    }
+}
+
+/// Selecting, opening, the menu, dragging and VoiceOver, the same for a row and a tile.
+struct ItemInteractions: ViewModifier {
+    let model: VaultBrowser
+    let entry: CatalogEntry
+    let onPrompt: (Prompt) -> Void
+    let onClick: () -> Void
+
+    /// The whole selection when the item is part of it, otherwise only the item.
+    private var targets: [CatalogEntry] {
+        model.selection.contains(entry.id) ? model.selectedItems : [entry]
+    }
+
+    func body(content: Content) -> some View {
+        let isInTrash = model.location == .trash
+        let item =
+            content
+            .contentShape(Rectangle())
+            .onTapGesture {
+                onClick()
+                model.select(entry.id, Self.selectionMode)
+            }
+            // Simultaneous, so that a single click selects without waiting for a second one.
+            .simultaneousGesture(TapGesture(count: 2).onEnded { open() })
+            .contextMenu { ItemMenu(model: model, entries: targets, isInTrash: isInTrash, onPrompt: onPrompt) }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(model.selection.contains(entry.id) ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction { model.select(entry.id) }
+            .accessibilityAction(named: Text(.mainWindow("Open"))) { open() }
+        if isInTrash {
+            item
+        } else if entry.kind == .folder {
+            item.onDrag { VaultItemsDrag.provider(for: targets.map(\.id)) }.dropsIntoFolder(entry.id, of: model)
+        } else {
+            item.onDrag { VaultItemsDrag.provider(for: targets.map(\.id)) }
+        }
+    }
+
+    private func open() {
+        Task { await model.open(entry.id) }
+    }
+
+    private static var selectionMode: VaultBrowser.SelectionMode {
+        #if os(macOS)
+        let flags = NSEvent.modifierFlags
+        return flags.contains(.shift) ? .extend : flags.contains(.command) ? .toggle : .replace
+        #else
+        return .replace
+        #endif
+    }
+}
+
+/// Items dragged within the window. The data holds only their random identifiers, never names or content.
+enum VaultItemsDrag {
+    /// Declared in the `Info.plist` of the app.
+    static let type = UTType(exportedAs: "com.sealedseal.vault-items", conformingTo: .data)
+
+    static func provider(for ids: [FileID]) -> NSItemProvider {
+        let provider = NSItemProvider()
+        let data = try? JSONEncoder().encode(ids)
+        provider.registerDataRepresentation(for: type, visibility: .ownProcess) { completion in
+            completion(data, nil)
+            return nil
+        }
+        return provider
+    }
+
+    @MainActor static func ids(from provider: NSItemProvider) async -> [FileID] {
+        let data: Data? = await withCheckedContinuation { continuation in
+            _ = provider.loadDataRepresentation(for: type) { data, _ in continuation.resume(returning: data) }
+        }
+        return data.flatMap { try? JSONDecoder().decode([FileID].self, from: $0) } ?? []
+    }
+
+    @MainActor static func fileURL(from provider: NSItemProvider) async -> URL? {
+        await withCheckedContinuation { continuation in
+            _ = provider.loadObject(ofClass: URL.self) { url, _ in continuation.resume(returning: url) }
+        }
+    }
+}
+
+extension View {
+    /// Files from outside are imported into the folder, items of the vault are moved into it.
+    func dropsIntoFolder(_ folder: FileID?, of model: VaultBrowser, isEnabled: Bool = true) -> some View {
+        modifier(FolderDrop(model: model, folder: folder, isEnabled: isEnabled))
+    }
+}
+
+private struct FolderDrop: ViewModifier {
+    let model: VaultBrowser
+    let folder: FileID?
+    let isEnabled: Bool
+    @State private var isTargeted = false
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                if isTargeted, isEnabled {
+                    RoundedRectangle(cornerRadius: Theme.Metrics.smallRadius)
+                        .strokeBorder(Theme.Colors.accent, lineWidth: 2)
+                        .allowsHitTesting(false)
+                }
+            }
+            .onDrop(of: [VaultItemsDrag.type, .fileURL], isTargeted: $isTargeted, perform: drop)
+    }
+
+    private func drop(_ providers: [NSItemProvider]) -> Bool {
+        guard isEnabled else { return false }
+        let files = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
+        let items = providers.filter { $0.hasItemConformingToTypeIdentifier(VaultItemsDrag.type.identifier) }
+        guard !files.isEmpty || !items.isEmpty else { return false }
+        Task {
+            var urls: [URL] = []
+            for provider in files {
+                if let url = await VaultItemsDrag.fileURL(from: provider) { urls.append(url) }
+            }
+            var ids: [FileID] = []
+            for provider in items { ids += await VaultItemsDrag.ids(from: provider) }
+            await model.move(ids, into: folder)
+            if urls.count < files.count { model.problem = .vault(.sourceUnreadable) }
+            await model.importFiles(urls, into: folder)
+        }
+        return true
+    }
+}
