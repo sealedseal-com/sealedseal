@@ -232,6 +232,7 @@ private struct ItemTile: View {
             Text(verbatim: entry.name).lineLimit(1).truncationMode(.middle)
                 .font(isSelected ? Theme.Fonts.bodyEmphasized : Theme.Fonts.body)
             ItemSize(model: model, entry: entry).font(Theme.Fonts.caption)
+            ItemStatusLabel(model: model, id: entry.id).font(Theme.Fonts.caption).lineLimit(1)
         }
         .padding(12)
         .frame(maxWidth: .infinity)
