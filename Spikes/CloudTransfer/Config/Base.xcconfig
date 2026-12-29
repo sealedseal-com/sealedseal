@@ -1,0 +1,5 @@
+// Placeholders that are enough for an unsigned build. Real values belong only to Signing.local.xcconfig.
+SPIKE_BUNDLE_ID = com.example.cloudtransfer
+CLOUD_CONTAINER = iCloud.com.example.cloudtransfer
+
+#include? "Signing.local.xcconfig"
