@@ -1,0 +1,55 @@
+import Foundation
+import SealedSealCore
+import SealedSealInMemoryVault
+import SealedSealUI
+
+/// The in-memory vault that lets a test act right before each import, so that no test depends on timing.
+actor HookedVault: VaultService {
+    private let vault: InMemoryVaultService
+    private var importCount = 0
+    private var beforeImport: (@Sendable (_ number: Int) async -> Void)?
+
+    init(_ vault: InMemoryVaultService) {
+        self.vault = vault
+    }
+
+    func setBeforeImport(_ action: @escaping @Sendable (_ number: Int) async -> Void) {
+        beforeImport = action
+    }
+
+    func importFile(
+        at source: URL, into parent: FileID?, progress: @escaping @Sendable (Double) -> Void
+    ) async throws -> CatalogEntry {
+        importCount += 1
+        await beforeImport?(importCount)
+        return try await vault.importFile(at: source, into: parent, progress: progress)
+    }
+
+    func vaultExists() async throws -> Bool { try await vault.vaultExists() }
+    func createVault(password: String) async throws -> RecoveryKeyCode {
+        try await vault.createVault(password: password)
+    }
+    func unlock(password: String) async throws { try await vault.unlock(password: password) }
+    func unlock(recoveryKey: RecoveryKeyCode, newPassword: String) async throws {
+        try await vault.unlock(recoveryKey: recoveryKey, newPassword: newPassword)
+    }
+    func lock() async { await vault.lock() }
+    func item(_ id: FileID) async throws -> CatalogEntry { try await vault.item(id) }
+    func children(of folder: FileID?) async throws -> [CatalogEntry] { try await vault.children(of: folder) }
+    func path(to id: FileID) async throws -> [CatalogEntry] { try await vault.path(to: id) }
+    func status(of id: FileID) async throws -> ItemStatus { try await vault.status(of: id) }
+    func usage() async throws -> StorageUsage { try await vault.usage() }
+    func createFolder(named name: String, in parent: FileID?) async throws -> CatalogEntry {
+        try await vault.createFolder(named: name, in: parent)
+    }
+    func rename(_ id: FileID, to name: String) async throws -> CatalogEntry { try await vault.rename(id, to: name) }
+    func move(_ id: FileID, into parent: FileID?) async throws -> CatalogEntry {
+        try await vault.move(id, into: parent)
+    }
+    func export(_ id: FileID, to target: URL) async throws { try await vault.export(id, to: target) }
+    func moveToTrash(_ id: FileID) async throws { try await vault.moveToTrash(id) }
+    func trash() async throws -> [CatalogEntry] { try await vault.trash() }
+    func restore(_ id: FileID) async throws -> CatalogEntry { try await vault.restore(id) }
+    func deletePermanently(_ id: FileID) async throws { try await vault.deletePermanently(id) }
+    func openContent(_ id: FileID) async throws -> any ContentReader { try await vault.openContent(id) }
+}
