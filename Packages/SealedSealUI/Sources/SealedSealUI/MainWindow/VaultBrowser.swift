@@ -71,7 +71,8 @@ public final class VaultBrowser {
     ///   - trashOriginal: Moves an imported original to the Trash of the Mac.
     ///   - onOpenFile: The one entry point for viewers. It gets a file, never a folder.
     ///     Without it, opening files is not offered.
-    ///   - onLocked: Called once, after the Lock button or when the vault turns out to be locked.
+    ///   - onLocked: Called once, after the Lock button or when the vault turns out to be locked. The browser is
+    ///     already empty; the receiver locks the vault itself.
     public init(
         service: any VaultService,
         trashOriginal: @escaping @Sendable (URL) throws -> Void = {
@@ -258,11 +259,11 @@ public final class VaultBrowser {
 
     // MARK: Lock and errors
 
-    public func lock() async {
-        // First the window, so that no name stays visible while the vault wipes its keys.
-        forgetEverything()
+    /// The Lock button.
+    public func lock() {
+        guard !isLocked else { return }
+        close()
         onLocked()
-        await service.lock()
     }
 
     /// Shows the error, unless it only says that somebody cancelled the work or locked the vault.
@@ -273,11 +274,12 @@ public final class VaultBrowser {
             problem = .vault(error)
             return
         }
-        forgetEverything()
+        close()
         onLocked()
     }
 
-    private func forgetEverything() {
+    /// Drops everything readable for good.
+    func close() {
         isLocked = true
         loadNumber += 1
         currentImport?.cancel()

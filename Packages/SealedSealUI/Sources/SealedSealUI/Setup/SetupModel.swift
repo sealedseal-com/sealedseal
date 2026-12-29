@@ -35,11 +35,11 @@ public final class SetupModel {
     public private(set) var isWorking = false
     public private(set) var error: VaultError?
 
-    private let service: any VaultService
+    private let gate: VaultGate
     private let onCreate: (RecoveryKeyCode) -> Void
 
-    init(service: any VaultService, onCreate: @escaping (RecoveryKeyCode) -> Void) {
-        self.service = service
+    init(gate: VaultGate, onCreate: @escaping (RecoveryKeyCode) -> Void) {
+        self.gate = gate
         self.onCreate = onCreate
     }
 
@@ -51,7 +51,7 @@ public final class SetupModel {
         error = nil
         defer { isWorking = false }
         do {
-            let key = try await service.createVault(password: newPassword.password)
+            let key = try await gate.createVault(password: newPassword.password)
             newPassword = NewPassword()
             onCreate(key)
         } catch {
