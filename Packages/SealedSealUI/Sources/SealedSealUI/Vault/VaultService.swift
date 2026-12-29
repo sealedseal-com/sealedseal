@@ -4,7 +4,8 @@ import SealedSealCore
 /// Everything the interface needs from the vault. The interface never touches storage or keys directly.
 ///
 /// Implementations do their work outside the main actor, so every method may be called from it.
-/// Methods throw `VaultError`, and `CancellationError` when the calling task is cancelled.
+/// Methods throw `VaultError`. Only `importFile` can be cancelled: it then throws `CancellationError`. The other
+/// methods ignore the cancellation of the calling task, so a change either happens or throws a `VaultError`.
 /// Everything except `vaultExists`, `createVault`, both `unlock` methods and `lock` throws `VaultError.locked`
 /// while the vault is locked. A folder of `nil` is the top level of the vault.
 public protocol VaultService: Sendable {
