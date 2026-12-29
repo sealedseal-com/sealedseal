@@ -1,6 +1,6 @@
 # SealedSeal
 
-<img src="assets/brand/app-icon-1024.png" alt="SealedSeal app icon: a seal looking out of a vault door" width="160">
+<img src="assets/brand/app-icon.svg" alt="SealedSeal app icon: a seal looking out of a vault door" width="160">
 
 An encrypted vault for sensitive and private files on iPhone, iPad and Mac. The vault syncs across one user's devices through iCloud (CloudKit) and is encrypted inside the app, so its content is invisible to Apple, to the network and to anyone with access to the disk.
 
@@ -15,7 +15,8 @@ Website: <https://sealedseal.com>
 | [docs/design-decisions.md](docs/design-decisions.md) | Why the specification says what it says: alternatives, facts and sources |
 | [docs/design/](docs/design/) | Source files of the screen designs (HTML with inline CSS) |
 | [docs/screens/](docs/screens/) | Previews of the designed screens (shown in the Czech localization) |
-| [assets/brand/app-icon-1024.png](assets/brand/app-icon-1024.png) | App icon, full-bleed 1024 × 1024, the source for all icon sizes |
+| [assets/brand/app-icon.svg](assets/brand/app-icon.svg) | App icon as vector artwork, the source for all icon sizes |
+| [assets/brand/app-icon-1024.png](assets/brand/app-icon-1024.png) | The same icon rendered at 1024 × 1024 |
 | [docs/build-plan.md](docs/build-plan.md) | Build plan by phase |
 | [docs/superpowers/plans/](docs/superpowers/plans/) | Detailed implementation plans for individual phases |
 
