@@ -1,13 +1,15 @@
 import Foundation
 import ImageIO
+import PDFKit
 import SealedSealCore
 
 /// Why a viewer shows nothing. Like `VaultError`, it never carries names or content.
 public enum ViewerProblem: Error, Equatable, Sendable {
     case vault(VaultError)
-    /// The vault returned the content, but it is not a readable photo.
+    /// The vault returned the content, but it is not a readable photo or document.
     case unreadable
     case tooLarge
+    case passwordProtected
     /// There is no viewer for this type yet.
     case unsupported
 
@@ -16,14 +18,16 @@ public enum ViewerProblem: Error, Equatable, Sendable {
         case .vault(let error): error.message
         case .unreadable: .viewers("The file is damaged and cannot be displayed.")
         case .tooLarge: .viewers("The file is too large to be displayed.")
+        case .passwordProtected: .viewers("PDF files protected with their own password cannot be displayed yet.")
         case .unsupported: .viewers("This type of file cannot be displayed yet.")
         }
     }
 }
 
-/// Content decoded in memory.
-enum DecodedContent: Sendable {
+/// Content decoded in memory. Unchecked, because the document is made outside the main actor and only handed over.
+enum DecodedContent: @unchecked Sendable {
     case photo(CGImage)
+    case pdf(PDFDocument)
     case text(String)
 
     /// Everything is in memory at once, so a file that would exhaust it is refused.
@@ -34,8 +38,15 @@ enum DecodedContent: Sendable {
         let reader = try await service.openContent(entry.id)
         switch entry.kind {
         case .photo: return .photo(try PhotoDecoder.decode(await reader.readAll(limit: maximumSize)))
+        case .pdf:
+            guard let document = ProtectedPDFDocument(data: try await reader.readAll(limit: maximumSize)) else {
+                throw ViewerProblem.unreadable
+            }
+            guard !document.isLocked else { throw ViewerProblem.passwordProtected }
+            guard document.pageCount > 0 else { throw ViewerProblem.unreadable }
+            return .pdf(document)
         case .text: return .text(TextDecoder.decode(try await reader.readAll(limit: maximumTextSize)))
-        case .pdf, .video, .folder: throw ViewerProblem.unsupported
+        case .video, .folder: throw ViewerProblem.unsupported
         }
     }
 }
@@ -54,6 +65,12 @@ extension ContentReader {
         }
         return data
     }
+}
+
+/// A document whose text and pages stay in the viewer: PDFKit asks it before copying and printing.
+final class ProtectedPDFDocument: PDFDocument {
+    override var allowsCopying: Bool { false }
+    override var allowsPrinting: Bool { false }
 }
 
 enum PhotoDecoder {

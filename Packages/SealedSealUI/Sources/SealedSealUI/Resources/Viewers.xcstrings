@@ -41,6 +41,26 @@
         }
       }
     },
+    "Next Match" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Další výskyt"
+          }
+        }
+      }
+    },
+    "Next Page" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Další strana"
+          }
+        }
+      }
+    },
     "Next Photo" : {
       "localizations" : {
         "cs" : {
@@ -51,12 +71,62 @@
         }
       }
     },
+    "Not Found" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nenalezeno"
+          }
+        }
+      }
+    },
+    "PDF files protected with their own password cannot be displayed yet." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PDF soubory chráněné vlastním heslem zatím nelze zobrazit."
+          }
+        }
+      }
+    },
+    "Previous Match" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Předchozí výskyt"
+          }
+        }
+      }
+    },
+    "Previous Page" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Předchozí strana"
+          }
+        }
+      }
+    },
     "Previous Photo" : {
       "localizations" : {
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Předchozí fotka"
+          }
+        }
+      }
+    },
+    "Search in Document" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hledat v dokumentu"
           }
         }
       }

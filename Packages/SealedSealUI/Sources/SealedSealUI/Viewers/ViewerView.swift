@@ -1,4 +1,5 @@
 #if os(macOS)
+import PDFKit
 import SealedSealCore
 import SwiftUI
 
@@ -67,6 +68,12 @@ public struct ViewerView: View {
                 if model.photoCount > 1 { ControlBar(entry: model.entry) { PhotoPaging(model: model) } }
             }
         case .photo(let image): PhotoView(model: model, image: image)
+        case .pdf(let pdf):
+            VStack(spacing: 0) {
+                PDFDocumentView(model: pdf).overlay(alignment: .topLeading) { MemoryLabel() }
+                ControlBar(entry: model.entry) { PDFControls(model: pdf) }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .PDFViewPageChanged)) { _ in pdf.updatePage() }
         case .text(let text):
             VStack(spacing: 0) {
                 PlainTextView(text: text).overlay(alignment: .topLeading) { MemoryLabel() }
@@ -156,7 +163,7 @@ private struct ZoomButtons: View {
     }
 }
 
-/// "3 of 12".
+/// "3 of 12" for photos, pages and matches.
 private struct PositionText: View {
     let index: Int
     let count: Int
@@ -239,6 +246,48 @@ private struct PhotoPaging: View {
         IconButton(icon: icon, title: title) { Task { await model.showPhoto(by: offset) } }
             .keyboardShortcut(key, modifiers: [])
             .disabled(!model.canShowPhoto(by: offset))
+    }
+}
+
+// MARK: PDF
+
+private struct PDFControls: View {
+    @Bindable var model: PDFViewerModel
+    @FocusState private var isSearchFocused: Bool
+
+    var body: some View {
+        if let count = model.currentMatch {
+            PositionText(index: count, count: model.matches.count)
+            HStack(spacing: 0) {
+                IconButton(icon: "chevron.up", title: .viewers("Previous Match")) { model.showMatch(by: -1) }
+                IconButton(icon: "chevron.down", title: .viewers("Next Match")) { model.showMatch(by: 1) }
+                    .keyboardShortcut("g")
+            }
+        } else if model.isSearching {
+            ProgressView().controlSize(.small)
+        } else if model.searchedText != nil {
+            Text(.viewers("Not Found")).foregroundStyle(Theme.Colors.textSecondary)
+        }
+        TextField(text: $model.query) { Text(.viewers("Search in Document")) }
+            .textFieldStyle(.plain)
+            .padding(.horizontal, 10)
+            .frame(width: 200, height: 32)
+            .background(Theme.Colors.control, in: RoundedRectangle(cornerRadius: Theme.Metrics.controlRadius))
+            .focused($isSearchFocused)
+            .onSubmit { model.search() }
+            .background {
+                Button("") { isSearchFocused = true }.keyboardShortcut("f").opacity(0).accessibilityHidden(true)
+            }
+        ZoomButtons(
+            zoomOut: { model.view?.zoomOut(nil) }, fit: { model.view?.autoScales = true },
+            zoomIn: { model.view?.zoomIn(nil) })
+        HStack(spacing: 0) {
+            IconButton(icon: "chevron.left", title: .viewers("Previous Page")) { model.showPage(by: -1) }
+                .disabled(model.page == 0)
+            PositionText(index: model.page, count: model.pageCount)
+            IconButton(icon: "chevron.right", title: .viewers("Next Page")) { model.showPage(by: 1) }
+                .disabled(model.page >= model.pageCount - 1)
+        }
     }
 }
 
