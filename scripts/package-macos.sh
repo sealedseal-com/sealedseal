@@ -79,10 +79,18 @@ Config/Local.xcconfig, for example to \"Developer ID Application\". For a build 
   TIMESTAMP=--timestamp
 fi
 
-# codesign hangs while macOS asks for permission to use the key, hence the limit of 2 minutes.
+# codesign hangs while macOS asks for permission to use the key, hence the limit of 2 minutes, never repeated.
+# Other failures are tried 3 times, because the timestamp service of Apple is sometimes unavailable.
 sign() {
-  LIMIT_MIN=2 scripts/safetest.sh codesign --force --sign "$IDENTITY" "$TIMESTAMP" "$@" ||
-    fail "signing failed; if it was stopped after 2 min, macOS is probably asking for permission to use the key"
+  local attempt status
+  for attempt in 1 2 3; do
+    status=0
+    LIMIT_MIN=2 scripts/safetest.sh codesign --force --sign "$IDENTITY" "$TIMESTAMP" "$@" || status=$?
+    [ "$status" -ne 0 ] || return 0
+    [ "$status" -ne 137 ] || fail "signing was stopped; macOS is probably asking for permission to use the key"
+    [ "$attempt" -eq 3 ] || sleep 5
+  done
+  fail "signing failed"
 }
 
 # --- Build ---
