@@ -50,7 +50,7 @@ import Testing
             .vaultNotFound, .vaultAlreadyExists, .wrongPassword, .wrongRecoveryKey, .vaultDamaged, .newerVersion,
             .locked, .diskFull, .unsupportedType, .notARegularFile, .sourceUnreadable, .sourceChanged, .itemNotFound,
             .notAFolder, .invalidName, .wouldCreateCycle, .contentNotLocal, .contentDamaged(chunk: 1), .invalidRange,
-            .exportFailed, .storage(code: 13),
+            .exportFailed, .storage(code: 13), .inUse,
         ]
         for error in errors { #expect(catalog.strings[error.message.key] != nil, "\(error)") }
         #expect(Set(errors.map(\.message.key)) == Set(catalog.strings.keys))

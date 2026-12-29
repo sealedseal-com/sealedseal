@@ -3,6 +3,8 @@ import Foundation
 /// Why the vault refused or failed to do something. It never carries names, paths or content.
 public enum VaultError: Error, Equatable, Sendable {
     case vaultNotFound, vaultAlreadyExists
+    /// Another running instance of the app works with the vault.
+    case inUse
     case wrongPassword, wrongRecoveryKey
     /// The data needed to unlock the vault is damaged.
     case vaultDamaged
@@ -24,6 +26,7 @@ public enum VaultError: Error, Equatable, Sendable {
         switch self {
         case .vaultNotFound: .error("There is no vault on this device.")
         case .vaultAlreadyExists: .error("There already is a vault on this device.")
+        case .inUse: .error("The vault is already open in another copy of SealedSeal. Quit it and try again.")
         case .wrongPassword: .error("The password is not correct.")
         case .wrongRecoveryKey: .error("This recovery key does not open the vault.")
         case .vaultDamaged: .error("The data needed to unlock the vault is damaged.")
