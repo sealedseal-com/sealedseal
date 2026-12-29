@@ -6,13 +6,16 @@ import Testing
 @testable import SealedSealUI
 
 @MainActor @Suite final class VaultBrowserImportTests {
-    private let service = InMemoryVaultService()
+    private let service: InMemoryVaultService
+    private let hooked: HookedVault
     private let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     private var locks = 0
     /// Moving to the Trash is replaced by a move to this folder, so that tests leave the real Trash alone.
     private var fakeTrash: URL { directory.appending(path: "trash") }
 
     init() throws {
+        service = InMemoryVaultService()
+        hooked = HookedVault(service)
         try FileManager.default.createDirectory(at: fakeTrash, withIntermediateDirectories: true)
     }
 
@@ -22,7 +25,7 @@ import Testing
         _ = try await service.createVault(password: "made-up password")
         let trash = fakeTrash
         let browser = VaultBrowser(
-            service: service,
+            service: hooked,
             trashOriginal: {
                 try FileManager.default.moveItem(at: $0, to: trash.appending(path: $0.lastPathComponent))
             },
@@ -95,34 +98,44 @@ import Testing
         let folder = try await service.createFolder(named: "Folder", in: nil).id
         let first = try makeFile("a.pdf")
         let second = try makeFile("b.pdf")
-        let running = Task { await browser.importFiles([first], into: nil) }
-        while browser.importProgress == nil { await Task.yield() }
-        await browser.importFiles([second], into: folder)
-        #expect(browser.importProgress?.totalFiles == 2)
-        await running.value
+        await hooked.setBeforeImport { number in
+            guard number == 1 else { return }
+            await browser.importFiles([second], into: folder)
+            #expect(await browser.importProgress?.totalFiles == 2)
+        }
+        await browser.importFiles([first], into: nil)
         #expect(browser.importOutcome?.originals.count == 2)
         #expect(try await service.children(of: folder).map(\.name) == ["b.pdf"])
     }
 
+    @Test func undecidedImportIsKeptWhenAnotherOneEnds() async throws {
+        let browser = try await makeBrowser()
+        let files = try ["a.pdf", "b.docx", "c.pdf"].map { try makeFile($0) }
+        await browser.importFiles(Array(files[...1]), into: nil)
+        await browser.importFiles([files[2]], into: nil)
+        #expect(browser.importOutcome?.originals.map(\.url) == [files[0], files[2]])
+        #expect(browser.importOutcome?.failures.map(\.fileName) == ["b.docx"])
+    }
+
     @Test func cancelledImportKeepsFinishedFiles() async throws {
         let browser = try await makeBrowser()
-        let files = try (1...50).map { try makeFile("\($0).txt") }
-        let running = Task { await browser.importFiles(files, into: nil) }
-        while (browser.importProgress?.finishedFiles ?? 0) < 2 { await Task.yield() }
-        browser.cancelImport()
-        await running.value
-        #expect((2..<50).contains(browser.items.count))
+        let files = try (1...5).map { try makeFile("\($0).txt") }
+        await hooked.setBeforeImport { number in
+            if number == 3 { await browser.cancelImport() }
+        }
+        await browser.importFiles(files, into: nil)
+        #expect(browser.items.map(\.name) == ["1.txt", "2.txt"])
         #expect(browser.importOutcome?.originals.count == browser.items.count)
         #expect(browser.importOutcome?.failures.isEmpty == true && browser.importProgress == nil)
     }
 
     @Test func lockEndsImportWithoutQuestion() async throws {
         let browser = try await makeBrowser()
-        let files = try (1...50).map { try makeFile("\($0).txt") }
-        let running = Task { await browser.importFiles(files, into: nil) }
-        while (browser.importProgress?.finishedFiles ?? 0) < 2 { await Task.yield() }
-        await service.lock()
-        await running.value
+        let files = try (1...5).map { try makeFile("\($0).txt") }
+        await hooked.setBeforeImport { [service] number in
+            if number == 3 { await service.lock() }
+        }
+        await browser.importFiles(files, into: nil)
         #expect(browser.isLocked && browser.importOutcome == nil && browser.importProgress == nil)
         #expect(browser.problem == nil && locks == 1)
         #expect(files.allSatisfy(exists))

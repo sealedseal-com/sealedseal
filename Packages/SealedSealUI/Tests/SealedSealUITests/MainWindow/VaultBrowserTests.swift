@@ -237,4 +237,12 @@ import Testing
         #expect(fixture.browser.isLocked && fixture.browser.items.isEmpty)
         #expect(fixture.browser.problem == nil && fixture.events.locks == 1)
     }
+
+    @Test func lockIsNoticedByStatusOfRow() async throws {
+        let fixture = try await makeFixture()
+        #expect(await fixture.browser.status(of: fixture.photos)?.state == .onDevice)
+        await fixture.service.lock()
+        #expect(await fixture.browser.status(of: fixture.photos) == nil)
+        #expect(fixture.browser.isLocked && fixture.events.locks == 1)
+    }
 }

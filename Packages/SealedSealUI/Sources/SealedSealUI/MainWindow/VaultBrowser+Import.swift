@@ -88,7 +88,12 @@ extension VaultBrowser {
         // After a lock nobody can be asked, so the originals stay.
         guard !isLocked else { return }
         importProgress = nil
-        if !outcome.originals.isEmpty || !outcome.failures.isEmpty { importOutcome = outcome }
+        if !outcome.originals.isEmpty || !outcome.failures.isEmpty {
+            // The user may not have decided about an earlier import yet.
+            let earlier = importOutcome ?? ImportOutcome()
+            importOutcome = ImportOutcome(
+                originals: earlier.originals + outcome.originals, failures: earlier.failures + outcome.failures)
+        }
         await reload()
     }
 

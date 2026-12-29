@@ -157,7 +157,10 @@ public final class VaultBrowser {
 
     /// `nil` when it is not known, for example because the item has just been removed.
     public func status(of id: FileID) async -> ItemStatus? {
-        try? await service.status(of: id)
+        do { return try await service.status(of: id) } catch {
+            if error as? VaultError == .locked { report(error) }
+            return nil
+        }
     }
 
     private struct PendingFolder {
