@@ -21,7 +21,8 @@ final class VideoPlayerModel {
     @ObservationIgnored private let loader: VideoLoader
     @ObservationIgnored private var subscriptions: Set<AnyCancellable> = []
     @ObservationIgnored private var timeObserver: Any?
-    @ObservationIgnored private var isSeeking = false
+    /// Until the last of the requested seeks ends.
+    @ObservationIgnored private(set) var isSeeking = false
     @ObservationIgnored private var nextSeek: Double?
     @ObservationIgnored private var playsAfterSeek = false
 

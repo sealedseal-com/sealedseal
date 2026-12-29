@@ -33,7 +33,7 @@ public final class ViewerModel {
     ///   - entry: The file to show, never a folder.
     ///   - folderItems: The items of the folder in the order they are shown, for paging through its photos.
     ///   - folderName: Shown on the button back; `nil` at the top level.
-    ///   - onClose: The user wants to leave the viewer.
+    ///   - onClose: The user leaves the viewer or its view disappears; the content is already released.
     ///   - onLocked: The vault turned out to be locked; the content is already released.
     public init(
         service: any VaultService, entry: CatalogEntry, folderItems: [CatalogEntry], folderName: String?,
@@ -83,7 +83,7 @@ public final class ViewerModel {
         content = .failed(error as? ViewerProblem ?? .vault(vaultError))
     }
 
-    /// Releases the decrypted content for good. Called when the viewer disappears, which includes locking the vault.
+    /// Releases the decrypted content for good.
     public func close() {
         loadNumber += 1
         loading?.cancel()
@@ -98,6 +98,7 @@ public final class ViewerModel {
         isFullScreen = false
     }
 
+    /// Called also when the view disappears, which includes locking the vault and closing the window.
     func leave() {
         close()
         onClose()
