@@ -22,6 +22,8 @@ public final class AppModel {
 
     /// Tells an unlocking that was running during a lock from a later one.
     private var lockCount = 0
+    /// Ends when all locks so far are finished.
+    private var pendingLock: Task<Void, Never>?
     /// The vault was locked while it was being created or while its recovery key was shown.
     private var isLockedDuringSetup = false
 
@@ -57,10 +59,18 @@ public final class AppModel {
         switch phase {
         case .unlocked, .locked, .recovery: showLocked()
         case .recoveryKey: isLockedDuringSetup = true
-        case .setup(let setup): if setup.isWorking { isLockedDuringSetup = true }
+        case .setup(let setup):
+            // A running creation already has its own copy of the password.
+            setup.newPassword = NewPassword()
+            if setup.isWorking { isLockedDuringSetup = true }
         case .loading, .failed: break
         }
-        return Task.detached(priority: .userInitiated) { [service] in await service.lock() }
+        let locking = Task.detached(priority: .userInitiated) { [service, pendingLock] in
+            await service.lock()
+            await pendingLock?.value
+        }
+        pendingLock = locking
+        return locking
     }
 
     private func showSetup() {
@@ -89,7 +99,8 @@ public final class AppModel {
         let count = lockCount
         phase = .locked(
             UnlockModel(
-                service: service, onUnlock: { [weak self] in self?.didUnlock(startedAt: count) },
+                service: service, waitForLock: { [weak self] in await self?.pendingLock?.value },
+                onUnlock: { [weak self] in self?.didUnlock(startedAt: count) },
                 onForgottenPassword: { [weak self] in self?.showRecovery() }))
     }
 
@@ -97,7 +108,8 @@ public final class AppModel {
         let count = lockCount
         phase = .recovery(
             RecoveryModel(
-                service: service, onUnlock: { [weak self] in self?.didUnlock(startedAt: count) },
+                service: service, waitForLock: { [weak self] in await self?.pendingLock?.value },
+                onUnlock: { [weak self] in self?.didUnlock(startedAt: count) },
                 onCancel: { [weak self] in self?.showLocked() }))
     }
 }

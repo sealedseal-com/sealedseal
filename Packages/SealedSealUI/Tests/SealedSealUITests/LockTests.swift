@@ -55,6 +55,17 @@ import AppKit
         _ = try unlockModel(model)
     }
 
+    @Test func lockDropsTypedNewPassword() async throws {
+        let model = AppModel(service: InMemoryVaultService())
+        await model.start()
+        guard case .setup(let setup) = model.phase else { throw WrongPhase() }
+        setup.newPassword.password = password
+        setup.newPassword.confirmation = password
+        await model.lock()
+        #expect(setup.newPassword == NewPassword())
+        #expect(!setup.canSubmit)
+    }
+
     /// The service finishes the unlocking only after it was asked to lock.
     @Test func lockDuringUnlockingWins() async throws {
         let service = SlowVaultService(InMemoryVaultService(password: password))
@@ -69,6 +80,26 @@ import AppKit
         await submitting.value
         #expect(!isUnlocked(model))
         await waitUntilLocked(service.vault)
+    }
+
+    /// Otherwise the late lock would close the vault while the app shows it as unlocked.
+    @Test func unlockingWaitsForPendingLocks() async throws {
+        let service = SlowVaultService(InMemoryVaultService(password: password))
+        await service.finish()
+        let model = try await unlockedModel(service)
+        await service.holdLocks()
+        model.beginLocking()
+        model.beginLocking()
+        let unlock = try unlockModel(model)
+        unlock.password = password
+        let submitting = Task { await unlock.submit() }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(!isUnlocked(model))
+        await service.releaseLocks()
+        await submitting.value
+        #expect(isUnlocked(model))
+        #expect(service.finishedLocks.value == 2)
+        _ = try await service.vault.children(of: nil)
     }
 
     @Test func newRecoveryKeyStaysVisibleAfterLock() async throws {
