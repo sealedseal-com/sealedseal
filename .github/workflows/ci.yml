@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   macos:
-    name: macOS (test, lint)
+    name: macOS (test, lint, build)
     runs-on: macos-26
     timeout-minutes: 30
     steps:
@@ -36,12 +36,12 @@ jobs:
           xcodebuild -version
           swift --version
 
-      - name: Install lint tools
+      - name: Install tools
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
           HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: |
-          for t in swiftlint swift-format; do command -v "$t" >/dev/null || brew install "$t"; done
+          for t in swiftlint swift-format xcodegen; do command -v "$t" >/dev/null || brew install "$t"; done
 
       # Cheap checks first, so that a style error fails the run in seconds.
       - name: Lint
@@ -49,3 +49,6 @@ jobs:
 
       - name: Package tests
         run: make test
+
+      - name: Mac app (unsigned)
+        run: make build-macos

@@ -1,0 +1,5 @@
+// Settings shared by all app targets. Without Local.xcconfig the app is built unsigned.
+CODE_SIGNING_ALLOWED = NO
+
+// Signing of one developer; see Local.xcconfig.example.
+#include? "Local.xcconfig"
