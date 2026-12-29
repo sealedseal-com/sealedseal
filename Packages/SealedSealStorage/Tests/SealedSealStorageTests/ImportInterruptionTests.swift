@@ -142,6 +142,25 @@ import Testing
         try await state.expectClean(store)
     }
 
+    /// The app deletes the original after the import, so it must not be another file than the imported one.
+    @Test func sourceReplacedWithSameSizeAndDateIsRefused() async throws {
+        let state = try await VaultWithFile()
+        let store = try state.vault.open()
+        let replacement = try state.vault.makeSource("replacement.jpg", length: 2500)
+        // Set on both, because `FileManager` does not keep whole nanoseconds.
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        for url in [state.newSource, replacement] {
+            try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: url.path)
+        }
+        await #expect(throws: StorageError.sourceChanged) {
+            try await store.importFile(at: state.newSource) { sealedBytes in
+                guard state.chunkCount(sealedBytes) == 1 else { return }
+                #expect(rename(replacement.path, state.newSource.path) == 0)
+            }
+        }
+        try await state.expectClean(store)
+    }
+
     @Test func parentTrashedDuringImport() async throws {
         let state = try await VaultWithFile()
         let store = try state.vault.open()

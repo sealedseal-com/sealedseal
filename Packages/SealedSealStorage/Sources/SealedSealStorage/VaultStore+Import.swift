@@ -124,9 +124,11 @@ extension VaultStore {
     }
 }
 
-/// What tells that the source changed while it was being read.
+/// What tells that the source changed, or was replaced by another file, while it was being read.
 private struct SourceState: Equatable {
     let size: Int64
+    private let device: dev_t
+    private let inode: ino_t
     private let modifiedSeconds: Int
     private let modifiedNanoseconds: Int
 
@@ -135,6 +137,8 @@ private struct SourceState: Equatable {
         guard url.isFileURL, stat(url.path, &info) == 0 else { throw StorageError.sourceUnreadable }
         guard info.st_mode & S_IFMT == S_IFREG else { throw StorageError.notARegularFile }
         size = Int64(info.st_size)
+        device = info.st_dev
+        inode = info.st_ino
         modifiedSeconds = info.st_mtimespec.tv_sec
         modifiedNanoseconds = info.st_mtimespec.tv_nsec
     }
