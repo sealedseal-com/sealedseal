@@ -143,7 +143,7 @@ import Testing
     @Test func lockDuringWritingRemovesUnfinishedFile() async throws {
         let fixture = try await Fixture()
         let browser = fixture.browser
-        await fixture.hooked.setDuringExport { target in
+        await fixture.hooked.setDuringExport { _, target, _ in
             try Data("part".utf8).write(to: target)
             await MainActor.run { browser.lock() }
             throw VaultError.locked
@@ -172,7 +172,7 @@ import Testing
 
     @Test func failureLeavesNothingAndDoesNotStopOthers() async throws {
         let fixture = try await Fixture()
-        await fixture.hooked.setDuringExport { target in
+        await fixture.hooked.setDuringExport { _, target, _ in
             guard target.lastPathComponent == "a.pdf" else { return }
             try Data("part".utf8).write(to: target)
             throw VaultError.notAvailableOffline

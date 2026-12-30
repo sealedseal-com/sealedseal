@@ -15,6 +15,7 @@ public struct RootView: View {
 
     public var body: some View {
         screen
+            .modifier(ShareOutPresentation(model: model.shareOut))
             // Very large text needs the whole width also on iPad.
             .environment(\.isNarrow, sizeClass == .compact || typeSize.isAccessibilitySize)
             .background(Theme.Colors.background)
@@ -22,6 +23,7 @@ public struct RootView: View {
             .preferredColorScheme(.dark)
             .tint(Theme.Colors.accent)
             .environment(model.sync)
+            .environment(isTouch ? model.shareOut : nil)
             .task { await model.start() }
     }
 

@@ -90,6 +90,7 @@ public struct ViewerView: View {
             Spacer(minLength: 0)
             // At their full width, so that a long name is shortened first.
             if !isNarrow || isLow { statusLabel.fixedSize().padding(.trailing, isNarrow ? 8 : 0) }
+            ShareButton(entry: model.entry) { model.pause() }
             if let keepSwitch = model.keepSwitch { keepMenu(keepSwitch) }
         }
     }

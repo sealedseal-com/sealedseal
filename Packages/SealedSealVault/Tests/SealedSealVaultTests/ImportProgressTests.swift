@@ -242,7 +242,11 @@ private struct PacedVault: VaultService {
         try await vault.move(id, into: parent)
     }
     func takeOverSharedFiles() async throws -> [SharedFileProblem] { try await vault.takeOverSharedFiles() }
-    func export(_ id: FileID, to target: URL) async throws { try await vault.export(id, to: target) }
+    func export(
+        _ id: FileID, to target: URL, progress: @escaping @Sendable (ExportStep) -> Void
+    ) async throws {
+        try await vault.export(id, to: target, progress: progress)
+    }
     func moveToTrash(_ id: FileID) async throws { try await vault.moveToTrash(id) }
     func trash() async throws -> [CatalogEntry] { try await vault.trash() }
     func restore(_ id: FileID) async throws -> CatalogEntry { try await vault.restore(id) }

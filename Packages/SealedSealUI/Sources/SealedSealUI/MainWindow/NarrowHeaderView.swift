@@ -6,6 +6,7 @@ struct NarrowHeaderView: View {
     @Binding var layout: MainWindowView.ItemLayout
     let onPrompt: (Prompt) -> Void
     let onSettings: (() -> Void)?
+    @State private var anchor = ShareAnchor()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -34,6 +35,7 @@ struct NarrowHeaderView: View {
                 .menuIndicator(.hidden)
                 .buttonStyle(.themeSecondary)
                 .fixedSize()
+                .shareAnchor(anchor)
                 .accessibilityLabel(Text(.mainWindow("Actions")))
                 Button {
                     model.lock()
@@ -58,7 +60,9 @@ struct NarrowHeaderView: View {
     @ViewBuilder private var menu: some View {
         let selected = model.selectedItems
         if !selected.isEmpty {
-            ItemMenu(model: model, entries: selected, isInTrash: model.location == .trash, onPrompt: onPrompt)
+            ItemMenu(
+                model: model, entries: selected, isInTrash: model.location == .trash, onPrompt: onPrompt,
+                anchor: anchor)
             Divider()
         }
         if model.location != .trash {

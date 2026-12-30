@@ -383,11 +383,14 @@ public actor InMemoryVaultService: VaultService {
         return try addFile(named: source.lastPathComponent, content: content, into: parent)
     }
 
-    public func export(_ id: FileID, to target: URL) throws {
+    public func export(_ id: FileID, to target: URL, progress: @escaping @Sendable (ExportStep) -> Void) throws {
         try failIfAsked(.export)
         let entry = try item(id)
         let content = try content(of: entry, in: 0..<(entry.layout?.plaintextLength ?? 0))
-        do { try content.write(to: target, options: .atomic) } catch { throw VaultError.exportFailed }
+        try Task.checkCancellation()
+        // Not atomic, which would replace the file together with its attributes.
+        do { try content.write(to: target) } catch { throw VaultError.exportFailed }
+        progress(.writing(1))
     }
 
     // MARK: Content

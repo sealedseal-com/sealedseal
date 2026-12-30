@@ -205,6 +205,52 @@
         }
       }
     },
+    "%lld files will leave the vault" : {
+      "localizations" : {
+        "cs" : {
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld soubory opustí trezor"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Soubor opustí trezor"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld souborů opustí trezor"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "The file will leave the vault"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files will leave the vault"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld items" : {
       "localizations" : {
         "cs" : {
@@ -809,6 +855,16 @@
         }
       }
     },
+    "Preparing %lld of %lld" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Připravuje se %lld z %lld"
+          }
+        }
+      }
+    },
     "Remove from This Device" : {
       "localizations" : {
         "cs" : {
@@ -845,6 +901,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Obnovit"
+          }
+        }
+      }
+    },
+    "Share…" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sdílet…"
           }
         }
       }

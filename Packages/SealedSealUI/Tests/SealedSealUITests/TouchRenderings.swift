@@ -135,6 +135,25 @@ struct TouchRenderings {
         ) { viewer.keepSwitch != nil }
     }
 
+    @Test func sharingOut() async throws {
+        let service = InMemoryVaultService(password: "made up")
+        try await service.unlock(password: "made up")
+        let file = try await service.addFile(named: "a.txt", content: Data(count: 10))
+        let hooked = HookedVault(service)
+        let (released, release) = AsyncStream.makeStream(of: Void.self)
+        await hooked.setDuringExport { _, _, progress in
+            progress(.downloading(0.4))
+            for await _ in released {}
+        }
+        let folder = FileManager.default.testDirectory.appending(path: UUID().uuidString)
+        let model = ShareOut(service: hooked, copies: ReadableCopies(folder: folder))
+        let task = model.confirm([file, file])
+        try await render(Theme.Colors.background.modifier(ShareOutPresentation(model: model)), named: "sharing-out")
+        model.cancelPreparation()
+        release.finish()
+        await task?.value
+    }
+
     @Test func folderAndViewers() async throws {
         let service = InMemoryVaultService(password: "made up", chunkSize: 4 << 20)
         let model = AppModel(service: service)
