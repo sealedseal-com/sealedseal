@@ -75,7 +75,7 @@ import Testing
                 .biometricsNotRecognized, .sourceDownloadFailed, .importInterrupted, .notAvailableOffline,
                 .noCloudAccount, .cloudUnavailable, .cloudVaultNotFound, .cloudVaultExists, .cloud(code: 1),
                 .keysChangedElsewhere,
-                .notInCloudYet(files: 1), .cloudNotChecked, .pinnedByFolder(FileID()),
+                .notInCloudYet(files: 1), .cloudNotChecked, .pinnedByFolder(FileID()), .catalogIncomplete,
             ] + BiometricLoss.allCases.map { .biometricKeyLost($0) }
         for error in errors { #expect(catalog.strings[error.message.key] != nil, "\(error)") }
         #expect(Set(errors.map(\.message.key)) == Set(catalog.strings.keys))

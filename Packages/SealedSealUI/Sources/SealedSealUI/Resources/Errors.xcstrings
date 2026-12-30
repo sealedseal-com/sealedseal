@@ -1,6 +1,16 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Not everything has arrived from iCloud yet. The folder can be deleted permanently when the vault is loaded." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Z iCloudu ještě nedorazilo všechno. Složku půjde natrvalo smazat, až se trezor načte."
+          }
+        }
+      }
+    },
     "The fingerprints or the face on this device have changed. Unlock with the password." : {
       "localizations" : {
         "cs" : {

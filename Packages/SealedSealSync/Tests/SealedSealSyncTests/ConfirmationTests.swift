@@ -84,7 +84,7 @@ import Testing
         }
         let before = await cloud.calls.count
         await mac.sync()
-        #expect(try await mac.state == SyncState())
+        #expect(try await mac.isSettled)
         #expect(await checkedChunks(after: before).flatMap(\.self).count == 9)
         // Without content, and only once.
         #expect(await cloud.calls.dropFirst(before).allSatisfy { $0.operation != .loadChunk })
@@ -238,7 +238,7 @@ import Testing
         #expect(try await mac.engine.useCurrentAccount())
         await mac.engine.waitUntilIdle()
         await mac.sync()
-        #expect(try await mac.state == SyncState())
+        #expect(try await mac.isSettled)
         #expect(try await mac.store.account() == "other")
         // The whole file with its content, of the others only what is here to be told.
         #expect(
@@ -269,7 +269,7 @@ import Testing
         await mac.engine.waitUntilIdle()
         #expect(try await mac.engine.useCurrentAccount())
         await mac.engine.waitUntilIdle()
-        #expect(try await mac.state == SyncState())
+        #expect(try await mac.isSettled)
         #expect(await cloud.records(in: .chunks, account: "other").count == 2)
         #expect(try await mac.vault.status(of: file.id).state == .onDevice)
         #expect(mac.cloud.subscriptions == 2)
@@ -291,7 +291,7 @@ import Testing
         #expect(try await mac.state.pause == .removedFromCloud)
         try await mac.engine.uploadAgain()
         await mac.engine.waitUntilIdle()
-        #expect(try await mac.state == SyncState())
+        #expect(try await mac.isSettled)
         #expect(await cloud.records(in: .chunks).count == 2)
     }
 
@@ -330,7 +330,7 @@ import Testing
         let sent = await cloud.sentChunks().count
         await mac.sync()
         #expect(isRefused.withLock { $0 })
-        #expect(try await mac.state == SyncState())
+        #expect(try await mac.isSettled)
         #expect(
             Set(await cloud.sentChunks().dropFirst(sent)).isSuperset(of: (0..<3).map { "\(files.whole.id.hex)-\($0)" }))
         #expect(await cloud.contents().values.sorted() == [0, 0, 1])
@@ -370,12 +370,12 @@ import Testing
 
         try await mac.engine.uploadAgain()
         await mac.engine.waitUntilIdle()
-        #expect(try await mac.state == SyncState())
+        #expect(try await mac.isSettled)
         #expect(await cloud.contents().values.sorted() == [0, 1])
         #expect(try await mac.vault.itemsWithMissingContent().map(\.id) == [second.id])
         // Without a question.
         await phone.sync()
-        #expect(try await phone.state == SyncState())
+        #expect(try await phone.isSettled)
         #expect(await cloud.contents().values.sorted() == [1, 1])
         await mac.sync()
         #expect(try await mac.vault.itemsWithMissingContent().isEmpty)
@@ -409,7 +409,7 @@ import Testing
         let sent = await cloud.sentChunks().count
         try await mac.engine.uploadAgain()
         await mac.engine.waitUntilIdle()
-        #expect(try await mac.state == SyncState())
+        #expect(try await mac.isSettled)
         #expect(await cloud.sentChunks().count == sent)
         #expect(await cloud.contents().values.sorted() == [1, 1, 1])
         #expect(try await states(of: files, on: mac) == [.onDevice, .partial, .inCloudOnly])

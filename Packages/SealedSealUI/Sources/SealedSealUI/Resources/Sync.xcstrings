@@ -113,12 +113,32 @@
         }
       }
     },
+    "Another device made a change earlier, so the new password or recovery key from here is not valid. Use those from there." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jiné zařízení provedlo změnu dřív, takže nové heslo nebo obnovovací klíč z tohoto zařízení neplatí. Používejte ty z druhého zařízení."
+          }
+        }
+      }
+    },
     "Could not synchronize" : {
       "localizations" : {
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Synchronizace se nezdařila"
+          }
+        }
+      }
+    },
+    "iCloud has not confirmed the change. Keep the old password and recovery key until you are online and this message is gone." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud změnu ještě nepotvrdil. Původní heslo i obnovovací klíč si ponechte, dokud nebudete online a tato zpráva nezmizí."
           }
         }
       }

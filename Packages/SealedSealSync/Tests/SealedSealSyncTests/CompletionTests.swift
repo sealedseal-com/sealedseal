@@ -61,7 +61,7 @@ import Testing
         let sent = await cloud.sentChunks().count
         mac.cloud.signIn(to: FakeCloud.defaultAccount)
         for _ in 0..<2 { await mac.sync() }
-        #expect(try await mac.state == SyncState())
+        #expect(try await mac.isSettled)
         // Only what is really missing there.
         #expect(await cloud.sentChunks().dropFirst(sent) == (hasChunks ? [names[1]] : []))
         #expect(await cloud.names(in: .chunks) == Set(names))
@@ -87,7 +87,7 @@ import Testing
 
         mac.cloud.signIn(to: FakeCloud.defaultAccount)
         await mac.sync()
-        #expect(try await mac.state == SyncState())
+        #expect(try await mac.isSettled)
         #expect(await cloud.sentChunks().count == 3)
         #expect(try await mac.vault.release(file) == 0)
     }
@@ -129,7 +129,7 @@ import Testing
 
         mac.cloud.signIn(to: FakeCloud.defaultAccount)
         for device in [mac, mac, phone] { await device.sync() }
-        #expect(try await mac.state == SyncState())
+        #expect(try await mac.isSettled)
         let expected =
             switch message {
             case .completion, .rename: [1]
@@ -157,7 +157,7 @@ import Testing
         #expect(await cloud.names(in: .catalog).isEmpty)
         mac.cloud.signIn(to: FakeCloud.defaultAccount)
         await mac.sync()
-        #expect(try await mac.state == SyncState())
+        #expect(try await mac.isSettled)
         #expect(await cloud.names(in: .catalog) == [SyncStore.headerName])
     }
 
@@ -191,7 +191,7 @@ import Testing
         await cloud.setAfterCall(nil)
         #expect(looks.withLock { $0 } > 1)
         #expect(!wasReleased.withLock { $0 })
-        #expect(try await mac.state == SyncState())
+        #expect(try await mac.isSettled)
         #expect(await cloud.names(in: .chunks).count == 5)
         #expect(await cloud.contents().values.sorted() == [1, 1])
         for id in [older, file] { #expect(try await mac.vault.release(id) == 0) }

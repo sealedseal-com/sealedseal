@@ -53,6 +53,7 @@ extension VaultError {
         case .notAFolder: .notAFolder
         case .invalidName: .invalidName
         case .wouldCreateCycle: .wouldCreateCycle
+        case .catalogIncomplete: .catalogIncomplete
         case .contentNotLocal: .contentNotLocal
         case .contentDamaged(let chunk): .contentDamaged(chunk: chunk)
         case .notInCloudYet(let files): .notInCloudYet(files: files)

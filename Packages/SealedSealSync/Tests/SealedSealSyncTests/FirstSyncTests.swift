@@ -111,6 +111,70 @@ struct FirstSyncTests {
         #expect(try await reopened.children(of: nil).count == 2)
     }
 
+    /// What is in a folder may not have arrived, so the user cannot have seen it.
+    @Test(arguments: [false, true]) func trashedFolderIsNotDeletedDuringFirstSync(isExpired: Bool) async throws {
+        let long = Date(timeIntervalSince1970: 1_700_000_000)
+        let trashedAt = isExpired ? long + 1 : Date.now
+        func entry(_ name: String, _ kind: EntryKind, in parent: FileID? = nil) -> CatalogEntry {
+            CatalogEntry(
+                id: FileID(), parentID: parent, name: name, kind: kind,
+                layout: kind == .folder ? nil : ChunkLayout(chunkSize: 1024, plaintextLength: 10), createdAt: long,
+                modifiedAt: long)
+        }
+        var (trashed, file) = (entry("folder", .folder), entry("a.txt", .text))
+        (trashed.trashedAt, file.trashedAt) = (trashedAt, .now)
+        let subfolder = entry("subfolder", .folder, in: trashed.id)
+        let children = [subfolder, entry("b.txt", .text, in: subfolder.id), entry("c.txt", .text, in: trashed.id)]
+        try await upload([trashed, file] + children)
+        await cloud.setLimits(recordsPerPage: 1)
+        try await join("Phone")
+        let phone = try await Device("Phone", vaults, cloud)
+        let refusals = Mutex(0)
+        await cloud.setBeforeCall { [vault = phone.vault, trashed, file, last = children[2].id] call in
+            guard call.operation == .changes, call.zone == .catalog,
+                (try? await vault.trash().contains { $0.id == trashed.id }) == true,
+                (try? await vault.item(last)) == nil
+            else { return }
+            await #expect(throws: StorageError.catalogIncomplete) { try await vault.deletePermanently(trashed.id) }
+            #expect((try? await vault.expireTrash())?.isEmpty == true)
+            // Nothing can be missing in a file.
+            if (try? await vault.item(file.id)) != nil {
+                await #expect(throws: Never.self) { try await vault.deletePermanently(file.id) }
+            }
+            refusals.withLock { $0 += 1 }
+        }
+        await phone.sync()
+        #expect(refusals.withLock { $0 } >= children.count)
+        // With the whole catalog everything in the folder goes with it.
+        if !isExpired {
+            for child in children { #expect(try await phone.vault.item(child.id) == child) }
+            try await phone.vault.deletePermanently(trashed.id)
+            await phone.sync()
+        }
+        let reopened = try await Device("Mac", vaults, cloud)
+        await reopened.sync()
+        for device in [phone, reopened] {
+            #expect(try await device.vault.children(of: nil).isEmpty)
+            #expect(try await device.vault.trash().isEmpty)
+            for child in children {
+                await #expect(throws: StorageError.itemNotFound) { try await device.vault.item(child.id) }
+            }
+        }
+    }
+
+    /// The items are shown before their thumbnails arrive.
+    @Test func arrivedThumbnailsAreAnnounced() async throws {
+        let mac = try await Device("Mac", vaults, cloud)
+        let photo = try await mac.importFile("a.jpg", chunks: 1, vaults)
+        await mac.sync()
+        let phone = try await Device("Phone", vaults, cloud)
+        await phone.sync()
+        #expect(try await phone.vault.thumbnail(of: photo.id) != nil)
+        #expect(try await phone.state.thumbnailVersion == 1)
+        await phone.sync()
+        #expect(try await phone.state.thumbnailVersion == 1)
+    }
+
     /// Both devices saw an empty iCloud before either sent its vault.
     @Test func vaultCreatedMeanwhileIsNotOverwritten() async throws {
         let other = try TestVaults()

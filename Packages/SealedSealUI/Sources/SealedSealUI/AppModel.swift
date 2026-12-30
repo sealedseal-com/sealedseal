@@ -290,13 +290,16 @@ public final class AppModel {
     /// gone, its viewer closes with a message.
     public func vaultDidChange() async {
         guard case .unlocked(let browser) = phase else { return }
+        browser.thumbnailVersion = sync.state.thumbnailVersion
         await browser.reload()
         await viewer?.refresh()
     }
 
-    /// Files are being transferred, confirmed or removed from this device. Reads only the status of what is on the screen.
+    /// Files are being transferred, confirmed or removed from this device, or thumbnails have arrived. Reads only what is
+    /// on the screen.
     private func contentDidMove() async {
         guard case .unlocked(let browser) = phase else { return }
+        browser.thumbnailVersion = sync.state.thumbnailVersion
         await browser.refreshShownStatuses()
         await viewer?.refresh()
     }

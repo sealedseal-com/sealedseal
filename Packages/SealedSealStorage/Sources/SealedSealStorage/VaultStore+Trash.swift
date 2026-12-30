@@ -43,9 +43,12 @@ extension VaultStore {
     /// Removes the item and everything in it for good, also content that has not been uploaded. Tombstones stay and wait
     /// to be sent to iCloud.
     ///
-    /// Throws `StorageError.itemNotFound` for an item that is not in the trash.
+    /// Throws `StorageError.itemNotFound` for an item that is not in the trash, and `.catalogIncomplete` for a folder
+    /// until a joined vault has its whole catalog: what has not arrived would stay in iCloud without its folder, and the
+    /// user could not see it.
     public func deletePermanently(_ id: FileID) throws {
         let stored = try trashedEntry(id)
+        guard try stored.entry.kind != .folder || !catalog().hidesOrphans else { throw StorageError.catalogIncomplete }
         try delete([[stored] + catalog().descendants(of: id)], keepsContent: false)
     }
 
@@ -65,7 +68,7 @@ extension VaultStore {
 
     /// As `removeExpiredTrash`, for a synchronized vault right after a fetch and `applyInbox`: the items are only hidden,
     /// and their content is removed after iCloud confirms the deletion. Items with a change that was not sent yet, or
-    /// that cannot be read, wait for the next call.
+    /// that cannot be read, wait for the next call, and so does everything until a joined vault has its whole catalog.
     ///
     /// Also queues the removal of content whose deletion another device has not finished in `abandonedContentDelay`.
     public func expireTrash() throws -> CatalogChanges {
@@ -75,6 +78,7 @@ extension VaultStore {
             _ = try removeExpiredTrash()
             return CatalogChanges()
         }
+        guard try !catalog().hidesOrphans else { return CatalogChanges() }
         try removeAbandonedContent(in: database)
         let changing = try database.rows(
             "SELECT key FROM outbox WHERE kind = 'entry' UNION SELECT record_name FROM inbox")

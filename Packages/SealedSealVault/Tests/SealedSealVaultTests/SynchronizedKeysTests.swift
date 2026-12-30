@@ -17,7 +17,7 @@ import Testing
     private let cloud = FakeCloud()
 
     private struct Devices {
-        let mac: TestDevice
+        var mac: TestDevice
         let phone: TestDevice
         let key: RecoveryKeyCode
     }
@@ -228,6 +228,35 @@ import Testing
         try await reopen(mac, "password of the phone")
         await #expect(throws: VaultError.wrongPassword) { try await reopen(mac, newPassword) }
         #expect(try headers(mac).notice == nil)
+    }
+
+    /// Not only after the first cycle, which may take long.
+    @Test(arguments: [false, true]) func noticeIsShownAtOnceAfterRestart(isRefused: Bool) async throws {
+        var devices = try await devices()
+        if isRefused {
+            devices.mac.cloud.setOffline(true)
+            await devices.mac.service.lock()
+            try await devices.mac.service.unlock(recoveryKey: devices.key, newPassword: newPassword)
+            try await devices.phone.service.changePassword(from: password, to: "password of the phone")
+            devices.mac.cloud.setOffline(false)
+            await devices.mac.sync()
+        } else {
+            await failSave(.before(.offline))
+            _ = try await devices.mac.service.replaceRecoveryKey(password: password)
+        }
+        await devices.mac.restart()
+        let shown = Mutex<[SealedSealStorage.KeyNotice?]>([])
+        await cloud.setBeforeCall { [service = devices.mac.service] _ in
+            guard shown.withLock({ $0.isEmpty }), let engine = await service.engine else { return }
+            for await state in engine.states {
+                shown.withLock { $0.append(state.keyNotice) }
+                break
+            }
+        }
+        try await devices.mac.service.unlock(password: isRefused ? newPassword : password)
+        await devices.mac.sync()
+        #expect(shown.withLock { $0.first } == (isRefused ? .refused : .unconfirmed))
+        await devices.mac.waitForState { $0.phase == .idle && $0.keyNotice == (isRefused ? .refused : nil) }
     }
 
     // MARK: What the other device did

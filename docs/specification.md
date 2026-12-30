@@ -42,7 +42,7 @@ All data is encrypted with one random 256-bit vault key that never leaves a devi
 1.  Vault key: 256 random bits, created when the vault is set up.
 2.  Separate keys for the catalog, the thumbnails and each individual file are derived from it.
 3.  The vault key is stored wrapped twice: with a key derived from the password and with the recovery key. Both wrapped forms live in CloudKit.
-4.  Recovery key: 256 random bits, shown once at setup to be written down, printed or copied. In the settings it can be replaced by a new one after entering the password; the old one then stops working. The app offers this by itself when the stored recovery part is damaged.
+4.  Recovery key: 256 random bits, shown once at setup to be written down, printed or copied. In the settings it can be replaced by a new one after entering the password; the old one then stops working. The app offers this by itself when the stored recovery part is damaged. Until iCloud confirms a change of the password or of the recovery key, the settings and the screen with the new key say that the old one must be kept too; when another device made a change earlier, they say that the one made here is not valid.
 5.  Each device can also keep a copy of the vault key in its Keychain, not synced, bound to the current biometric enrollment and the device passcode. It is stored only when the user turns on unlocking with biometrics, one for each vault.
 
 ### Unlocking
@@ -141,7 +141,7 @@ The vault is a tree of folders holding files of four types; each type opens in a
 - A folder is shown as a list or as a grid of thumbnails.
 - Actions on an item: open, pin to the device or release, rename, move, export, delete.
 - Status on every item: on device, pinned, in iCloud only, waiting for upload, transfer in progress with a percentage.
-- Vault trash: deleted items are removed permanently after 30 days.
+- Vault trash: deleted items are removed permanently after 30 days. On a device that is loading the vault from iCloud for the first time, folders cannot be deleted permanently until everything has arrived.
 
 ### Viewers
 

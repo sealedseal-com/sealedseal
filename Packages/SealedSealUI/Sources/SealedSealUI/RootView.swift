@@ -31,7 +31,7 @@ public struct RootView: View {
         if model.sharing.isSharing {
             SharingWarningView(model: model)
         } else if isTouch, case .recoveryKey(let recoveryKey) = model.keys.screen {
-            RecoveryKeyView(model: recoveryKey)
+            RecoveryKeyView(model: recoveryKey, notice: model.sync.keyNotice)
         } else {
             phase
         }

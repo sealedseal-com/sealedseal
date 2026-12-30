@@ -30,7 +30,7 @@ struct ItemPicture: View {
         .frame(width: size == .row ? Self.rowSide(isTouch: isTouch) : nil)
         .frame(height: size == .row ? Self.rowSide(isTouch: isTouch) : 96)
         .accessibilityHidden(true)
-        .task(id: model.revision) {
+        .task(id: [model.revision, model.thumbnailVersion]) {
             guard image == nil else { return }
             let loaded = await model.thumbnail(of: entry, size)
             if !Task.isCancelled { image = loaded }
