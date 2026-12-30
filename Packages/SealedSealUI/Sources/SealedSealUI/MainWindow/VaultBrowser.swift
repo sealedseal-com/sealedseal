@@ -52,8 +52,8 @@ public final class VaultBrowser {
     public private(set) var cursor: FileID?
     public private(set) var isLocked = false
     public var problem: BrowserProblem?
-    /// Files of an import that a lock ended, or that stopped in the background before a lock hid their list. Not a `problem`, which another
-    /// error may replace before the user has read it; only the user's confirmation sets it to zero.
+    /// Files that were not imported before the last lock, which ended the import or hid its result. Not a `problem`,
+    /// which another error may replace before the user has read it; only the user's confirmation sets it to zero.
     var notImportedCount = 0
 
     public internal(set) var importProgress: ImportProgress?

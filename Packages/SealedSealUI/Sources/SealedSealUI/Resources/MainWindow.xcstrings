@@ -1,7 +1,7 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "The import did not finish. %lld files were not imported. Import them again." : {
+    "%lld files were not imported. Import them again." : {
       "localizations" : {
         "cs" : {
           "variations" : {
@@ -9,19 +9,19 @@
               "few" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Vkládání se nedokončilo. Nevložily se %lld soubory. Vložte je znovu."
+                  "value" : "Nevložily se %lld soubory. Vložte je znovu."
                 }
               },
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Vkládání se nedokončilo. Nevložil se %lld soubor. Vložte ho znovu."
+                  "value" : "Nevložil se %lld soubor. Vložte ho znovu."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Vkládání se nedokončilo. Nevložilo se %lld souborů. Vložte je znovu."
+                  "value" : "Nevložilo se %lld souborů. Vložte je znovu."
                 }
               }
             }
@@ -33,13 +33,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "The import did not finish. %lld file was not imported. Import it again."
+                  "value" : "%lld file was not imported. Import it again."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "The import did not finish. %lld files were not imported. Import them again."
+                  "value" : "%lld files were not imported. Import them again."
                 }
               }
             }
