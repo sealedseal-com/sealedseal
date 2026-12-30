@@ -1,0 +1,206 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Change Password…" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Změnit heslo…"
+          }
+        }
+      }
+    },
+    "Change password" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Změnit heslo"
+          }
+        }
+      }
+    },
+    "Change the password" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Změna hesla"
+          }
+        }
+      }
+    },
+    "Create a new recovery key" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vytvořit nový obnovovací klíč"
+          }
+        }
+      }
+    },
+    "Create key" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vytvořit klíč"
+          }
+        }
+      }
+    },
+    "Current password" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Současné heslo"
+          }
+        }
+      }
+    },
+    "Language" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jazyk"
+          }
+        }
+      }
+    },
+    "Lock after inactivity" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zamknout po nečinnosti"
+          }
+        }
+      }
+    },
+    "Locking" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zamykání"
+          }
+        }
+      }
+    },
+    "New Recovery Key…" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nový obnovovací klíč…"
+          }
+        }
+      }
+    },
+    "Open Settings…" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otevřít nastavení…"
+          }
+        }
+      }
+    },
+    "Open System Settings" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otevřít Nastavení systému"
+          }
+        }
+      }
+    },
+    "Password and recovery key" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heslo a obnovovací klíč"
+          }
+        }
+      }
+    },
+    "The app uses the language of the system. You can choose another one in System Settings, under Language & Region." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aplikace používá jazyk systému. Jiný můžete zvolit v Nastavení systému v části Jazyk a oblast."
+          }
+        }
+      }
+    },
+    "The new key replaces the old one, which stops working at once." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nový klíč nahradí starý, který hned přestane platit."
+          }
+        }
+      }
+    },
+    "The password was changed." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heslo bylo změněno."
+          }
+        }
+      }
+    },
+    "The recovery key stays the same." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obnovovací klíč zůstane stejný."
+          }
+        }
+      }
+    },
+    "The stored recovery key is damaged and cannot open the vault. Create a new one." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uložený obnovovací klíč je poškozený a trezor neotevře. Vytvořte nový."
+          }
+        }
+      }
+    },
+    "The vault also locks when the screen locks and when the Mac goes to sleep." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trezor se zamkne také při zamčení obrazovky a při uspání Macu."
+          }
+        }
+      }
+    },
+    "Unlock the vault to change the password or the recovery key." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heslo a obnovovací klíč můžete změnit po odemčení trezoru."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

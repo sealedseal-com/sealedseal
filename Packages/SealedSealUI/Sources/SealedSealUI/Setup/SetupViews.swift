@@ -129,7 +129,7 @@ struct RecoveryView: View {
     }
 }
 
-private struct WarningBox: View {
+struct WarningBox: View {
     let text: LocalizedStringResource
 
     var body: some View {

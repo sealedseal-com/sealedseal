@@ -14,10 +14,11 @@ public actor StoredVaultService: VaultService {
     }
 
     /// Without iCloud everything must stay on the device, so the limit of the cache is not used.
-    private static let configuration = StorageConfiguration(cacheLimitBytes: .max, keepEverythingLocal: true)
+    static let defaultConfiguration = StorageConfiguration(cacheLimitBytes: .max, keepEverythingLocal: true)
 
     private let root: URL
     private let hasher: any PasswordHashing
+    private let configuration: StorageConfiguration
     /// Taken at the first use of an existing vault and kept until this instance goes away, also while locked.
     private var folderLock: FolderLock?
     /// `nil` while the vault is locked.
@@ -26,10 +27,19 @@ public actor StoredVaultService: VaultService {
     private var cache = ChunkCache()
     /// Grows with every `lock()`, so that an unlocking that was already running does not leave the vault open.
     private var lockCount = 0
+    /// Held while the header is read, changed and stored, so that two changes never undo each other.
+    private var isChangingHeader = false
+    private var headerWaiters: [CheckedContinuation<Void, Never>] = []
 
     public init(root: URL = StoredVaultService.defaultLocation, hasher: any PasswordHashing = Argon2idHasher()) {
+        self.init(root: root, hasher: hasher, configuration: Self.defaultConfiguration)
+    }
+
+    /// For tests of another configuration.
+    init(root: URL, hasher: any PasswordHashing, configuration: StorageConfiguration) {
         self.root = root
         self.hasher = hasher
+        self.configuration = configuration
     }
 
     // MARK: Setup and lock
@@ -46,7 +56,7 @@ public actor StoredVaultService: VaultService {
             // Before anything is stored: a vault whose recovery key cannot be shown must not come into being.
             guard let code = RecoveryKeyCode(rawBytes: recoveryKey.rawBytes) else { throw CoreError.invalidKeyLength }
             store = try VaultStore.create(
-                at: root, header: header, vaultKey: vaultKey, configuration: Self.configuration)
+                at: root, header: header, vaultKey: vaultKey, configuration: configuration)
             return code
         }
     }
@@ -57,13 +67,15 @@ public actor StoredVaultService: VaultService {
             let vaultKey = try header.unlock(password: password, hasher: hasher)
             // An open vault stays as it is; the password was only checked.
             guard store == nil else { return }
-            store = try VaultStore.open(at: root, vaultKey: vaultKey, configuration: Self.configuration)
+            store = try VaultStore.open(at: root, vaultKey: vaultKey, configuration: configuration)
         }
         await removeExpiredTrash()
     }
 
     public func unlock(recoveryKey: RecoveryKeyCode, newPassword: String) async throws {
         let startedAt = lockCount
+        await beginHeaderChange()
+        defer { endHeaderChange() }
         let (opened, newHeader) = try mappingErrors {
             guard let header = try storedHeader() else { throw VaultError.vaultNotFound }
             let vaultKey: VaultKey
@@ -75,7 +87,7 @@ public actor StoredVaultService: VaultService {
             let newHeader = try header.changingPassword(to: newPassword, vaultKey: vaultKey, hasher: hasher)
             // The catalog must open before the password changes, so a failure leaves the old password valid.
             return (
-                try VaultStore.open(at: root, vaultKey: vaultKey, configuration: Self.configuration), newHeader
+                try VaultStore.open(at: root, vaultKey: vaultKey, configuration: configuration), newHeader
             )
         }
         do {
@@ -98,6 +110,57 @@ public actor StoredVaultService: VaultService {
         cache.close()
         cache = ChunkCache()
         await closing?.close()
+    }
+
+    // MARK: Keys
+
+    public func changePassword(from current: String, to new: String) async throws {
+        try await changeHeader(password: current) { [hasher] header, vaultKey in
+            (try header.changingPassword(to: new, vaultKey: vaultKey, hasher: hasher), ())
+        }
+    }
+
+    public func replaceRecoveryKey(password: String) async throws -> RecoveryKeyCode {
+        try await changeHeader(password: password) { header, vaultKey in
+            let (newHeader, recoveryKey) = try header.replacingRecoveryKey(vaultKey: vaultKey)
+            // Before anything is stored: a key that cannot be shown must not replace the old one.
+            guard let code = RecoveryKeyCode(rawBytes: recoveryKey.rawBytes) else { throw CoreError.invalidKeyLength }
+            return (newHeader, code)
+        }
+    }
+
+    public func needsNewRecoveryKey() throws -> Bool {
+        _ = try openStore()
+        return try mappingErrors { try storedHeader()?.isRecoveryPartDamaged ?? false }
+    }
+
+    /// Checks the password, which also gives the vault key of exactly this header, and stores the changed header.
+    private func changeHeader<T: Sendable>(
+        password: String, _ change: (VaultHeader, VaultKey) throws -> (VaultHeader, T)
+    ) async throws -> T {
+        await beginHeaderChange()
+        defer { endHeaderChange() }
+        let store = try openStore()
+        let (newHeader, result) = try mappingErrors {
+            guard let header = try storedHeader() else { throw VaultError.vaultNotFound }
+            return try change(header, try header.unlock(password: password, hasher: hasher))
+        }
+        // A lock may come during the `await`: the store then either has the new header, or refuses it as closed.
+        try await mappingErrors { try await store.replaceHeader(newHeader) }
+        return result
+    }
+
+    private func beginHeaderChange() async {
+        if isChangingHeader {
+            await withCheckedContinuation { headerWaiters.append($0) }
+        } else {
+            isChangingHeader = true
+        }
+    }
+
+    /// Hands the turn over to the next waiting change, if there is one.
+    private func endHeaderChange() {
+        if headerWaiters.isEmpty { isChangingHeader = false } else { headerWaiters.removeFirst().resume() }
     }
 
     // MARK: Browsing
@@ -154,23 +217,24 @@ public actor StoredVaultService: VaultService {
     // MARK: Status
 
     /// Without iCloud a file that is not whole on this device is damaged. The status of a folder says nothing about
-    /// the files in it yet.
-    public func status(of id: FileID) async throws -> ItemStatus {
+    /// the files in it yet. `VaultStore.status(of:)` is for a vault with iCloud: it would not see a chunk lost from the
+    /// disk and would call a file that is waiting for upload missing as soon as one chunk is.
+    public func status(of id: FileID) async throws -> SealedSealUI.ItemStatus {
         let store = try openStore()
         return try await mappingErrors {
-            guard try await store.item(id).kind != .folder else { return ItemStatus(state: .onDevice) }
+            guard try await store.item(id).kind != .folder else { return SealedSealUI.ItemStatus(state: .onDevice) }
             let count = try await store.chunkCounts(of: id)
-            if count.local == count.total { return ItemStatus(state: .onDevice) }
-            guard count.local > 0 else { return ItemStatus(state: .missing) }
-            return ItemStatus(state: .partial(localChunks: count.local, totalChunks: count.total))
+            if count.local == count.total { return SealedSealUI.ItemStatus(state: .onDevice) }
+            guard count.local > 0 else { return SealedSealUI.ItemStatus(state: .missing) }
+            return SealedSealUI.ItemStatus(state: .partial(localChunks: count.local, totalChunks: count.total))
         }
     }
 
-    public func usage() async throws -> StorageUsage {
+    public func usage() async throws -> SealedSealUI.StorageUsage {
         let store = try openStore()
         return try await mappingErrors {
             let usage = try await store.usage()
-            return StorageUsage(vaultBytes: usage.vaultBytes, localBytes: usage.localBytes)
+            return SealedSealUI.StorageUsage(vaultBytes: usage.vaultBytes, localBytes: usage.readableLocalBytes)
         }
     }
 

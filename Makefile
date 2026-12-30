@@ -9,7 +9,7 @@ JOBS ?= 4
 CONFIGURATION ?= Debug
 PROJECT := SealedSeal.xcodeproj
 
-.PHONY: test lint format generate build-macos build-ios clean
+.PHONY: test lint format generate build-macos build-ios package-macos clean
 
 test:
 	@set -e; for p in $(TEST_PACKAGES); do \
@@ -47,6 +47,10 @@ build-ios: generate
 		-configuration $(CONFIGURATION) -destination "generic/platform=iOS Simulator" \
 		-derivedDataPath build/DerivedData -onlyUsePackageVersionsFromResolvedFile -jobs 3 \
 		ARCHS=arm64 CODE_SIGNING_ALLOWED=NO
+
+# Signed disk image in build/package; options: make package-macos PACKAGE_FLAGS="--ad-hoc --label alpha"
+package-macos:
+	scripts/package-macos.sh $(PACKAGE_FLAGS)
 
 clean:
 	rm -rf build $(PROJECT)
