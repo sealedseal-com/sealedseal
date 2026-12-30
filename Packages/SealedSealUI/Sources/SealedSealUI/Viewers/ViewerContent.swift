@@ -79,7 +79,7 @@ enum PhotoDecoder {
     static let maximumSide = 16_384.0
 
     /// Decodes the whole photo right away, upright according to its metadata.
-    static func decode(_ data: Data) throws -> CGImage {
+    static func decode(_ data: Data, maximumSide: Double = Self.maximumSide) throws -> CGImage {
         let options = [kCGImageSourceShouldCache: false] as CFDictionary
         guard let source = CGImageSourceCreateWithData(data as CFData, options) else { throw ViewerProblem.unreadable }
         // Not the first image for every HEIC file.

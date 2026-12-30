@@ -59,6 +59,9 @@ public protocol VaultService: Sendable {
     func path(to id: FileID) async throws -> [CatalogEntry]
     func status(of id: FileID) async throws -> ItemStatus
     func usage() async throws -> StorageUsage
+    /// A small picture of a file as JPEG, at most 512 pixels wide and high, decrypted only into memory. Also when the
+    /// content is not on this device or the file is in the trash. `nil` when there is none or it is damaged.
+    func thumbnail(of id: FileID) async throws -> Data?
 
     // MARK: Changes
 
