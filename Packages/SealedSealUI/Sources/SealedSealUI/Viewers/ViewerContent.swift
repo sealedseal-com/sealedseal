@@ -8,6 +8,8 @@ public enum ViewerProblem: Error, Equatable, Sendable {
     case vault(VaultError)
     /// The vault returned the content, but it is not a readable photo, document or video.
     case unreadable
+    /// The player refused a video for a reason that says nothing about the file.
+    case notPlayable
     case tooLarge
     case passwordProtected
 
@@ -15,10 +17,13 @@ public enum ViewerProblem: Error, Equatable, Sendable {
         switch self {
         case .vault(let error): error.message
         case .unreadable: .viewers("The file is damaged and cannot be displayed.")
+        case .notPlayable: .viewers("The video cannot be played right now. Try again.")
         case .tooLarge: .viewers("The file is too large to be displayed.")
         case .passwordProtected: .viewers("PDF files protected with their own password cannot be displayed yet.")
         }
     }
+
+    var canTryAgain: Bool { self == .notPlayable }
 }
 
 /// Content decoded in memory. Unchecked, because the document is made outside the main actor and only handed over.

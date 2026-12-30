@@ -18,6 +18,8 @@ final class VideoLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sen
     private var isClosed = false
     /// Instead of a damaged first chunk; made only when it is needed.
     private var newBeginning: Task<Data?, Never>?
+    /// Requests being served, also those the player has already given up.
+    private var running: [UUID: Task<Void, Never>] = [:]
 
     /// Both closures are called on any thread, before the player learns that a read failed. `onDamage` gets the
     /// index of a damaged chunk, also repeatedly; the rest of the video can still be read.
@@ -45,6 +47,13 @@ final class VideoLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sen
         lock.withLock { isClosed = true }
     }
 
+    var isReading: Bool { lock.withLock { !running.isEmpty } }
+
+    /// Returns when the requests of this moment are served.
+    func finishReading() async {
+        for task in lock.withLock({ Array(running.values) }) { await task.value }
+    }
+
     func resourceLoader(
         _ resourceLoader: AVAssetResourceLoader,
         shouldWaitForLoadingOfRequestedResource loadingRequest: AVAssetResourceLoadingRequest
@@ -58,7 +67,13 @@ final class VideoLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sen
             loadingRequest.finishLoading()
             return true
         }
-        Task { await self.serve(loadingRequest) }
+        let id = UUID()
+        lock.withLock {
+            running[id] = Task {
+                await self.serve(loadingRequest)
+                self.lock.withLock { self.running[id] = nil }
+            }
+        }
         return true
     }
 
