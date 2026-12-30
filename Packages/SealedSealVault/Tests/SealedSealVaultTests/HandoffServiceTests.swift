@@ -9,25 +9,22 @@ import Testing
 @testable import SealedSealVault
 
 /// The app side of the share extension on the real storage: the description of the vault and taking files over.
-@Suite(.timeLimit(.minutes(5)), .watchdog) final class HandoffServiceTests {
+@Suite(.timeLimit(.minutes(5)), .watchdog) struct HandoffServiceTests {
     private let password = "correct horse battery"
     private let place = TemporaryPlace()
     private let keyStore = FakeKeyStore()
-    private let suiteName = "SealedSealVaultTests-\(UUID().uuidString)"
+    private let defaults = MemoryDefaults()
     private var container: URL { place.directory.appending(path: "Group/Handoff", directoryHint: .isDirectory) }
 
-    deinit { UserDefaults.standard.removePersistentDomain(forName: suiteName) }
-
-    private func service(hasContainer: Bool = true, cloud: FakeDevice? = nil) throws -> StoredVaultService {
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
-        return StoredVaultService(
+    private func service(hasContainer: Bool = true, cloud: FakeDevice? = nil) -> StoredVaultService {
+        StoredVaultService(
             root: place.root, hasher: FastHasher(), biometrics: BiometricKeys(store: keyStore, defaults: defaults),
             cloud: cloud, handoff: hasContainer ? container : nil, defaults: defaults)
     }
 
     /// Unlocked and with a key in the made-up Keychain, as the extension needs it.
     private func openService(cloud: FakeDevice? = nil) async throws -> StoredVaultService {
-        let service = try service(cloud: cloud)
+        let service = service(cloud: cloud)
         _ = try await service.createVault(password: password)
         try await service.turnOnBiometrics(password: password)
         return service
@@ -61,7 +58,7 @@ import Testing
     // MARK: Description of the vault
 
     @Test func descriptorFollowsBiometrics() async throws {
-        let service = try service()
+        let service = service()
         _ = try await service.biometricStatus()
         #expect(descriptor == nil)
         _ = try await service.createVault(password: password)
@@ -84,7 +81,7 @@ import Testing
     @Test func unlockDescribesExistingVault() async throws {
         do { _ = try await service(hasContainer: false).createVault(password: password) }
         #expect(descriptor == nil)
-        let service = try service()
+        let service = service()
         try await service.unlock(password: password)
         #expect(descriptor != nil)
     }
@@ -183,7 +180,7 @@ import Testing
     }
 
     @Test func withoutContainerNothingChanges() async throws {
-        let service = try service(hasContainer: false)
+        let service = service(hasContainer: false)
         _ = try await service.createVault(password: password)
         try await service.turnOnBiometrics(password: password)
         await service.lock()
