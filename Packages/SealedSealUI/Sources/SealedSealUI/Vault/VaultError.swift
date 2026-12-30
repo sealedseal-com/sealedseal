@@ -19,6 +19,8 @@ public enum VaultError: Error, Equatable, Sendable {
     case biometricKeyLost(BiometricLoss)
     case diskFull
     case unsupportedType, notARegularFile, sourceUnreadable, sourceChanged
+    /// The file is only in the cloud and could not be downloaded.
+    case sourceDownloadFailed
     case itemNotFound, notAFolder, invalidName, wouldCreateCycle
     case contentNotLocal
     case contentDamaged(chunk: Int)
@@ -55,6 +57,10 @@ public enum VaultError: Error, Equatable, Sendable {
             .error("This file type is not supported. You can import JPG, HEIC, MP4, MOV, PDF and TXT files.")
         case .notARegularFile: .error("Only files can be imported, not folders.")
         case .sourceUnreadable: .error("The file could not be read.")
+        case .sourceDownloadFailed:
+            .error(
+                "The file could not be downloaded from the cloud. Check your connection and your sign-in to the service."
+            )
         case .sourceChanged: .error("The file changed while it was being imported. Try again.")
         case .itemNotFound: .error("The item is no longer in the vault.")
         case .notAFolder: .error("Items can only be moved into a folder.")

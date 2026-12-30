@@ -150,7 +150,7 @@ Below, "Run: `<Suite>`" means the first command.
 public enum StorageError: Error, Equatable {
     case vaultNotFound, vaultAlreadyExists, wrongVaultKey, closed
     case newerDatabase(version: Int), database(code: Int32), io(errno: Int32), diskFull
-    case unsupportedType, notARegularFile, sourceUnreadable, sourceChanged
+    case unsupportedType, notARegularFile, sourceUnreadable, sourceDownloadFailed, sourceChanged
     case itemNotFound, notAFolder, invalidName, wouldCreateCycle
     case contentNotLocal(chunks: [Int]), contentDamaged(chunk: Int)
     case pinnedByFolder(FileID)
@@ -416,12 +416,12 @@ Rules:
 **Interfaces:**
 - Consumes: `FileSealer.seal(contentsOf:emit:)`, `ChunkCipher`, `CatalogCipher.kind(forFilename:)`, `ChunkStore`, `VaultStore.save`
 - Produces:
-  - `public func importFile(at source: URL, named name: String? = nil, into parent: FileID? = nil, progress: @escaping @Sendable (_ sealedBytes: Int64) -> Void = { _ in }) async throws -> CatalogEntry` (`name` for pictures from Photos, otherwise the file name)
+  - `public func importFile(at source: URL, named name: String? = nil, into parent: FileID? = nil, progress: @escaping @Sendable (_ sealedBytes: Int64) -> Void = { _ in }, phase: @escaping @Sendable (ImportPhase) -> Void = { _ in }) async throws -> CatalogEntry` (`phase` for a source that is only in the cloud, issue #79; `name` for pictures from Photos, otherwise the file name)
   - `struct PreparedImport: Sendable { let id: FileID; let name: String; let kind: EntryKind; let layout: ChunkLayout; let chunkSizes: [Int]; let staging: StagingArea }`
 
 Order of steps; it is what makes an interruption safe:
 
-1. Check the name, the type (`.unsupportedType`), the parent, that the source is a regular file (`.notARegularFile`; also refuses a directory called `x.pdf`) and the free space: source size plus 29 bytes per chunk, otherwise `.diskFull`. Nothing has been written yet.
+1. Check the name, the type (`.unsupportedType`), the parent, that the source is a regular file (`.notARegularFile`; also refuses a directory called `x.pdf`) and the free space: source size plus 29 bytes per chunk, otherwise `.diskFull`. Nothing has been written yet. A source that is only in the cloud is downloaded first, and its state is taken only after that (issue #79, see [local-storage.md](../../local-storage.md)).
 2. Create the staging directory in a transaction.
 3. Outside the actor, read the original date (issue #70, see [local-storage.md](../../local-storage.md)) and seal the source into staging. Before each chunk check `Task.checkCancellation()` and `session.check()`. Afterwards compare the size and modification time of the source with those before reading; a difference is `.sourceChanged`.
 4. Back in the actor, in one `save` transaction: check the parent again, `adopt` the staging directory, insert `contents` (`uploaded` 0), all `chunks`, the entry with `availableName`, and outbox rows for the entry and the content.

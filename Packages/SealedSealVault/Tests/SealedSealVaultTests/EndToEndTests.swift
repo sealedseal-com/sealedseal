@@ -60,7 +60,13 @@ import Testing
         for (name, size) in sizes {
             let source = try makeSource(name, length: size)
             let progress = ProgressRecorder()
-            let entry = try await service.importFile(at: source.url, into: folder.id) { progress.add($0) }
+            let entry = try await service.importFile(at: source.url, into: folder.id) { step in
+                guard case .encrypting(let fraction) = step else {
+                    Issue.record("\(step)")
+                    return
+                }
+                progress.add(fraction)
+            }
             #expect(entry.name == name)
             #expect(progress.values == progress.values.sorted() && progress.values.last == 1, "\(name)")
             contents[entry.id] = source.content
@@ -255,7 +261,9 @@ import Testing
 
         let locked = HeldImport()
         let importing = Task(executorPreference: locked) {
-            try await service.importFile(at: source, into: nil) { _ in locked.holdAtFirstChunk() }
+            try await service.importFile(at: source, into: nil) {
+                if $0 != .encrypting(0) { locked.holdAtFirstChunk() }
+            }
         }
         await locked.waitUntilHeld()
         await service.lock()
@@ -265,7 +273,9 @@ import Testing
         try await service.unlock(password: password)
         let cancelled = HeldImport()
         let cancelling = Task(executorPreference: cancelled) {
-            try await service.importFile(at: source, into: nil) { _ in cancelled.holdAtFirstChunk() }
+            try await service.importFile(at: source, into: nil) {
+                if $0 != .encrypting(0) { cancelled.holdAtFirstChunk() }
+            }
         }
         await cancelled.waitUntilHeld()
         cancelling.cancel()

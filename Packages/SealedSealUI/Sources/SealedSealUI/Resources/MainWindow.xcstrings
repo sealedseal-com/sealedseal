@@ -301,6 +301,16 @@
         }
       }
     },
+    "Downloading the file…" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stahuje se soubor…"
+          }
+        }
+      }
+    },
     "Drop files here or choose Import. You can add photos, videos, PDF and text files." : {
       "localizations" : {
         "cs" : {

@@ -10,6 +10,7 @@ final class Session: Sendable {
         var openers: [UUID: (id: FileID, opener: FileOpener)] = [:]
         var onLastRelease: (@Sendable (FileID) -> Void)?
         var handleLock: HandleLock?
+        var closeActions: [UUID: @Sendable () -> Void] = [:]
     }
 
     private let state: Mutex<State>
@@ -27,12 +28,30 @@ final class Session: Sendable {
     }
 
     func close() {
-        state.withLock {
-            $0.isClosed = true
-            $0.openers.removeAll()
-            $0.onLastRelease = nil
-            $0.handleLock = nil
+        let actions = state.withLock { state in
+            state.isClosed = true
+            state.openers.removeAll()
+            state.onLastRelease = nil
+            state.handleLock = nil
+            defer { state.closeActions.removeAll() }
+            return Array(state.closeActions.values)
         }
+        for action in actions { action() }
+    }
+
+    /// Runs `action` when the vault is closed, at once if it already is. Returns a token for `removeCloseAction`.
+    func onClose(_ action: @escaping @Sendable () -> Void) -> UUID {
+        let token = UUID()
+        let isClosed = state.withLock {
+            if !$0.isClosed { $0.closeActions[token] = action }
+            return $0.isClosed
+        }
+        if isClosed { action() }
+        return token
+    }
+
+    func removeCloseAction(_ token: UUID) {
+        _ = state.withLock { $0.closeActions.removeValue(forKey: token) }
     }
 
     /// Returns a token for `opener` and `release`.
