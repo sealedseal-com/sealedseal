@@ -15,22 +15,31 @@ struct TestDevice: Sendable {
     let isMac: Bool
     private(set) var service: StoredVaultService
 
-    init(_ cloud: FakeCloud, account: String? = FakeCloud.defaultAccount, isMac: Bool = true) async {
+    private let defaults: String?
+
+    /// `defaults` is the name of the settings, for a test that changes them.
+    init(
+        _ cloud: FakeCloud, account: String? = FakeCloud.defaultAccount, isMac: Bool = true, defaults: String? = nil
+    ) async {
         self.cloud = await cloud.device(account: account)
         self.isMac = isMac
-        service = Self.service(at: place, self.cloud, isMac: isMac)
+        self.defaults = defaults
+        service = Self.service(at: place, self.cloud, isMac: isMac, defaults: defaults)
     }
 
-    private static func service(at place: TemporaryPlace, _ cloud: FakeDevice, isMac: Bool) -> StoredVaultService {
+    private static func service(
+        at place: TemporaryPlace, _ cloud: FakeDevice, isMac: Bool, defaults: String?
+    ) -> StoredVaultService {
         StoredVaultService(
-            root: place.root, hasher: FastHasher(), configuration: nil, cloud: cloud, isMac: isMac)
+            root: place.root, hasher: FastHasher(), configuration: nil, cloud: cloud, isMac: isMac,
+            defaults: defaults.flatMap { UserDefaults(suiteName: $0) } ?? .standard)
     }
 
     /// As after the app was closed and started again. The vault is locked.
     mutating func restart() async {
         await service.engine?.stop()
         await service.lock()
-        service = Self.service(at: place, cloud, isMac: isMac)
+        service = Self.service(at: place, cloud, isMac: isMac, defaults: defaults)
     }
 
     var hasNothing: Bool { !FileManager.default.fileExists(atPath: place.root.path) }
@@ -283,14 +292,16 @@ private struct UploadedVault {
         #expect(await cloud.calls.isEmpty)
     }
 
-    /// Only an import asks for time in the background.
+    /// Only an import asks for time in the background, at once with its size and without waiting for iCloud.
     @Test func importRequestsTransfer() async throws {
         let mac = try await uploadedVault().mac
         _ = try await mac.service.createFolder(named: "New", in: nil)
         let source = mac.place.directory.appending(path: "a.mov")
+        mac.cloud.setOffline(true)
         _ = try await mac.service.importFile(at: source, into: nil) { _ in }
         for await state in mac.service.transfers where state.transferRequests > 0 {
             #expect(state.transferRequests == 1)
+            #expect(state.waitingBytes > 100_000)
             break
         }
     }

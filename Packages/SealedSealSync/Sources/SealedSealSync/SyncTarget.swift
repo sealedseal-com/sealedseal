@@ -31,6 +31,13 @@ extension SyncEngine: SyncTarget {
 
     public func resumeTransfers() { isPaused = false }
 
-    /// The user did something that may move a lot of content, such as an import.
-    public func transferRequested() { publisher.update { $0.transferRequests += 1 } }
+    /// The user did something that may move a lot of content, such as an import. What waits is counted now and not after
+    /// the next cycle, because the user may leave the app before it ends, or be offline.
+    public func transferRequested() async {
+        let waiting = try? await store.waiting()
+        publisher.update {
+            $0.transferRequests += 1
+            if let waiting { ($0.waitingChanges, $0.waitingBytes) = waiting }
+        }
+    }
 }

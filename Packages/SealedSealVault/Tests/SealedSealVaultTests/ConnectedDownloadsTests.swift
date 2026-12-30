@@ -29,6 +29,30 @@ import Testing
         try await device.service.openContent(id).read(Int64(range.lowerBound)..<Int64(range.upperBound))
     }
 
+    /// Nothing else starts a cycle here.
+    @Test func keepingEverythingStartsDownloads() async throws {
+        let mac = await TestDevice(cloud)
+        _ = try await mac.service.createVault(password: password)
+        try await mac.service.startSync()
+        let video = try await importFile(named: "video.mov", on: mac)
+
+        let name = "SealedSealTests-\(UUID().uuidString)"
+        defer { UserDefaults.standard.removePersistentDomain(forName: name) }
+        try #require(UserDefaults(suiteName: name)).set(false, forKey: StoredVaultService.keepsEverythingKey)
+        let other = await TestDevice(cloud, defaults: name)
+        try await other.service.joinVault(password: password)
+        await other.sync()
+        #expect(await loadCount() == 0)
+
+        try await other.service.setKeepsEverythingOnDevice(true)
+        // A change waits 2 seconds, the regular cycle 15 minutes.
+        for _ in 0..<3000 {
+            if try await other.service.status(of: video).state == .onDevice { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(try await other.service.status(of: video).state == .onDevice)
+    }
+
     @Test func fileImportedOnOneDeviceOpensOnOther() async throws {
         let content = Self.content
         let mac = await TestDevice(cloud)

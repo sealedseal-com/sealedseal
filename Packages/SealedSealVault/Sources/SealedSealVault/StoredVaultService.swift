@@ -560,6 +560,8 @@ extension StoredVaultService {
             throw VaultError(mapping: error)
         }
         defaults.set(keeps, forKey: Self.keepsEverythingKey)
+        // What is only in iCloud may now be waiting to be downloaded.
+        await engine?.vaultChanged()
     }
 }
 
