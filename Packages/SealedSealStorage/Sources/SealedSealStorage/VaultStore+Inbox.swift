@@ -144,6 +144,11 @@ extension VaultStore {
         if isRemoved { needsSending = true }
 
         try store(sealed, for: record, content: isRemoved ? 2 : record.content, in: database)
+        // Another device found out that iCloud does not have all of it, so the confirmation here may not hold.
+        if record.content == 0, entry.kind != .folder {
+            try database.run(
+                "UPDATE contents SET checked = 0 WHERE file_id = ? AND uploaded = 1", [.text(entry.id.hex)])
+        }
         if needsSending, !isQueued || sealed != record.localSealed {
             try enqueue(.entry, key: name, .save, in: database)
         } else if !needsSending, isQueued {

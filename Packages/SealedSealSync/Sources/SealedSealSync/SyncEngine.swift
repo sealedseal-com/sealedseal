@@ -51,6 +51,8 @@ public actor SyncEngine {
     /// How many chunks of each file are on their way, and the deleted files whose content waits for them.
     var sendingChunks: [FileID: Int] = [:]
     var awaitedChunks: Set<FileID> = []
+    /// Files with chunks sent again because iCloud did not have them, although it had confirmed them.
+    var sentAgain: Set<FileID> = []
     var downloads: Task<Void, Never>?
     var needsDownloads = false
     var downloadState = DownloadState()
@@ -426,7 +428,8 @@ extension SyncEngine {
     }
 
     /// The entries of files whose chunks are all confirmed. Several in one request and in random order, so that the server
-    /// does not learn which entry belongs to which chunks.
+    /// does not learn which entry belongs to which chunks. Only after iCloud was asked for the chunks once more, because
+    /// from then on this device may release its copy.
     private func completeContents() async throws {
         var skipped: Set<FileID> = []
         while true {
@@ -444,6 +447,10 @@ extension SyncEngine {
                 records.append(record)
                 contents[name] = id
             }
+            let found = records.isEmpty ? [] : try await filesFoundInCloud(Array(contents.values))
+            skipped.formUnion(contents.values.filter { !found.contains($0) })
+            contents = contents.filter { found.contains($0.value) }
+            records.removeAll { contents[$0.name] == nil }
             if !records.isEmpty { try await send(records, completing: contents) }
         }
     }

@@ -91,6 +91,28 @@ extension SyncStore {
         }
     }
 
+    /// To be called when the server does not have these chunks of a file that is not complete there, although it had
+    /// confirmed them. They wait to be sent again.
+    public func chunksNotFound(_ indexes: [Int], of id: FileID) throws {
+        try database.transaction {
+            for index in indexes {
+                try database.run(
+                    """
+                    UPDATE chunks SET uploaded = 0 WHERE file_id = ? AND idx = ?
+                        AND file_id IN (SELECT file_id FROM contents WHERE uploaded = 0)
+                    """, Self.key(index, of: id))
+            }
+        }
+    }
+
+    /// Of the whole files, without those that are not known any more.
+    public func chunkCounts(of ids: [FileID]) throws -> [FileID: Int] {
+        try ids.reduce(into: [:]) { counts, id in
+            let row = try database.rows("SELECT chunk_count FROM contents WHERE file_id = ?", [.text(id.hex)]).first
+            if case .int(let count)? = row?.first { counts[id] = Int(count) }
+        }
+    }
+
     /// Files with all chunks confirmed whose entry has yet to say so. Together, so that one request can finish several
     /// of them and does not tell the server which entry belongs to the chunk sent last.
     public func contentsToComplete() throws -> [FileID] {
