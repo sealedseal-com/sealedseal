@@ -11,6 +11,16 @@
         }
       }
     },
+    "Copy" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zkopírovat"
+          }
+        }
+      }
+    },
     "Create a vault" : {
       "localizations" : {
         "cs" : {
@@ -127,6 +137,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nastavit heslo a odemknout"
+          }
+        }
+      }
+    },
+    "The key is copied. The clipboard will be cleared in 60 seconds." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klíč je zkopírovaný. Schránka se za 60 sekund vymaže."
           }
         }
       }
