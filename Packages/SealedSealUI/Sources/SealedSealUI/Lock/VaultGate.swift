@@ -38,6 +38,17 @@ final class VaultGate {
         guard isOpen else { throw VaultError.locked }
     }
 
+    /// Shows a prompt, which a lock closes. Throws `VaultError.locked` when a lock came or sharing started meanwhile.
+    func unlockWithBiometrics(reason: String) async throws {
+        try await open { try await $0.unlockWithBiometrics(reason: reason) }
+        guard isOpen else { throw VaultError.locked }
+    }
+
+    /// Without an answer of the service nothing is offered.
+    func biometricStatus() async -> BiometricStatus {
+        (try? await service.biometricStatus()) ?? .unavailable
+    }
+
     /// Does not wait for an opening that is still running; that one locks the vault again when it finishes.
     /// The task runs outside the main actor and ends when the keys are wiped.
     func lock() -> Task<Void, Never> {
