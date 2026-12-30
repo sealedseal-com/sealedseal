@@ -48,6 +48,15 @@ The weakest point is the password, not the cipher. Hence a slow, memory-hard der
 - Video: AVFoundation lets the app supply the player's data through a resource loader delegate, including the requested byte offset, so the app can decrypt only the chunks the player asks for. Sources: [AVAssetResourceLoader](https://developer.apple.com/documentation/avfoundation/avassetresourceloader), [requestedOffset](https://developer.apple.com/documentation/avfoundation/avassetresourceloadingdatarequest/requestedoffset). How this behaves with encrypted chunks and seeking is not verified; it is an up-front spike.
 - Photos and text are decoded from memory.
 
+### The exception for sharing to another app
+
+Decision of the owner of 30 December 2026: when the user shares files out of the vault on iPhone and iPad, the app may make a temporary readable copy on the disk. The share sheet gives other apps, Photos and AirDrop files, and large videos do not fit into memory. The user has just confirmed that the files leave the vault, so the copy adds a risk only for the time it exists. The rules in section 5 of the specification keep that time short. The rest of the vault is not affected, and the Mac does not need the exception.
+
+- **When to delete.** The system does not say when another app has finished reading. The sheet reports the end of a service, but an app may open the file a moment later, hence 10 seconds. A deleted file stays readable for whoever has it open.
+- **Lock.** By default the vault locks as soon as the app is left, which people do during a long AirDrop. Deleting at once would break the transfer, waiting for its end could last forever. So the copy survives a lock only when a service has asked for the files, and 2 minutes at most. In the background the system usually gives less time, and that limit always wins, because a suspended app can delete nothing.
+- **Protection.** `FileProtectionType.complete` makes the copy unreadable soon after the device is locked, which also ends a transfer that is still running.
+- Not verified on a device: when the sheet reports the end for each service, and whether the system respects leaving out the share extension of SealedSeal.
+
 ## 6. Screen and audio sharing
 
 The first idea was to keep playback local by redirecting audio back to the device. That is not possible on iPhone and iPad: an Apple engineer confirms there is no reliable way for an app to disconnect its audio from an AirPlay route; only the user can change it. Source: [Apple Developer Forums, thread 810035](https://developer.apple.com/forums/thread/810035). Turning off external playback on the player stops the picture but, per reports in the same thread, not the audio.

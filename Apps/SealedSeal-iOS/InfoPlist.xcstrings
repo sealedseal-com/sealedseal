@@ -17,6 +17,23 @@
           }
         }
       }
+    },
+    "NSPhotoLibraryAddUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fotky a videa sdílené z trezoru se dají uložit do Fotek."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photos and videos you share from the vault can be saved to Photos."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

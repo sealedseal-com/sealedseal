@@ -69,7 +69,7 @@ All data is encrypted with one random 256-bit vault key that never leaves a devi
 
 ### What must never happen
 
-- Readable data or a key anywhere outside the running app's memory: temporary files, system previews, the clipboard, logs. The app itself has a single exception, copying a new recovery key, described below. The system may make a short-lived readable copy while it hands a shared file to the share extension, see section 5.
+- Readable data or a key anywhere outside the running app's memory: temporary files, system previews, the clipboard, logs. The app itself has two exceptions: copying a new recovery key, described below, and a temporary copy of files the user shares to another app on iPhone and iPad, see *Sharing to another app* in section 5. The system may make a short-lived readable copy while it hands a shared file to the share extension, see section 5.
 - Readable file names, folder names or thumbnails on the iCloud side.
 
 **Copying a new recovery key:** a button next to a newly created recovery key, at setup and after a replacement, copies it to the clipboard, for example for a password manager. Contents, names and the password never get there.
@@ -178,7 +178,7 @@ Everything is displayed from memory; no readable form is ever written to disk.
 - The original stays where it was. The sheet advises keeping it until the file is in the vault.
 - Nothing is saved while the screen or audio is shared, as far as the system tells the extension; when the sharing starts later, the current file is cancelled.
 - A file that cannot be added to the vault, because it is damaged, comes from a newer version or there is not enough space, is never deleted. The app says how many such files there are and what to do, once until something changes.
-- While the system hands a file to the extension, it may make a readable copy for a short time. This is the only exception from the rule about readable data on the disk that the system decides about; the app never makes, moves or keeps such a copy.
+- While the system hands a file to the extension, it may make a readable copy for a short time. This is the only exception from the rule about readable data on the disk that the system decides about; on the way into the vault the app never makes, moves or keeps such a copy.
 
 ### Exporting from the vault
 
@@ -186,6 +186,16 @@ Everything is displayed from memory; no readable form is ever written to disk.
 - iPhone and iPad: to Files, to Photos or through the share sheet.
 - Mac: a save dialog or dragging out of the window.
 - No "Open in another app" without an export, and no vault content on the clipboard.
+
+#### Sharing to another app on iPhone and iPad
+
+- Share… is in the menu of a file and in the header of an open file. It takes one or several files, not folders. The warning comes once for all of them.
+- After the warning is confirmed the app checks the free space, downloads what is only in iCloud and decrypts the files, with progress and Cancel. Then the share sheet of the system opens with the original names. Saving to Photos and to Files, AirDrop and other apps work through it. Copying to the clipboard and SealedSeal itself are not offered in it.
+- For this purpose only, readable copies of the chosen files are on the disk for a short time: in one folder of their own inside the container of the app, unreadable while the device is locked (`FileProtectionType.complete`, set before the first byte is written) and excluded from backups. They are never in the directory shared with the share extension or in logs.
+- The copies are deleted at once when the user cancels, when anything fails and when the sheet closes without sharing; 10 seconds after the sheet reports success, because the other app may take a file over only then. Whoever has a file open at that moment can still read it to the end.
+- A lock of the vault stops the decryption, closes the sheet and deletes the copies at once. Only when the user has already chosen a service in the sheet do they stay until the sheet reports the end, for 2 minutes at most, so that a running transfer is not cut off. In the background the sheet then stays open under the cover until the return to the app.
+- In the background the copies stay only as long as the system lets the app run, usually well under a minute; before it is suspended they are deleted. If the app ends meanwhile, they are deleted at its next launch before anything else.
+- Covering the window alone deletes nothing. While the screen or audio is shared the vault is locked, so nothing can be shared out. AirDrop started by the user here is a transfer of a file and does not count as sharing the screen or audio.
 
 ## 6. Locking and protection while sharing
 
@@ -227,6 +237,7 @@ The vault locks itself according to its settings and does not unlock while the d
 **What the app does not protect against** (accepted gaps):
 
 - On Mac the app cannot reliably detect that another app records the screen or shares it, for example in a video call. The vault then stays open and whoever sees the recording or the call sees its content. Lock the vault before sharing the screen.
+- While files are being shared to another app on iPhone and iPad, a readable copy of them is on the disk, see section 5. Whoever controls the unlocked device or the system at that moment can read it, and if the app is ended by force, the copy stays until its next launch. Nothing protects the files once another app has them.
 - The app cannot detect iPhone Mirroring to a Mac. This is left as is, because it involves the user's own Mac.
 
 ## 7. UX and visual design

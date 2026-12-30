@@ -13,6 +13,7 @@ struct MainWindowView: View {
     /// Opens the settings on iPhone and iPad; the Mac has them in the menu of the app.
     var onSettings: (() -> Void)?
     @Environment(\.isNarrow) private var isNarrow
+    @Environment(ShareOut.self) private var shareOut: ShareOut?
     @State private var prompt: Prompt?
     @State private var isChoosingFiles = false
     #if os(macOS)
@@ -77,13 +78,13 @@ struct MainWindowView: View {
             }
         }
         // Results of longer work wait until the user finishes what is open.
-        .sheet(isPresented: .constant(prompt == nil && model.importOutcome != nil)) {
+        .sheet(isPresented: .constant(!isBusy && model.importOutcome != nil)) {
             if let outcome = model.importOutcome { ImportOutcomeView(model: model, outcome: outcome) }
         }
         .alert(
             Text(.mainWindow("Something went wrong")),
             isPresented: Binding(
-                get: { prompt == nil && model.importOutcome == nil && model.notImportedCount > 0 },
+                get: { !isBusy && model.importOutcome == nil && model.notImportedCount > 0 },
                 set: { if !$0 { model.notImportedCount = 0 } }),
             presenting: model.notImportedCount
         ) { _ in
@@ -95,7 +96,7 @@ struct MainWindowView: View {
             Text(model.problem?.title ?? .mainWindow("Something went wrong")),
             isPresented: Binding(
                 get: {
-                    prompt == nil && model.importOutcome == nil && model.notImportedCount == 0 && model.problem != nil
+                    !isBusy && model.importOutcome == nil && model.notImportedCount == 0 && model.problem != nil
                 },
                 set: { if !$0 { model.problem = nil } }),
             presenting: model.problem
@@ -109,6 +110,8 @@ struct MainWindowView: View {
         .onDisappear { savePanel?.cancel(nil) }
         #endif
     }
+
+    private var isBusy: Bool { prompt != nil || shareOut?.step != nil }
 
     private var currentFolder: FileID? { model.currentFolder?.id }
 

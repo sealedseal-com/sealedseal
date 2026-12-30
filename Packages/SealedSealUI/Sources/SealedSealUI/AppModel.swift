@@ -45,6 +45,8 @@ public final class AppModel {
     /// The part of the settings about the password and the recovery key.
     public let keys: KeySettingsModel
     let sync: SyncModel
+    /// Used only on iPhone and iPad.
+    let shareOut: ShareOut
     /// Locks after inactivity; the app sets it when it starts. Call its `registerActivity` for a use of the app that is
     /// not an event of the system.
     public var autoLock: AutoLock? {
@@ -72,7 +74,10 @@ public final class AppModel {
         self.init(service: service, sharingSource: sharingSource, clipboard: RecoveryKeyClipboard())
     }
 
-    init(service: any VaultService, sharingSource: any SharingSource, clipboard: RecoveryKeyClipboard) {
+    init(
+        service: any VaultService, sharingSource: any SharingSource, clipboard: RecoveryKeyClipboard,
+        copies: ReadableCopies = .standard
+    ) {
         self.service = service
         self.clipboard = clipboard
         let sharing = SharingGuard(source: sharingSource)
@@ -80,8 +85,10 @@ public final class AppModel {
         gate = VaultGate(service: service) { sharing.refresh() }
         keys = KeySettingsModel(service: service, clipboard: clipboard)
         sync = SyncModel(service: service)
+        shareOut = ShareOut(service: service, copies: copies)
         sync.onCatalogChange = { [weak self] in await self?.vaultDidChange() }
         sync.onProgress = { [weak self] in await self?.contentDidMove() }
+        shareOut.onLocked = { [weak self] in self?.beginLocking() }
         sharing.start { [weak self] in self?.beginLocking() }
     }
 
@@ -132,6 +139,7 @@ public final class AppModel {
         if case .unlocked = phase { mayAskByItself = !isByHand }
         keys.vaultDidLock()
         sync.vaultDidLock()
+        shareOut.vaultDidLock()
         isShowingSettings = false
         switch phase {
         case .unlocked(let browser):

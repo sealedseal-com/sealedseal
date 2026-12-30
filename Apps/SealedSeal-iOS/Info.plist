@@ -16,6 +16,9 @@
 	<!-- Localized in InfoPlist.xcstrings. -->
 	<key>NSFaceIDUsageDescription</key>
 	<string>Face ID unlocks the vault without typing the password.</string>
+	<!-- Saving a shared file to Photos from the share sheet; also in InfoPlist.xcstrings. -->
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Photos and videos you share from the vault can be saved to Photos.</string>
 	<!-- Items dragged within the window; see VaultItemsDrag. -->
 	<key>UTExportedTypeDeclarations</key>
 	<array>

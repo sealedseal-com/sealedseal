@@ -76,6 +76,7 @@ public struct ViewerView: View {
                 statusLabel.fixedSize()
                 MemoryLabel().fixedSize()
             }
+            ShareButton(entry: model.entry) { model.pause() }
             if let keepSwitch = model.keepSwitch { keepMenu(keepSwitch) }
         }
     }
