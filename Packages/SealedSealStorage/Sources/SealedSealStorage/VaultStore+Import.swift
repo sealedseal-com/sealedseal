@@ -50,9 +50,11 @@ extension VaultStore {
         if isInCloud { try checkFreeSpace(for: found, isDownloaded: false) }
         let access = try await beginAccess(to: source, isInCloud: isInCloud, phase: phase)
         defer { access.end() }
-        let source = access.url
         // Only now, because a download may change the file or put another one in its place.
-        let state = try SourceState(of: source)
+        let state = try SourceState(of: access.url)
+        // The caller may delete the file at `source` after the import, so a file moved from there is not followed:
+        // another one may be there now. From here on only `source` is read and compared.
+        guard (try? SourceState(of: source)) == state else { throw StorageError.sourceChanged }
         try checkFreeSpace(for: state, isDownloaded: true)
         // Both before sealing, after which the source is checked for changes.
         let originalDate =

@@ -81,6 +81,19 @@ import Testing
         try await expectNothingAdded(to: store)
     }
 
+    /// The app may delete the file at the chosen place after the import, so it must be the imported one.
+    @Test(arguments: [true, false]) func sourceMovedDuringDownloadIsRefused(isReplaced: Bool) async throws {
+        let moved = source.deletingLastPathComponent().appending(path: "moved.txt")
+        let cloud = FakeCloud(movedTo: moved) { [source] _ in
+            try FileManager.default.moveItem(at: source, to: moved)
+            if isReplaced { try Data(count: 2500).write(to: source) }
+        }
+        let store = try vault.open(sourceAccess: cloud)
+        await #expect(throws: StorageError.sourceChanged) { try await store.importFile(at: source) }
+        #expect(cloud.endCount == 1)
+        try await expectNothingAdded(to: store)
+    }
+
     @Test func failedDownloadHasItsOwnError() async throws {
         let offline = NSError(domain: NSCocoaErrorDomain, code: 256, userInfo: [NSFilePathErrorKey: source.path])
         let full = NSError(
@@ -205,14 +218,17 @@ import Testing
 /// `download` replaces the work of the cloud service; what it throws is the failure of the download.
 private final class FakeCloud: SourceAccess {
     private let isInCloud: Bool
+    private let movedTo: URL?
     private let download: @Sendable (@Sendable (Double) -> Void) async throws -> Void
     private let begins = Atomic(0)
     private let ends = Atomic(0)
 
     init(
-        isInCloud: Bool = true, download: @escaping @Sendable (@Sendable (Double) -> Void) async throws -> Void
+        isInCloud: Bool = true, movedTo: URL? = nil,
+        download: @escaping @Sendable (@Sendable (Double) -> Void) async throws -> Void
     ) {
         self.isInCloud = isInCloud
+        self.movedTo = movedTo
         self.download = download
     }
 
@@ -224,6 +240,6 @@ private final class FakeCloud: SourceAccess {
     func begin(_ source: URL, onDownload: @escaping @Sendable (Double) -> Void) async throws -> AccessedSource {
         begins.add(1, ordering: .acquiringAndReleasing)
         try await download(onDownload)
-        return AccessedSource(url: source) { self.ends.add(1, ordering: .acquiringAndReleasing) }
+        return AccessedSource(url: movedTo ?? source) { self.ends.add(1, ordering: .acquiringAndReleasing) }
     }
 }

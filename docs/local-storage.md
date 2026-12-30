@@ -41,7 +41,7 @@ The folder tree is not in the database. It is built in memory from the decrypted
 
 1. The name, type and target folder are checked. For a source that is only in the cloud, so is the free space, including the space for its download when it is on the volume of the vault.
 2. A coordinated read of the source begins (`NSFileCoordinator`) and lasts until the import ends, so programs that coordinate their writes wait. A source that is only in the cloud is downloaded first, see below. Cancelling the import or closing the vault ends the waiting.
-3. The state of the source (size, date and identity) is remembered, only now because a download changes it. The free space is checked and a locked staging directory is created.
+3. The state of the source (size, date and identity) is remembered, only now because a download changes it. If the source was moved or replaced while waiting, the import fails. The free space is checked and a locked staging directory is created.
 4. The original date is read from the source, see below. Missing or damaged metadata never stop the import.
 5. A thumbnail is made of the source and sealed in memory, see below. A file from which none can be made is imported without it.
 6. The source is read by chunks. Each one is sealed in memory and written to staging. The source is only ever read.
