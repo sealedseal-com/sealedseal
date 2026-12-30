@@ -2,6 +2,7 @@
 import Foundation
 import SealedSealCore
 import SealedSealInMemoryVault
+import SwiftUI
 import Testing
 
 @testable import SealedSealUI
@@ -28,6 +29,38 @@ struct ViewerRenderings {
             for isNarrow in [false, true] {
                 for isFullScreen in entry.name.hasSuffix(".mov") ? [false, true] : [false] {
                     try await render(entry, of: items, in: vault, isNarrow: isNarrow, isFullScreen: isFullScreen)
+                }
+            }
+        }
+    }
+
+    /// `AVPlayerLayer` is not drawn here, so the controls are also shown over a white picture.
+    @Test func videoOnPhone() async throws {
+        let opened = try await VideoLayoutTests.openVideo(await VideoViewerTests.video.value)
+        await opened.load()
+        guard case .video(let video) = opened.content else { throw ViewerProblem.unreadable }
+        video.controls.show()
+        video.isMuted = true
+        for phone in PhoneSize.all {
+            let view = Color.white.overlay { FullScreenControlsView(model: video) {} }.environment(\.isTouch, true)
+            try await OffscreenRenderer.render(
+                view.transaction { $0.disablesAnimations = true }, named: "phone-\(phone.name)-white", size: phone.safe,
+                languages: ["cs"]
+            ) { video.isReady }
+            for state in ["window", "full-screen", "full-screen-controls"] {
+                for language in ["en", "cs"] {
+                    let viewer = try await VideoLayoutTests.openVideo(await VideoViewerTests.video.value)
+                    viewer.isFullScreen = state != "window"
+                    try await OffscreenRenderer.render(
+                        VideoLayoutTests.phone(viewer, phone), named: "phone-\(phone.name)-\(state)", size: phone.safe,
+                        languages: [language]
+                    ) {
+                        guard case .video(let video) = viewer.content, video.isReady, viewer.status != nil else {
+                            return false
+                        }
+                        if state.hasSuffix("controls") { video.controls.show() }
+                        return true
+                    }
                 }
             }
         }

@@ -5,7 +5,9 @@ import SwiftUI
 /// An open file: the way back, the content and the controls for its type.
 public struct ViewerView: View {
     @Bindable private var model: ViewerModel
+    @Environment(\.isTouch) private var isTouch
     @Environment(\.isNarrow) private var isNarrow
+    @Environment(\.verticalSizeClass) private var heightClass
 
     public init(model: ViewerModel) {
         self.model = model
@@ -36,16 +38,18 @@ public struct ViewerView: View {
         .onDisappear { model.leave() }
     }
 
+    /// iPhone in landscape, where every row takes a lot of the content.
+    private var isLow: Bool { isTouch && heightClass == .compact }
+
     @ViewBuilder private var header: some View {
         VStack(alignment: .leading, spacing: 4) {
             headerRow
-            if isNarrow {
-                MemoryLabel()
-                statusLabel.padding(.horizontal, 10)
-            }
+            if isNarrow, !isLow { statusLabel.padding(.horizontal, 10) }
         }
         .padding(.horizontal, isNarrow ? 8 : 20)
-        .padding(.vertical, 12)
+        .padding(.vertical, isLow ? 0 : isTouch ? 4 : 12)
+        // One row has to be enough also for large text.
+        .dynamicTypeSize(...(isLow ? DynamicTypeSize.accessibility1 : .accessibility5))
     }
 
     private var headerRow: some View {
@@ -72,10 +76,7 @@ public struct ViewerView: View {
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
             // At their full width, so that a long name is shortened first.
-            if !isNarrow {
-                statusLabel.fixedSize()
-                MemoryLabel().fixedSize()
-            }
+            if !isNarrow || isLow { statusLabel.fixedSize().padding(.trailing, isNarrow ? 8 : 0) }
             if let keepSwitch = model.keepSwitch { keepMenu(keepSwitch) }
         }
     }
@@ -140,20 +141,6 @@ public struct ViewerView: View {
                 ControlBar(entry: model.entry) { EmptyView() }
             }
         }
-    }
-}
-
-/// The only protection label that is always true here: nothing is known about where the picture or sound goes.
-/// It never lies over the content: it is in the header, in full screen among the controls that hide.
-struct MemoryLabel: View {
-    var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "lock").foregroundStyle(Theme.Colors.accent)
-            Text(.viewers("Decrypted only in memory"))
-        }
-        .font(Theme.Fonts.caption)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
     }
 }
 

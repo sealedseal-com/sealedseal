@@ -57,28 +57,9 @@ import Testing
         try #require(video.isReady)
         let view = VideoView(model: video, isFullScreen: .constant(false)) { EmptyView() }
         let pixels = try Pixels(of: host(view, width: 900, height: 600))
-        // The volume slider is full; the label above the picture has the accent color too.
+        // The volume slider is full.
         #expect(accentRows(pixels).contains { $0 > 0.8 })
         #expect(!pixels.all.contains { $0.blue > 0.8 && $0.red < 0.3 && $0.green < 0.6 })
-        model.close()
-    }
-
-    @Test func labelDoesNotCoverPageOfPDF() async throws {
-        let model = try await openViewer("a.pdf", ViewerContentTests.pdf(pages: 1))
-        // The view loads the file again when it appears.
-        let host = host(ViewerView(model: model), width: 900, height: 700)
-        var shown: NSView?
-        for _ in 0..<1000 where shown == nil {
-            try await Task.sleep(for: .milliseconds(10))
-            host.layoutSubtreeIfNeeded()
-            if case .pdf(let pdf) = model.content { shown = pdf.view }
-        }
-        let view = try #require(shown)
-        let frame = view.convert(view.bounds, to: host)
-        let top = (host.isFlipped ? frame.minY : host.bounds.height - frame.maxY) / host.bounds.height
-        let rows = accentRows(try Pixels(of: host))
-        #expect(!rows.isEmpty)
-        #expect(rows.allSatisfy { $0 < top }, "\(top)")
         model.close()
     }
 
