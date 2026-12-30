@@ -1,6 +1,7 @@
 import Foundation
 import SealedSealCore
 import SealedSealStorage
+import SealedSealSync
 import SealedSealUI
 
 /// Runs the work and turns the errors of the lower packages into `VaultError`. A cancelled work stays cancelled.
@@ -26,6 +27,8 @@ extension VaultError {
             case let error as VaultError: error
             case let error as StorageError: Self.mapped(error)
             case let error as CoreError: Self.mapped(error)
+            // Only from a download of content. The state of the sync says what is wrong.
+            case let error as CloudError: error == .offline ? .notAvailableOffline : .contentNotLocal
             default: .storage(code: -1)
             }
     }

@@ -85,6 +85,16 @@ The interface asks for a thumbnail only when its row or tile is on the screen, a
 
 Files that are not uploaded, are open, or are still pinned are skipped. The cache limit counts only uploaded content that is not pinned and releases whole files from the least recently used one. With "keep everything local" nothing is released.
 
+A vault that does not synchronize keeps everything on every device. Once it synchronizes, the limit is 5 GB on iPhone and iPad; on the Mac everything stays by default, and without that option the limit is 20 GB.
+
+### Downloads
+
+- Files to be kept on this device wait in the table `downloads` and are downloaded whole, also while the vault is locked.
+- What a reader needs is requested from `SyncEngine.requestChunks` and only in memory: just those chunks are downloaded, before everything with a lower priority, and nothing is left in the queue when the reader stops waiting or the app ends. They belong to the cache.
+- Downloads leave at least 100 MB free on the device. When there is less, only they are paused.
+- A chunk that iCloud does not have is tried twice. It is then a damage, but only if the account and the zones are still those of the vault.
+- A reader without a connection gets an error after the second attempt, about a second later. Files to be kept wait for the network.
+
 ### Trash and permanent deletion
 
 Moving to the trash only changes the entry; the content stays. After 30 days, or on request, the item is deleted permanently with everything in it:
