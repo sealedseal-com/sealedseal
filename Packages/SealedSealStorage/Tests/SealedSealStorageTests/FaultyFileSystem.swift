@@ -24,6 +24,8 @@ final class FaultyFileSystem: FileSystem {
     private let fault: Fault?
     private let availableCapacity: Int64?
     private let counts = Mutex(Counts())
+    /// Runs before each move.
+    let beforeMove = Mutex<(@Sendable () -> Void)?>(nil)
 
     /// `availableCapacity` replaces the real free space.
     init(_ fault: Fault? = nil, availableCapacity: Int64? = nil) {
@@ -70,6 +72,7 @@ final class FaultyFileSystem: FileSystem {
 
     func move(_ source: URL, to target: URL) throws {
         try countOperation()
+        beforeMove.withLock { $0 }?()
         try base.move(source, to: target)
     }
 

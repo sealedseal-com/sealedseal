@@ -354,7 +354,7 @@ extension VaultStore {
 extension VaultStore {
     /// Creates the directory with all missing ones above it. Each new name is made durable, because the vault may
     /// soon hold the only copy of a file.
-    private static func createDirectories(_ url: URL, fileSystem: any FileSystem) throws {
+    static func createDirectories(_ url: URL, fileSystem: any FileSystem) throws {
         guard try !exists(url) else { return }
         let parent = url.deletingLastPathComponent()
         try createDirectories(parent, fileSystem: fileSystem)
@@ -371,7 +371,7 @@ extension VaultStore {
     }
 
     /// iCloud already holds the vault, and a backup would count against the quota twice.
-    private static func excludeFromBackup(_ root: URL) throws {
+    static func excludeFromBackup(_ root: URL) throws {
         var root = root
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
