@@ -133,7 +133,10 @@ extension VaultBrowser {
         }
         if let backgroundID { backgroundImport?.importDidEnd(backgroundID) }
         // After a lock nobody can be asked, so the originals stay.
-        guard !isLocked else { return }
+        guard !isLocked else {
+            if isImportInterrupted { onUnreportedFiles(outcome.failures.count) }
+            return
+        }
         importProgress = nil
         if !outcome.originals.isEmpty || !outcome.failures.isEmpty {
             // The user may not have decided about an earlier import yet.
@@ -156,6 +159,16 @@ extension VaultBrowser {
         guard importProgress != nil, currentImport?.isCancelled != true else { return }
         isImportInterrupted = true
         currentImport?.cancel()
+    }
+
+    /// What a lock would hide from the user. A running import adds the rest when it ends.
+    var unreportedFileCount: Int {
+        var count = notImportedCount
+        if importProgress != nil, isImportInterrupted { count += importQueue.count }
+        if let failures = importOutcome?.failures, failures.contains(where: { $0.error == .importInterrupted }) {
+            count += failures.count
+        }
+        return count
     }
 
     /// Ends the question after an import; the originals stay where they are.
@@ -200,6 +213,7 @@ extension VaultBrowser {
                 outcome.failures.append(ImportFailure(fileName: name, error: .importInterrupted))
             }
         } catch VaultError.locked {
+            if isImportInterrupted { outcome.failures.append(ImportFailure(fileName: name, error: .importInterrupted)) }
             report(VaultError.locked)
         } catch {
             outcome.failures.append(ImportFailure(fileName: name, error: VaultError(error)))

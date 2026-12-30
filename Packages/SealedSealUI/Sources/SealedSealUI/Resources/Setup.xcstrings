@@ -1,22 +1,42 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Unlock with Face ID" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odemknout pomocí Face ID"
+          }
+        }
+      }
+    },
+    "Unlock with the password" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odemknout pomocí hesla"
+          }
+        }
+      }
+    },
+    "Unlock with Touch ID" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odemknout pomocí otisku prstu"
+          }
+        }
+      }
+    },
     "Unlock the vault" : {
       "localizations" : {
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Odemknout trezor"
-          }
-        }
-      }
-    },
-    "Unlock with %@" : {
-      "localizations" : {
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Odemknout pomocí %@"
           }
         }
       }

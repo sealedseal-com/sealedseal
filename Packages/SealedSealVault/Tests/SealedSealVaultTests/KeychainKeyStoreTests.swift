@@ -7,7 +7,7 @@ import Testing
 @testable import SealedSealVault
 
 /// Only the values given to the Keychain and the meaning of its answers. The Keychain itself is never called.
-@Suite struct KeychainKeyStoreTests {
+@Suite(.timeLimit(.minutes(5)), .watchdog) struct KeychainKeyStoreTests {
     private let vaultID = UUID()
 
     private func expectItem(_ query: [CFString: Any]) {

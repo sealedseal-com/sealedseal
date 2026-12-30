@@ -643,7 +643,7 @@ Rules:
 - Consumes: `VaultKey.thumbnailKey()`, `FileID`, `CoreError`
 - Produces: `public struct ThumbnailCipher: Sendable { public init(vaultKey: VaultKey); public func seal(_ image: Data, for id: FileID) throws -> Data; public func open(_ sealed: Data, for id: FileID) throws -> Data }`
 
-Phase 1 defines the thumbnail key but no format. The format, approved by the owner on 30 December 2026, follows the catalog entry: `version (1 byte = 1) ‖ nonce (12 random bytes) ‖ ciphertext ‖ tag (16 bytes)`, AES-256-GCM, AAD = ASCII `sealedseal/v1/thumbnail/` followed by the 16 bytes of the `FileID`. The file `thumbnail-v1.json` and the test that reads it wait until the format is frozen after the measurements with CloudKit (issue #27). The existing vectors in `format-v1.json` do not change.
+Phase 1 defines the thumbnail key but no format. The format, approved by the owner on 30 December 2026, follows the catalog entry: `version (1 byte = 1) ‖ nonce (12 random bytes) ‖ ciphertext ‖ tag (16 bytes)`, AES-256-GCM, AAD = ASCII `sealedseal/v1/thumbnail/` followed by the 16 bytes of the `FileID`. The frozen vector is `sealedThumbnail` in `format-v1.json` (#27) instead of a separate file `thumbnail-v1.json`.
 
 - [ ] **Step 1: Write the failing tests**
 
