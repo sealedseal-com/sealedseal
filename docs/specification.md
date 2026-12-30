@@ -185,6 +185,7 @@ Everything is displayed from memory; no readable form is ever written to disk.
 - Always a deliberate action with a warning that the file is leaving the vault.
 - iPhone and iPad: to Files, to Photos or through the share sheet.
 - Mac: a save dialog or dragging out of the window.
+- Mac, dragging out: one or several files, not folders. After the drop the app shows the same warning, once for the whole drag, and writes nothing before the answer. The files are decrypted straight to the place the other app gives, without a temporary copy, and stay in the vault, whatever keys are held. An existing file is never overwritten and an unfinished one is removed. After a lock nothing that was dragged is written any more. The picture of the drag and the data that comes with it contain neither names nor thumbnails; the other app gets the name only when it asks for it.
 - No "Open in another app" without an export, and no vault content on the clipboard.
 
 ## 6. Locking and protection while sharing
@@ -239,7 +240,15 @@ A modern, minimalist interface with the emphasis on Mac, where there is room for
 
 - Narrow window (iPhone, iPad in Split View): a single column with drill-down navigation into folders.
 - Wide window (iPad, Mac): the folder tree on the left, content on the right.
-- Works in portrait and landscape, and on iPad in multiple windows next to other apps.
+- Works in portrait and landscape, and on iPad in multiple windows next to other apps. An iPhone does not turn upside down. Turning the device keeps the open file and its state.
+- On iPhone in landscape an open file has the controls of a wide window, because the content needs the height.
+
+### Photos on iPhone and iPad
+
+- A photo always has the whole display, and the header and the controls lie over it. A tap hides them together with the status bar and the home indicator, another tap shows them; the photo does not move. A double tap zooms in and back out.
+- A swipe to the side shows the next or the previous photo of the folder and the picture follows the finger; at the first and the last one it springs back. A zoomed photo moves instead. Full screen stays while paging, also past a damaged photo.
+- At most one photo on each side is decrypted ahead, only in memory, with about the pixels of a display, and only when it is whole on this device and has at most 64 MB. Nothing is downloaded ahead. Paging further, leaving and locking let go of them.
+- With Reduce Motion the photo does not slide by itself. VoiceOver has actions for the controls and for the next and the previous photo.
 
 ### Principles
 
@@ -247,7 +256,7 @@ A modern, minimalist interface with the emphasis on Mac, where there is room for
 - Video in the player runs edge to edge and up to the toolbar, with no frame.
 - Full screen on iPhone and iPad starts with the video alone. A tap shows the controls over the picture and another tap hides them; the size of the video never changes with them. During playback they hide by themselves after 3 seconds without a touch, but not while a slider is held or with VoiceOver on. The volume is the one of the system.
 - Outside full screen the header and the controls of a video have one row each on an iPhone in landscape.
-- An open file shows in the header where it is stored. It never covers the content, and a full-screen video does not show it.
+- An open file shows in the header where it is stored. It never covers the content, except for a photo on iPhone and iPad until a tap hides it. In full screen it is not shown.
 - Unlocking must be fast (biometrics) so that strict locking is not a nuisance.
 - Messages are clear and say what the user should do (storage full, unsupported type, sharing active).
 
@@ -259,7 +268,8 @@ A modern, minimalist interface with the emphasis on Mac, where there is room for
 
 ### Locked screen
 
-- The same on iPhone, iPad and Mac: the seal with the metal door from the app icon (`assets/brand/lock-seal.svg`, 150 points wide) at the left edge of the column, the title and the form described in section 3.
+- The same on iPhone, iPad and Mac: the seal with the metal door from the app icon (`assets/brand/lock-seal.svg`, 150 points wide), the title and the form described in section 3.
+- On Mac the seal is at the left edge of the column. On iPhone and iPad it is in the middle of the whole display, or of the window on iPad, with the title and the form under it, and the cover shows it at the same place. When the form does not fit there, the seal first moves up.
 - In a low window, above the software keyboard or with large text the picture gets smaller, down to 48 points, so that the controls fit. VoiceOver skips it.
 
 The screens for iPhone (file list), the sharing warning, vault setup and settings have not been designed yet.

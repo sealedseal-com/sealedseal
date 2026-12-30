@@ -1104,6 +1104,72 @@
           }
         }
       }
+    },
+    "Export" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exportovat"
+          }
+        }
+      }
+    },
+    "%lld files will leave the vault" : {
+      "localizations" : {
+        "cs" : {
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld soubory opustí trezor"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld soubor opustí trezor"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld souborů opustí trezor"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld file will leave the vault"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files will leave the vault"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "The exported copies will not be encrypted. Anyone with access to them can read them." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exportované kopie nebudou zašifrované. Přečte je každý, kdo k nim bude mít přístup."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

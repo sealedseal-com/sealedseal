@@ -1,4 +1,5 @@
 import Foundation
+import SealedSealCore
 import SealedSealStorage
 import SealedSealUI
 
@@ -34,6 +35,13 @@ extension StoredVaultService {
         let isSynchronized = isSynchronized ?? (try? VaultStore.isSynchronized(at: root)) ?? false
         return Self.defaultConfiguration(
             isSynchronized: isSynchronized, isMac: isMac, keepsEverything: keepsEverything)
+    }
+
+    /// Also tells the interface, because the viewer releases a file without loading the list again.
+    func release(_ id: FileID, in store: VaultStore) async throws -> Int {
+        let stayingCount = try await mappingErrors { try await store.release(id) }
+        syncStatus.update { $0.cacheVersion += 1 }
+        return stayingCount
     }
 
     public func syncNow() async throws {

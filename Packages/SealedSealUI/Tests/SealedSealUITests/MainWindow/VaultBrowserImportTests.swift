@@ -58,6 +58,21 @@ import Testing
         #expect(outcome.failures.map(\.error) == [.unsupportedType, .sourceUnreadable])
     }
 
+    /// The list is loaded only at the end of the whole import.
+    @Test func totalGrowsWithEveryImportedFile() async throws {
+        let browser = try await makeBrowser()
+        browser.pauseUsageUpdates = { _ in await Task.yield() }
+        let files = try ["a.pdf", "b.txt", "c.txt"].map { try makeFile($0) }
+        let revision = browser.revision
+        await hooked.setBeforeImport { @MainActor number in
+            let expected = Int64((number - 1) * 100)
+            for await isDone in Observations({ browser.usage?.localBytes == expected }) where isDone { break }
+            #expect(browser.revision == revision)
+        }
+        await browser.importFiles(files, into: nil)
+        #expect(browser.usage == StorageUsage(vaultBytes: 300, localBytes: 300))
+    }
+
     @Test func originalsStayUnlessUserDecidesOtherwise() async throws {
         let browser = try await makeBrowser()
         let file = try makeFile("a.pdf")

@@ -46,7 +46,7 @@ public final class VaultBrowser {
     /// The whole folder tree in the order it is shown, each folder followed by its subfolders.
     public private(set) var folders: [FolderNode] = []
     public private(set) var items: [CatalogEntry] = []
-    public private(set) var usage: StorageUsage?
+    public internal(set) var usage: StorageUsage?
     /// Whether the vault synchronizes. Until then nothing in the window speaks of iCloud.
     public private(set) var isSynchronized = false
     /// The status of items and folders that were on the screen or selected. After a load the old one stays until the new one is known.
@@ -71,7 +71,17 @@ public final class VaultBrowser {
     public internal(set) var importProgress: ImportProgress?
     /// The finished import waiting for the user's decision about the originals.
     public internal(set) var importOutcome: ImportOutcome?
-    public internal(set) var isExporting = false
+    var runningExports = 0
+    public var isExporting: Bool { runningExports > 0 }
+    #if os(macOS)
+    /// The dragged files that wait for the answer of the user before they are written.
+    var exportQuestion: ItemsDrag?
+    @ObservationIgnored var waitingQuestions: [ItemsDrag] = []
+    /// The last drag from this window.
+    @ObservationIgnored var drag: ItemsDrag?
+    /// The names of the files dragged since the unlock. Another app may ask for one when another folder is already open.
+    @ObservationIgnored var draggedNames: [FileID: String] = [:]
+    #endif
 
     @ObservationIgnored let service: any VaultService
     @ObservationIgnored let thumbnails: Thumbnails
@@ -80,6 +90,13 @@ public final class VaultBrowser {
     @ObservationIgnored private let onLocked: () -> Void
     @ObservationIgnored private var anchor: FileID?
     @ObservationIgnored private var loadNumber = 0
+    /// The question for `usage` that runs now. There is never more than one, because each goes through all files.
+    @ObservationIgnored var usageQuery: Task<Void, any Error>?
+    /// Something has changed since the last question for `usage` began.
+    @ObservationIgnored var isUsageStale = false
+    @ObservationIgnored var usageUpdates: Task<Void, Never>?
+    /// Tests replace it.
+    @ObservationIgnored var pauseUsageUpdates: (Duration) async -> Void = VaultBrowser.sleep
     /// The items whose status is from after the last load.
     @ObservationIgnored var currentStatuses: Set<FileID> = []
     /// How many times each item is on the screen with its status. More than once while the list changes to the grid.
@@ -192,14 +209,14 @@ public final class VaultBrowser {
                 case .folder(let id): try await service.children(of: id)
                 case .trash: try await service.trash()
                 }
-            let newUsage = try await service.usage()
             let newIsSynchronized = try await service.isSynchronized()
+            guard number == loadNumber else { return }
+            try await loadUsage()
             // A newer load, or a lock, has replaced this one.
             guard number == loadNumber else { return }
             folders = newFolders
             location = newLocation
             items = newItems
-            usage = newUsage
             isSynchronized = newIsSynchronized
             isLoaded = true
             loadFailed = false
@@ -322,9 +339,13 @@ public final class VaultBrowser {
     /// Drops everything readable for good.
     func close() {
         isLocked = true
+        #if os(macOS)
+        refuseDrags()
+        #endif
         interruptImport()
         onUnreportedFiles(unreportedFileCount)
         loadNumber += 1
+        usageUpdates?.cancel()
         thumbnails.close()
         importQueue = []
         importProgress = nil

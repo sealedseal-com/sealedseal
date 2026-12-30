@@ -49,8 +49,8 @@ extension VaultBrowser {
     /// Writes a readable copy of one file outside the vault; the interface warns first.
     public func export(_ id: FileID, to target: URL) async {
         guard !isExporting else { return }
-        isExporting = true
-        defer { isExporting = false }
+        runningExports += 1
+        defer { runningExports -= 1 }
         do { try await service.export(id, to: target) } catch { report(error) }
     }
 
