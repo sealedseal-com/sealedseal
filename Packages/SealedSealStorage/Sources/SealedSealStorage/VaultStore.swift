@@ -57,6 +57,8 @@ public actor VaultStore {
     var unreadableRecords: Set<String>
     /// Changes applied by an `applyInbox` that then failed.
     var unreportedChanges = CatalogChanges()
+    /// Files the user wanted to release before they were checked, which are then checked first.
+    var refusedReleases: Set<FileID> = []
     private var database: Database?
     private var key: VaultKey?
 
@@ -92,10 +94,13 @@ public actor VaultStore {
 
     /// Stores the header after a change of the password or of the recovery key.
     ///
-    /// Throws `StorageError.wrongVaultKey` for a header of another vault, which could never unlock this one.
+    /// Throws `StorageError.wrongVaultKey` for a header of another vault, which could never unlock this one, and
+    /// `.headerIsSynchronized` when the change would not reach the other devices.
     public func replaceHeader(_ header: VaultHeader) throws {
         let database = try openDatabase()
         try database.transaction {
+            // Here, because the sync may start while the new header is being made.
+            guard try !Self.isHeaderSynchronized(in: database) else { throw StorageError.headerIsSynchronized }
             do {
                 guard try Self.header(in: database)?.vaultID == header.vaultID else {
                     throw StorageError.wrongVaultKey
@@ -166,17 +171,21 @@ public actor VaultStore {
 
 extension VaultStore {
     /// Creates an empty vault. `vaultKey` must be the one `header` wraps; this cannot be checked here.
+    ///
+    /// With `account` it is a vault that already is in iCloud of this account and whose catalog will arrive from there.
+    /// Until then, items whose folder has not arrived are hidden instead of shown in the root.
     public static func create(
-        at root: URL, header: VaultHeader, vaultKey: VaultKey, configuration: StorageConfiguration
+        at root: URL, header: VaultHeader, vaultKey: VaultKey, configuration: StorageConfiguration,
+        joining account: String? = nil
     ) throws -> VaultStore {
         try create(
-            at: root, header: header, vaultKey: vaultKey, configuration: configuration,
+            at: root, header: header, vaultKey: vaultKey, configuration: configuration, joining: account,
             environment: StorageEnvironment())
     }
 
     static func create(
         at root: URL, header: VaultHeader, vaultKey: VaultKey, configuration: StorageConfiguration,
-        environment: StorageEnvironment
+        joining account: String? = nil, environment: StorageEnvironment
     ) throws -> VaultStore {
         try createDirectories(root.absoluteURL, fileSystem: environment.fileSystem)
         try excludeFromBackup(root)
@@ -191,12 +200,13 @@ extension VaultStore {
             }
             // `Self`, because older compilers would take the constant below for it.
             try Self.store(header, in: database)
+            if let account { try Self.startJoining(account, in: database) }
             return Session(handleLock: ChunkStore(root: root, fileSystem: environment.fileSystem).lockHandle())
         }
         let store = VaultStore(
             root: root, database: database, vaultKey: vaultKey, configuration: configuration,
             environment: environment, session: session,
-            contents: (CatalogIndex(), []))
+            contents: (CatalogIndex(hidesOrphans: account != nil), []))
         store.applyCacheLimitAfterReading()
         return store
     }
@@ -288,7 +298,7 @@ extension VaultStore {
         }
         // Entries of another version say nothing about the key, so they must not hide that it opens none of the others.
         guard refusedCount == 0 || openedCount > 0 else { throw StorageError.wrongVaultKey }
-        return (CatalogIndex(entries), unreadable)
+        return (CatalogIndex(entries, hidesOrphans: try joiningState(in: database) != nil), unreadable)
     }
 
     private static func storedChunks(in database: Database) throws -> [FileID: Set<Int>] {
@@ -329,10 +339,15 @@ extension VaultStore {
     }
 
     static func store(_ header: VaultHeader, in database: Database) throws {
+        try database.run(
+            "INSERT OR REPLACE INTO meta (key, value) VALUES ('header', ?)", [.blob(try encoded(header))])
+    }
+
+    /// As it is stored here and in iCloud.
+    public static func encoded(_ header: VaultHeader) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
-        try database.run(
-            "INSERT OR REPLACE INTO meta (key, value) VALUES ('header', ?)", [.blob(try encoder.encode(header))])
+        return try encoder.encode(header)
     }
 }
 

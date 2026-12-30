@@ -204,6 +204,32 @@ import UniformTypeIdentifiers
         try await waitUntil { (try? showsSample(items)) == false }
     }
 
+    /// The sync shows the items first; their thumbnails arrive later and change nothing in the catalog.
+    @Test(arguments: [false, true]) func lateThumbnailIsShown(isGrid: Bool) async throws {
+        let vault = InMemoryVaultService(password: "made up")
+        let model = AppModel(service: vault)
+        await model.start()
+        guard case .locked(let unlock) = model.phase else { return #expect(Bool(false)) }
+        unlock.password = "made up"
+        await unlock.submit()
+        guard case .unlocked(let browser) = model.phase else { return #expect(Bool(false)) }
+        let file = try await vault.addFile(named: "a.mov", content: Data([1]))
+        var state = SyncState()
+        (state.phase, state.catalogVersion) = (.fetching, 1)
+        vault.setSyncState(state)
+        try await waitUntil { browser.items.count == 1 }
+        let items = host(MainWindowView(model: browser, layout: .constant(isGrid ? .grid : .list)))
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(try !showsSample(items))
+        let revision = browser.revision
+
+        await vault.setThumbnail(try Self.thumbnail(), of: file.id)
+        state.thumbnailVersion = 1
+        vault.setSyncState(state)
+        try await waitUntil { (try? showsSample(items)) == true }
+        #expect(browser.revision == revision)
+    }
+
     private struct CoverFollowing: ViewModifier {
         let model: AppModel
         func body(content: Content) -> some View { content.modifier(PrivacyCover(model: model)) }

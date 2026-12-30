@@ -50,6 +50,12 @@ public struct VaultHeader: Sendable, Equatable, Codable {
         wrappedByRecovery.count != Self.wrappedLength
     }
 
+    /// Whether some part is damaged in a way that can be seen without the password. `false` does not mean that the
+    /// header is intact.
+    public var isVisiblyDamaged: Bool {
+        !kdf.isValid || wrappedByPassword.count != Self.wrappedLength || isRecoveryPartDamaged
+    }
+
     init(version: UInt8, vaultID: UUID, kdf: KDFParameters, wrappedByPassword: Data, wrappedByRecovery: Data) {
         self.version = version
         self.vaultID = vaultID

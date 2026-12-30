@@ -42,7 +42,7 @@ All data is encrypted with one random 256-bit vault key that never leaves a devi
 1.  Vault key: 256 random bits, created when the vault is set up.
 2.  Separate keys for the catalog, the thumbnails and each individual file are derived from it.
 3.  The vault key is stored wrapped twice: with a key derived from the password and with the recovery key. Both wrapped forms live in CloudKit.
-4.  Recovery key: 256 random bits, shown once at setup to be written down, printed or copied. In the settings it can be replaced by a new one after entering the password; the old one then stops working. The app offers this by itself when the stored recovery part is damaged.
+4.  Recovery key: 256 random bits, shown once at setup to be written down, printed or copied. In the settings it can be replaced by a new one after entering the password; the old one then stops working. The app offers this by itself when the stored recovery part is damaged. Until iCloud confirms a change of the password or of the recovery key, the settings and the screen with the new key say that the old one must be kept too; when another device made a change earlier, they say that the one made here is not valid.
 5.  Each device can also keep a copy of the vault key in its Keychain, not synced, bound to the current biometric enrollment and the device passcode. It is stored only when the user turns on unlocking with biometrics, one for each vault.
 
 ### Unlocking
@@ -69,7 +69,7 @@ All data is encrypted with one random 256-bit vault key that never leaves a devi
 
 ### What must never happen
 
-- Readable data or a key anywhere outside the running app's memory: temporary files, system previews, the clipboard, logs. The single exception is copying a new recovery key, described below.
+- Readable data or a key anywhere outside the running app's memory: temporary files, system previews, the clipboard, logs. The app itself has a single exception, copying a new recovery key, described below. The system may make a short-lived readable copy while it hands a shared file to the share extension, see section 5.
 - Readable file names, folder names or thumbnails on the iCloud side.
 
 **Copying a new recovery key:** a button next to a newly created recovery key, at setup and after a replacement, copies it to the clipboard, for example for a password manager. Contents, names and the password never get there.
@@ -109,8 +109,11 @@ Local copies are stored in the same encrypted form as in CloudKit and are decryp
 - Uploads and downloads run chunk by chunk and resume where they stopped after an interruption.
 - A file appears as complete on other devices only after all its chunks have been uploaded.
 - Progress is visible on each item; large transfers continue in the background as far as the system allows.
+- The sync runs by itself: after a change on this device, after a silent notification from iCloud, when the app starts or becomes active, when the connection returns, and at the latest after 15 minutes. Notifications come only for changes of items, so a change of the password or of the recovery key alone arrives for one of the other reasons. The sync runs also while the vault is locked; what needs the key waits for the unlock.
+- iPhone and iPad: when more than 50 MB waits after an import, the system lets the upload go on after the app is left and shows its progress, only with sizes and never with names. When the system or the user ends it, the upload pauses and continues at the next return to the app; nothing is lost. On the Mac transfers run while the app runs.
 - When iCloud storage is full, the app says so clearly and pauses uploading; nothing is discarded.
 - An interrupted sync must never lead to silent data loss.
+- When the vault was removed from iCloud or another account is signed in, nothing is sent until the user decides in the settings: upload the vault again, keep it only on this device, or use the new account. Each choice is confirmed after an explanation of its consequences, and none deletes anything from the device. Files whose content is neither in iCloud nor complete on the device are listed there.
 
 ### On the device or only in iCloud
 
@@ -138,7 +141,7 @@ The vault is a tree of folders holding files of four types; each type opens in a
 - A folder is shown as a list or as a grid of thumbnails.
 - Actions on an item: open, pin to the device or release, rename, move, export, delete.
 - Status on every item: on device, pinned, in iCloud only, waiting for upload, transfer in progress with a percentage.
-- Vault trash: deleted items are removed permanently after 30 days.
+- Vault trash: deleted items are removed permanently after 30 days. On a device that is loading the vault from iCloud for the first time, folders cannot be deleted permanently until everything has arrived.
 
 ### Viewers
 
@@ -153,6 +156,8 @@ Everything is displayed from memory; no readable form is ever written to disk.
 
 **Damaged video:** the healthy part plays and a message says that a part of the file is damaged. The player skips the time that depends on the damaged data, up to the next key frame. A chunk that fails authentication is never used. When the index of the video is damaged, nothing can be played and only a message is shown.
 
+**Video that does not play now:** the app says that a file is damaged only when a chunk failed authentication or the content cannot be decoded. When the player gives up for another reason, for example because the device plays no sound at the moment, the video stays open at its place, and a message asks to check the sound output and offers to try again. While content is on its way from iCloud, the app waits for it, however long it takes, and shows no such message.
+
 ### Importing into the vault
 
 - iPhone and iPad: pick from Photos, pick from Files, and a "Save to vault" item in other apps' share sheet.
@@ -163,6 +168,17 @@ Everything is displayed from memory; no readable form is ever written to disk.
 - iPhone and iPad: when the app goes to the background with a lock delay, a running import continues for as long as the system allows, usually well under a minute. If that is not enough, the import stops by itself, no unfinished file stays in the vault, and after the return the app lists the files that were not imported.
 - When the vault locks during an import, for whatever reason, the import ends at once and no unfinished file stays in the vault.
 - When the vault locks before the user has confirmed the result of an import, whether the lock ended the import or it had finished or stopped by itself before, the app says after the unlock how many files were not imported. Only this number is kept in memory while the vault is locked, without names; several imports give one number. A result that the user has confirmed and files that the user has cancelled are not reported.
+
+#### From the share sheet on iPhone and iPad
+
+- SealedSeal is offered when at least one of the shared files has a supported type. The others are refused in the sheet, each with a message.
+- Face ID or Touch ID is asked for at every use, also when the vault is open in the app. There is no password in the sheet; without biometrics, or without a vault, it says what to do in the app and saves nothing.
+- The files are encrypted in the sheet, one after another, with the progress of each. The sheet stays open until the last one is finished or cancelled. A file that is not finished leaves nothing behind.
+- The encrypted files wait outside of the vault, in a directory only the app and its extension can reach. The app adds them to the top level of the vault after the next unlock or return to the app, and at once when it is unlocked next to the other app on iPad. Only then are they synchronized.
+- The original stays where it was. The sheet advises keeping it until the file is in the vault.
+- Nothing is saved while the screen or audio is shared, as far as the system tells the extension; when the sharing starts later, the current file is cancelled.
+- A file that cannot be added to the vault, because it is damaged, comes from a newer version or there is not enough space, is never deleted. The app says how many such files there are and what to do, once until something changes.
+- While the system hands a file to the extension, it may make a readable copy for a short time. This is the only exception from the rule about readable data on the disk that the system decides about; the app never makes, moves or keeps such a copy.
 
 ### Exporting from the vault
 

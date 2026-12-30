@@ -29,11 +29,13 @@ struct SyncEngineTests {
         let calls = await cloud.calls
         #expect(
             calls.map(\.operation) == [
-                .accountID, .zoneIDs, .createZones, .zoneIDs, .changes, .changes, .save, .save,
+                .accountID, .zoneIDs, .createZones, .zoneIDs, .record, .changes, .changes, .record, .save, .accountID,
+                .save,
+                .accountID,
             ])
         // The catalog is first, and in it the header, without which no device could join.
-        #expect(calls.compactMap(\.zone) == [.catalog, .thumbnails, .catalog, .catalog])
-        #expect(calls[6].names == [SyncStore.headerName])
+        #expect(calls.compactMap(\.zone) == [.catalog, .catalog, .thumbnails, .catalog, .catalog, .catalog])
+        #expect(calls[8].names == [SyncStore.headerName])
         #expect(try await mac.state == SyncState())
     }
 
@@ -139,7 +141,7 @@ struct SyncEngineTests {
     @Test func lostResponseIsConfirmedWithoutNextCycle() async throws {
         let mac = try await Device("Mac", vaults, cloud)
         _ = try await makeFolders(3, on: mac)
-        await cloud.fail(.afterStoring(.offline), at: 8)
+        await cloud.fail(.afterStoring(.offline), at: 10)
         await mac.sync()
         #expect(await cloud.calls.count(where: { $0.operation == .changes }) == 2)
         #expect(try await mac.state.waitingChanges == 0)
@@ -252,7 +254,7 @@ struct SyncEngineTests {
         _ = try await mine.importFile("a.jpg", chunks: 2, vaults)
         let before = await cloud.records(in: .catalog)
         await mine.sync()
-        #expect(try await mine.state.failure == .storage(.wrongVaultKey))
+        #expect(try await mine.state.pause == .otherVault)
         #expect(await cloud.records(in: .catalog) == before)
         #expect(await cloud.sentChunks().isEmpty)
     }

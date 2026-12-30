@@ -1,0 +1,690 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "%@ of %@" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ z %2$@"
+          }
+        }
+      }
+    },
+    "%lld changes waiting to be sent" : {
+      "localizations" : {
+        "cs" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld změna čeká na odeslání"
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld změny čekají na odeslání"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld změn čeká na odeslání"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld change waiting to be sent"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld changes waiting to be sent"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld files are not complete on this device, so their content will be missing." : {
+      "localizations" : {
+        "cs" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld soubor není na tomto zařízení celý, takže jeho obsah bude chybět."
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld soubory nejsou na tomto zařízení celé, takže jejich obsah bude chybět."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld souborů není na tomto zařízení celých, takže jejich obsah bude chybět."
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld file is not complete on this device, so its content will be missing."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files are not complete on this device, so their content will be missing."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Another Apple Account" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jiný účet Apple"
+          }
+        }
+      }
+    },
+    "Another device made a change earlier, so the new password or recovery key from here is not valid. Use those from there." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jiné zařízení provedlo změnu dřív, takže nové heslo nebo obnovovací klíč z tohoto zařízení neplatí. Používejte ty z druhého zařízení."
+          }
+        }
+      }
+    },
+    "Could not synchronize" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synchronizace se nezdařila"
+          }
+        }
+      }
+    },
+    "iCloud has not confirmed the change. Keep the old password and recovery key until you are online and this message is gone." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud změnu ještě nepotvrdil. Původní heslo i obnovovací klíč si ponechte, dokud nebudete online a tato zpráva nezmizí."
+          }
+        }
+      }
+    },
+    "Hide Files" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skrýt soubory"
+          }
+        }
+      }
+    },
+    "If you lose this device, you lose them too." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pokud o zařízení přijdete, přijdete i o ně."
+          }
+        }
+      }
+    },
+    "Keep Only on This Device" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ponechat jen na tomto zařízení"
+          }
+        }
+      }
+    },
+    "Keep Only on This Device…" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ponechat jen na tomto zařízení…"
+          }
+        }
+      }
+    },
+    "Keep everything on this Mac" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ponechat vše v tomto Macu"
+          }
+        }
+      }
+    },
+    "Keep the vault only on this device?" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ponechat trezor jen na tomto zařízení?"
+          }
+        }
+      }
+    },
+    "Loading the catalog… %lld items" : {
+      "localizations" : {
+        "cs" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Načítá se katalog… %lld položka"
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Načítá se katalog… %lld položky"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Načítá se katalog… %lld položek"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Loading the catalog… %lld item"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Loading the catalog… %lld items"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Not enough space on this device" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Na zařízení není dost místa"
+          }
+        }
+      }
+    },
+    "Nothing is deleted. You can turn the sync on again later." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nic se nesmaže. Synchronizaci můžete později znovu zapnout."
+          }
+        }
+      }
+    },
+    "Nothing is synchronized until you decide." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dokud se nerozhodnete, nic se nesynchronizuje."
+          }
+        }
+      }
+    },
+    "Offline. Changes will be sent later." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zařízení je offline. Změny se odešlou později."
+          }
+        }
+      }
+    },
+    "Only on this device" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jen v tomto zařízení"
+          }
+        }
+      }
+    },
+    "Removed from iCloud" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odstraněno z iCloudu"
+          }
+        }
+      }
+    },
+    "Show Files" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zobrazit soubory"
+          }
+        }
+      }
+    },
+    "Sync through iCloud" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synchronizace přes iCloud"
+          }
+        }
+      }
+    },
+    "Synchronized" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synchronizováno"
+          }
+        }
+      }
+    },
+    "Synchronizing…" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synchronizuje se…"
+          }
+        }
+      }
+    },
+    "The content of %lld files is not in iCloud or complete on this device. Another device may still have it." : {
+      "localizations" : {
+        "cs" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Obsah %lld souboru není v iCloudu ani celý na tomto zařízení. Může ho ještě mít jiné zařízení."
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Obsah %lld souborů není v iCloudu ani celý na tomto zařízení. Může ho ještě mít jiné zařízení."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Obsah %lld souborů není v iCloudu ani celý na tomto zařízení. Může ho ještě mít jiné zařízení."
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "The content of %lld file is not in iCloud or complete on this device. Another device may still have it."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "The content of %lld files is not in iCloud or complete on this device. Another device may still have it."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "The vault in the original account stays there and will no longer be synchronized with this device." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trezor v původním účtu tam zůstane a s tímto zařízením se už nebude synchronizovat."
+          }
+        }
+      }
+    },
+    "The vault was removed from iCloud. What is on this device is still here." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trezor byl odstraněn z iCloudu. Co je v tomto zařízení, tu zůstává."
+          }
+        }
+      }
+    },
+    "The vault will be in your iCloud again, encrypted, with everything that is on this device." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trezor bude znovu ve vašem iCloudu, zašifrovaný, se vším, co je na tomto zařízení."
+          }
+        }
+      }
+    },
+    "The vault will be stored in your iCloud, encrypted, and you can open it on your other devices with its password." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trezor se zašifrovaný uloží do vašeho iCloudu a na dalších zařízeních ho otevřete jeho heslem."
+          }
+        }
+      }
+    },
+    "The vault will be uploaded from this device to the iCloud account that is signed in now." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trezor se z tohoto zařízení nahraje do účtu iCloudu, který je právě přihlášený."
+          }
+        }
+      }
+    },
+    "There already is another vault in iCloud. This one stays only on this device." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "V iCloudu už je jiný trezor. Tento zůstává jen v tomto zařízení."
+          }
+        }
+      }
+    },
+    "There is not enough free space on this device. Downloading is paused. Free some space and try again." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Na tomto zařízení není dost volného místa. Stahování je pozastavené. Uvolněte místo a zkuste to znovu."
+          }
+        }
+      }
+    },
+    "This device will stop synchronizing the vault and its files will have no copy in iCloud." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toto zařízení přestane trezor synchronizovat a jeho soubory nebudou mít kopii v iCloudu."
+          }
+        }
+      }
+    },
+    "This vault belongs to another Apple Account. Sign in to that account to continue synchronizing." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tento trezor patří k jinému účtu Apple. Synchronizace bude pokračovat, až se k němu přihlásíte."
+          }
+        }
+      }
+    },
+    "To have its files on all devices, export them and import them into the vault in iCloud on another device." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chcete-li mít jeho soubory na všech zařízeních, exportujte je a na jiném zařízení je vložte do trezoru v iCloudu."
+          }
+        }
+      }
+    },
+    "To have its files on all devices, import the originals into the vault in iCloud on another device." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chcete-li mít jeho soubory na všech zařízeních, vložte originály do trezoru v iCloudu na jiném zařízení."
+          }
+        }
+      }
+    },
+    "To keep it, sign in to the original account and download everything first." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pokud ho chcete zachovat, přihlaste se k původnímu účtu a nejdřív všechno stáhněte."
+          }
+        }
+      }
+    },
+    "Turn On Sync" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zapnout synchronizaci"
+          }
+        }
+      }
+    },
+    "Upload Again" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nahrát znovu"
+          }
+        }
+      }
+    },
+    "Upload Again…" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nahrát znovu…"
+          }
+        }
+      }
+    },
+    "Upload the vault to iCloud again?" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nahrát trezor do iCloudu znovu?"
+          }
+        }
+      }
+    },
+    "Upload the vault to this account?" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nahrát trezor do tohoto účtu?"
+          }
+        }
+      }
+    },
+    "Uploading to iCloud" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nahrává se na iCloud"
+          }
+        }
+      }
+    },
+    "Uploading · %@ left" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nahrává se · zbývá %@"
+          }
+        }
+      }
+    },
+    "Use This Account" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Použít tento účet"
+          }
+        }
+      }
+    },
+    "Use This Account Instead…" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Použít tento účet…"
+          }
+        }
+      }
+    },
+    "Waiting for a connection" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Čeká se na připojení"
+          }
+        }
+      }
+    },
+    "When this is off and the files take more than %@, those used longest ago stay only in iCloud." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Když je volba vypnutá a soubory zaberou víc než %@, zůstanou ty nejdéle nepoužité jen v iCloudu."
+          }
+        }
+      }
+    },
+    "Your other devices with the vault will add what they have. Nothing is deleted on this device." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vaše další zařízení s trezorem doplní, co mají. Z tohoto zařízení se nic nesmaže."
+          }
+        }
+      }
+    },
+    "iCloud is busy" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud je přetížený"
+          }
+        }
+      }
+    },
+    "iCloud is not available" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud není dostupný"
+          }
+        }
+      }
+    },
+    "iCloud is not available. The vault stays on this device. Sign in to iCloud to continue synchronizing." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud není dostupný. Trezor zůstává v tomto zařízení. Synchronizace bude pokračovat, až se k iCloudu přihlásíte."
+          }
+        }
+      }
+    },
+    "iCloud storage is full" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Úložiště na iCloudu je plné"
+          }
+        }
+      }
+    },
+    "iCloud storage is full. Uploading is paused, nothing is lost. Free some space or get more storage in the iCloud settings." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Úložiště na iCloudu je plné. Nahrávání je pozastavené, o nic nepřijdete. Uvolněte místo nebo si v nastavení iCloudu pořiďte větší úložiště."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

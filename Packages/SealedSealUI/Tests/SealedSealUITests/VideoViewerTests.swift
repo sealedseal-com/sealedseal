@@ -15,6 +15,7 @@ import VideoToolbox
 
     /// 10 seconds in 720p with the index at the end of the file. Without `draw` it is noise of about 20 MB.
     static func makeVideo(
+        hasSound: Bool = true,
         draw: ((_ context: CGContext, _ size: CGSize, _ frame: Int) -> Void)? = nil
     ) async throws -> Data {
         let url = FileManager.default.testDirectory.appending(path: "\(UUID().uuidString).mov")
@@ -34,10 +35,10 @@ import VideoToolbox
         let sound = AVAssetWriterInput(
             mediaType: .audio,
             outputSettings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44_100, AVNumberOfChannelsKey: 1])
-        writer.add(sound)
+        if hasSound { writer.add(sound) }
         #expect(writer.startWriting())
         writer.startSession(atSourceTime: .zero)
-        var soundCount = 0
+        var soundCount = hasSound ? 0 : frames
         // At most a second ahead, so that sound and picture of the same time are close together in the file.
         func addSound(upTo frame: Int) throws {
             while soundCount < min(frame + 10, frames), sound.isReadyForMoreMediaData {

@@ -15,6 +15,9 @@ public protocol CloudDatabase: Sendable {
     /// Only for a new vault or after a decision of the user. A zone that exists stays as it is.
     func createZones(_ zones: Set<CloudZone>) async throws
 
+    /// Asks for silent notifications about changes made by other devices, once for each account.
+    func subscribe() async throws
+
     /// One page of changes; `nil` starts from the beginning. Deletions are not complete after an expired token, so the
     /// absence of a record never means its deletion. The record with the identifier of the zone is not included, and
     /// `chunks` cannot be listed.
@@ -32,6 +35,9 @@ public protocol CloudDatabase: Sendable {
 
     /// Returns a temporary file with the sealed chunk; the caller moves it away at once.
     func loadChunk(_ name: String, progress: @escaping @Sendable (Double) -> Void) async throws -> URL
+
+    /// One record, `nil` when the zone does not have it. Not for chunks.
+    func record(_ name: String, in zone: CloudZone) async throws -> CloudRecord?
 
     /// Which of the records exist. Loads no content.
     func existing(_ names: [String], in zone: CloudZone) async throws -> Set<String>

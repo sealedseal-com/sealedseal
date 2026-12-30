@@ -157,13 +157,18 @@ struct DeletionTests {
         let mac = try await Device("Mac", vaults, cloud)
         let file = try await mac.importFile("a.txt", chunks: 9, vaults)
         let other = try await mac.importFile("b.txt", chunks: 2, vaults)
-        let isDeleted = Mutex(false)
+        let hasStarted = Mutex(false)
+        let isDeleted = Gate()
         await cloud.setBeforeCall { call in
-            guard call.operation == .saveChunk, call.names.first?.hasPrefix(file.id.hex) == true,
-                !isDeleted.withLock({ $0 })
-            else { return }
-            isDeleted.withLock { $0 = true }
+            guard call.operation == .saveChunk, call.names.first?.hasPrefix(file.id.hex) == true else { return }
+            let isFirst = hasStarted.withLock { started in
+                defer { started = true }
+                return !started
+            }
+            // The others must not make room for more chunks before the file is deleted.
+            guard isFirst else { return await isDeleted.wait() }
             try? await delete(file.id, on: mac)
+            isDeleted.open()
             await mac.engine.syncNow()
         }
         await mac.sync()

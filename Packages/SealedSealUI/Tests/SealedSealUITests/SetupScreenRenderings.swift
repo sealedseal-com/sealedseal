@@ -39,6 +39,21 @@ struct SetupScreenRenderings {
         try await OffscreenRenderer.render(RecoveryKeyView(model: recoveryKey), named: "7-copied", size: size)
     }
 
+    @Test func joiningScreens() async throws {
+        let service = InMemoryVaultService()
+        await service.setCloudVault(.unknown)
+        let model = AppModel(service: service)
+        await model.start()
+        let view = RootView(model: model)
+        try await OffscreenRenderer.render(view, named: "8-cloud-unknown")
+        await service.setCloudVault(.found, password: "made up password")
+        await model.start()
+        guard case .join(let join) = model.phase else { return }
+        join.password = "wrong"
+        await join.submit()
+        try await OffscreenRenderer.render(view, named: "9-join")
+    }
+
     @Test func unlockScreens() async throws {
         let model = AppModel(service: InMemoryVaultService(password: "made up password"))
         await model.start()

@@ -226,6 +226,27 @@ import Testing
         #expect(try await !service.needsNewRecoveryKey())
     }
 
+    /// The app may end before the user has saved the new key.
+    @Test func unseenRecoveryKeyIsOffered() async throws {
+        let service = InMemoryVaultService(password: password)
+        await service.forgetConfirmation()
+        let model = try await unlockedModel(service)
+        await model.keys.checkRecoveryKey()
+        #expect(model.keys.isRecoveryKeyDamaged)
+        let form = try recoveryKeyForm(model.keys)
+        await form.submit()
+        #expect(try await service.needsNewRecoveryKey())
+        guard case .recoveryKey(let shown) = model.keys.screen else {
+            Issue.record("The key is not shown.")
+            return
+        }
+        shown.isWrittenDown = true
+        shown.confirm()
+        #expect(isOverview(model.keys))
+        while try await service.needsNewRecoveryKey() { await Task.yield() }
+        #expect(!model.keys.isRecoveryKeyDamaged)
+    }
+
     // MARK: Screen of iPhone and iPad
 
     @Test func settingsOpenOnlyInUnlockedVault() async throws {

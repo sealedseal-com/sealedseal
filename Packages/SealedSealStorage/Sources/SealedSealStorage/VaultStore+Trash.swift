@@ -34,6 +34,8 @@ extension VaultStore {
             $0.trashedAt = nil
             $0.parentID = parent
         }
+        // In a pinned folder it is kept again, so it no longer waits for its release.
+        applyCacheLimit()
         refreshPinnedDownloads()
         return restored
     }
@@ -41,9 +43,12 @@ extension VaultStore {
     /// Removes the item and everything in it for good, also content that has not been uploaded. Tombstones stay and wait
     /// to be sent to iCloud.
     ///
-    /// Throws `StorageError.itemNotFound` for an item that is not in the trash.
+    /// Throws `StorageError.itemNotFound` for an item that is not in the trash, and `.catalogIncomplete` for a folder
+    /// until a joined vault has its whole catalog: what has not arrived would stay in iCloud without its folder, and the
+    /// user could not see it.
     public func deletePermanently(_ id: FileID) throws {
         let stored = try trashedEntry(id)
+        guard try stored.entry.kind != .folder || !catalog().hidesOrphans else { throw StorageError.catalogIncomplete }
         try delete([[stored] + catalog().descendants(of: id)], keepsContent: false)
     }
 
@@ -55,6 +60,7 @@ extension VaultStore {
     public func removeExpiredTrash() throws -> Int {
         try session.check()
         guard try !Self.isSynchronized(openDatabase()) else { return 0 }
+        try finishExpirations()
         let (expired, kept) = try expiredItems(skipping: [])
         try delete(expired, keeping: kept, keepsContent: false)
         return expired.reduce(0) { $0 + $1.count }
@@ -62,7 +68,7 @@ extension VaultStore {
 
     /// As `removeExpiredTrash`, for a synchronized vault right after a fetch and `applyInbox`: the items are only hidden,
     /// and their content is removed after iCloud confirms the deletion. Items with a change that was not sent yet, or
-    /// that cannot be read, wait for the next call.
+    /// that cannot be read, wait for the next call, and so does everything until a joined vault has its whole catalog.
     ///
     /// Also queues the removal of content whose deletion another device has not finished in `abandonedContentDelay`.
     public func expireTrash() throws -> CatalogChanges {
@@ -72,6 +78,7 @@ extension VaultStore {
             _ = try removeExpiredTrash()
             return CatalogChanges()
         }
+        guard try !catalog().hidesOrphans else { return CatalogChanges() }
         try removeAbandonedContent(in: database)
         let changing = try database.rows(
             "SELECT key FROM outbox WHERE kind = 'entry' UNION SELECT record_name FROM inbox")
@@ -83,6 +90,23 @@ extension VaultStore {
         changes.deleted = Set(expired.joined().map(\.entry.id))
         changes.changed = Set(kept.map(\.entry.id))
         return changes
+    }
+
+    /// Expirations that waited for iCloud when the vault left it. Nothing will confirm them any more.
+    private func finishExpirations() throws {
+        let database = try openDatabase()
+        let waiting = try waitingDeletions(in: database, cipher: CatalogCipher(vaultKey: try vaultKey()))
+            .values.filter(\.isExpiration)
+        guard !waiting.isEmpty else { return }
+        try database.transaction {
+            for deletion in waiting {
+                try Self.forgetContent(of: deletion.tombstone.id, keepsThumbnail: false, in: database)
+                try database.run(
+                    "UPDATE outbox SET chunk_count = NULL WHERE kind = 'entry' AND key = ?",
+                    [.text(deletion.recordName)])
+            }
+        }
+        for deletion in waiting { try? chunks.remove(deletion.tombstone.id) }
     }
 
     private func trashedEntry(_ id: FileID) throws -> StoredEntry {
@@ -176,10 +200,6 @@ extension VaultStore {
             "UPDATE entries SET sealed = ? WHERE record_name = ?",
             [.blob(try cipher.seal(stored.entry, recordName: stored.recordName)), .text(stored.recordName)])
         try enqueue(.entry, key: stored.recordName, operation, in: database)
-    }
-
-    private static func isSynchronized(_ database: Database) throws -> Bool {
-        try !database.rows("SELECT 1 FROM meta WHERE key = 'account'").isEmpty
     }
 
     private static func forgetContent(of id: FileID, keepsThumbnail: Bool, in database: Database) throws {
@@ -295,10 +315,15 @@ extension VaultStore {
 
     /// To be called when the server has confirmed records of the request; those without `systemFields` stay waiting. What
     /// is left of a deleted item on this device is removed and the removal of its content from iCloud is queued.
-    public func confirmDeletion(_ request: DeletionRequest, systemFields: [String: Data]) throws {
+    ///
+    /// Throws `CancellationError` and changes nothing when `SyncStore.suspensions` is not `expected` any more.
+    public func confirmDeletion(
+        _ request: DeletionRequest, systemFields: [String: Data], ifSuspensionsAre expected: Int? = nil
+    ) throws {
         let database = try openDatabase()
         let cipher = CatalogCipher(vaultKey: try vaultKey())
         let deleted = try database.transaction { () -> [FileID] in
+            try Suspensions.check(expected, in: database)
             var deleted: [FileID] = []
             for record in request.records {
                 guard let fields = systemFields[record.name] else { continue }
@@ -329,10 +354,11 @@ extension VaultStore {
     }
 
     /// To be called when the thumbnails and chunks from `SyncStore.contentToRemove` are gone from iCloud. Queues the
-    /// message about it for the other devices.
-    public func confirmContentRemoval(of ids: Set<FileID>) throws {
+    /// message about it for the other devices. Throws as `confirmDeletion`.
+    public func confirmContentRemoval(of ids: Set<FileID>, ifSuspensionsAre expected: Int? = nil) throws {
         let database = try openDatabase()
         try database.transaction {
+            try Suspensions.check(expected, in: database)
             for (name, tombstone) in try unfinishedTombstones(in: database) where ids.contains(tombstone.id) {
                 try database.run("UPDATE entries SET cloud_content = 2 WHERE record_name = ?", [.text(name)])
                 try enqueue(.entry, key: name, .save, in: database)

@@ -85,6 +85,29 @@ public struct CloudKitDatabase: CloudDatabase {
         }
     }
 
+    // MARK: Notifications
+
+    /// Only entries, because the upload of a file would otherwise send one for every chunk. The last change of a file is
+    /// that of its entry.
+    static func subscription() -> CKDatabaseSubscription {
+        let subscription = CKDatabaseSubscription(subscriptionID: "entries")
+        subscription.recordType = CloudKitRecords.entryType
+        let info = CKSubscription.NotificationInfo()
+        // Silent: without a text, a sound or a permission of the user.
+        info.shouldSendContentAvailable = true
+        subscription.notificationInfo = info
+        return subscription
+    }
+
+    public func subscribe() async throws {
+        let id = Self.subscription().subscriptionID
+        do {
+            try await request(.utility) { _ = try await $0.subscription(for: id) }
+        } catch CloudError.notFound {
+            try await request(.utility) { _ = try await $0.save(Self.subscription()) }
+        }
+    }
+
     // MARK: Records
 
     public func changes(in zone: CloudZone, since token: Data?) async throws -> CloudPage {
@@ -129,6 +152,19 @@ public struct CloudKitDatabase: CloudDatabase {
             }
             return try CloudKitResults.byName(
                 results, for: records.map(\.recordID), CloudKitRecords.systemFields(of:))
+        }
+    }
+
+    public func record(_ name: String, in zone: CloudZone) async throws -> CloudRecord? {
+        guard zone != .chunks else { throw CloudError(.invalidArguments) }
+        let id = CloudKitRecords.recordID(name, in: zone)
+        do {
+            return try await request(Self.quality(of: zone)) { database in
+                guard let result = try await database.records(for: [id])[id] else { throw CloudError(.internalError) }
+                return try CloudKitRecords.cloudRecord(result.get())
+            }
+        } catch CloudError.notFound {
+            return nil
         }
     }
 

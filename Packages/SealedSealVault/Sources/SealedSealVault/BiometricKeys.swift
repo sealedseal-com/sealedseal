@@ -1,5 +1,6 @@
 import Foundation
 import SealedSealCore
+import SealedSealKeychain
 import SealedSealUI
 
 /// Knows for which vaults the unlocking with biometrics is on, and finds out when a key was lost and why.

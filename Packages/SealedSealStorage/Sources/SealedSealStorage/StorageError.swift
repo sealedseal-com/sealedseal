@@ -5,6 +5,8 @@ public enum StorageError: Error, Equatable {
     case vaultNotFound
     case vaultAlreadyExists
     case wrongVaultKey
+    /// The header is in iCloud, so it cannot be changed only on this device.
+    case headerIsSynchronized
     /// The vault was closed; its data can no longer be read or changed.
     case closed
     /// The database was written by a newer version of the app.
@@ -26,12 +28,18 @@ public enum StorageError: Error, Equatable {
     case notAFolder
     case invalidName
     case wouldCreateCycle
+    /// The vault was joined and not everything in this folder may be known yet, so it cannot be deleted permanently.
+    case catalogIncomplete
 
     /// The chunks with these indexes are not on this device.
     case contentNotLocal(chunks: [Int])
     case contentDamaged(chunk: Int)
     /// iCloud has not confirmed all chunks of the file, so the content does not count as uploaded.
     case chunksNotConfirmed
+    /// This many files are not safely in iCloud, so their content stays on this device.
+    case notInCloudYet(files: Int)
+    /// The file was confirmed by iCloud, but it has yet to be checked that this still holds.
+    case cloudNotChecked
     /// The item is kept on the device by this pinned folder.
     case pinnedByFolder(FileID)
 }

@@ -26,10 +26,41 @@ extension VaultStore {
         let file = try contentEntry(id)
         let database = try openDatabase()
         return try database.transaction {
-            guard try !Self.downloadable(in: database, from: [storedEntry(id)]).isEmpty else { return false }
+            guard try isDownloadable(id, in: database) else { return false }
             try SyncStore.queueDownload(of: id, layout: file.layout, priority: priority, in: database)
             return true
         }
+    }
+
+    /// Which of the chunks a reader needs have to be downloaded, and the size of their readable content.
+    ///
+    /// Throws `StorageError.contentNotLocal` when they cannot be, because the content is not complete in iCloud.
+    public func chunksToDownload(_ indexes: [Int], of id: FileID) throws -> (missing: [Int], chunkSize: Int) {
+        let layout = try contentEntry(id).layout
+        guard indexes.allSatisfy((0..<layout.chunkCount).contains) else { throw CoreError.malformed }
+        let canDownload = try isDownloadable(id, in: openDatabase())
+        // Afterwards, because the last chunk may have been stored meanwhile.
+        let missing = try indexes.filter { try !chunks.isLocal($0, of: id) }
+        guard missing.isEmpty || canDownload else { throw StorageError.contentNotLocal(chunks: missing) }
+        return (missing, layout.chunkSize)
+    }
+
+    /// Like `SyncStore.storeDownloaded`, for a chunk a reader asked for. The file does not have to wait in the queue,
+    /// so its other chunks are not downloaded, and nothing is left there when the app ends.
+    public func storeRequested(
+        _ file: URL, index: Int, of id: FileID, ifSuspensionsAre expected: Int? = nil
+    ) throws {
+        let layout = try contentEntry(id).layout
+        let database = try openDatabase()
+        try chunks.store(file, index: index, of: id, in: database) {
+            try Suspensions.check(expected, in: database)
+            guard try isDownloadable(id, in: database) else { throw StorageError.itemNotFound }
+            return (Int64(layout.chunkCount), Int64(layout.chunkSize))
+        }
+    }
+
+    private func isDownloadable(_ id: FileID, in database: Database) throws -> Bool {
+        try !Self.downloadable(in: database, from: [storedEntry(id)]).isEmpty
     }
 
     /// Checks at most `limit` chunks that `SyncStore.storeDownloaded` has stored without the key, and applies the cache
@@ -90,6 +121,7 @@ extension VaultStore {
             for row in try database.rows("SELECT idx FROM chunks WHERE file_id = ?", [file]) {
                 guard case .int(let index) = row[0], !local.contains(Int(index)) else { continue }
                 try database.run("DELETE FROM chunks WHERE file_id = ? AND idx = ?", [file, .int(index)])
+                try SyncStore.forgetCheck(of: file, in: database)
                 isIncomplete = true
             }
             try database.run(

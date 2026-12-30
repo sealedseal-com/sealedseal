@@ -1,0 +1,286 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Cancel" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zrušit"
+          }
+        }
+      }
+    },
+    "Close" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zavřít"
+          }
+        }
+      }
+    },
+    "Encrypting" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Šifruje se"
+          }
+        }
+      }
+    },
+    "File %lld" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soubor %lld"
+          }
+        }
+      }
+    },
+    "Files cannot be saved while the screen is recorded or mirrored, or the audio goes to AirPlay." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soubory nelze uložit, dokud se nahrává nebo zrcadlí obrazovka nebo jde zvuk přes AirPlay."
+          }
+        }
+      }
+    },
+    "Keep this sheet open until everything is saved." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nechte toto okno otevřené, dokud se vše neuloží."
+          }
+        }
+      }
+    },
+    "Not saved" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neuloženo"
+          }
+        }
+      }
+    },
+    "Not supported. The vault takes JPG, HEIC, MP4, MOV, PDF and TXT files." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nepodporovaný soubor. Do trezoru lze uložit soubory JPG, HEIC, MP4, MOV, PDF a TXT."
+          }
+        }
+      }
+    },
+    "Nothing was saved, because Face ID or Touch ID was cancelled." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nic se neuložilo, protože ověření přes Face ID nebo Touch ID bylo zrušeno."
+          }
+        }
+      }
+    },
+    "Open SealedSeal and unlock the vault first. Then share the files again." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nejdřív otevřete SealedSeal a odemkněte trezor. Potom soubory nasdílejte znovu."
+          }
+        }
+      }
+    },
+    "Save the shared files to the vault" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uložit sdílené soubory do trezoru"
+          }
+        }
+      }
+    },
+    "Save to the vault" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uložit do trezoru"
+          }
+        }
+      }
+    },
+    "Saved" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uloženo"
+          }
+        }
+      }
+    },
+    "Saved files appear in the vault after you unlock SealedSeal. Keep the originals until then." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uložené soubory se v trezoru objeví, až SealedSeal odemknete. Do té doby si nechte originály."
+          }
+        }
+      }
+    },
+    "Saving was cancelled." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ukládání bylo zrušeno."
+          }
+        }
+      }
+    },
+    "The file changed while it was being saved." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soubor se během ukládání změnil."
+          }
+        }
+      }
+    },
+    "The file could not be downloaded." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soubor se nepodařilo stáhnout."
+          }
+        }
+      }
+    },
+    "The file could not be read." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soubor se nepodařilo přečíst."
+          }
+        }
+      }
+    },
+    "The file could not be saved." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soubor se nepodařilo uložit."
+          }
+        }
+      }
+    },
+    "The system stopped the saving. Share the remaining files again." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Systém ukládání zastavil. Zbývající soubory nasdílejte znovu."
+          }
+        }
+      }
+    },
+    "The vault cannot be used now. Open SealedSeal and unlock it, then share the files again." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trezor teď nelze použít. Otevřete SealedSeal, odemkněte trezor a soubory nasdílejte znovu."
+          }
+        }
+      }
+    },
+    "There is not enough free space on this device." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "V zařízení není dost volného místa."
+          }
+        }
+      }
+    },
+    "Try Again" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zkusit znovu"
+          }
+        }
+      }
+    },
+    "Turn on Face ID or Touch ID in the settings of SealedSeal. Then share the files again." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "V nastavení SealedSealu zapněte Face ID nebo Touch ID. Potom soubory nasdílejte znovu."
+          }
+        }
+      }
+    },
+    "Waiting" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Čeká"
+          }
+        }
+      }
+    },
+    "Waiting for Face ID or Touch ID" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Čeká se na Face ID nebo Touch ID"
+          }
+        }
+      }
+    },
+    "Waiting for the file from the other app" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Čeká se na soubor z druhé aplikace"
+          }
+        }
+      }
+    },
+    "You were not recognized. Nothing was saved." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ověření se nepodařilo. Nic se neuložilo."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

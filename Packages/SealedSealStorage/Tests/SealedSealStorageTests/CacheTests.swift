@@ -33,7 +33,7 @@ import Testing
         #expect(try await states(of: files, in: store) == [.onDevice, .onDevice])
         // The limit is exceeded by the third one, once it is uploaded.
         let third = try await importFiles(["c.jpg"], to: store, uploaded: false)
-        #expect(try await states(of: files + third, in: store) == [.onDevice, .onDevice, .onDevice])
+        #expect(try await states(of: files + third, in: store) == [.onDevice, .onDevice, .onlyOnThisDevice])
         try await store.markUploaded(third[0].id)
         #expect(try await states(of: files + third, in: store) == [.inCloudOnly, .onDevice, .onDevice])
     }
@@ -63,20 +63,22 @@ import Testing
         #expect(try await store.verifyDownloaded(limit: 1) == 1)
         #expect(
             try await states(of: [old, recent], in: store)
-                == [.partial(localChunks: 1, totalChunks: 10), .inCloudOnly])
+                == [.downloading(percent: 10), .inCloudOnly])
         #expect(reader.missingChunks(in: 4096..<5120).isEmpty)
     }
 
     @Test func notUploadedContentIsNeverReleased() async throws {
         let store = try open(limit: 0)
         let files = try await importFiles(["a.jpg", "b.jpg", "c.jpg"], to: store, uploaded: false)
-        for file in files { try await store.release(file.id) }
+        for file in files {
+            await #expect(throws: StorageError.notInCloudYet(files: 1)) { try await store.release(file.id) }
+        }
         try await store.enforceCacheLimit()
         #expect(try await store.status(of: files[0].id).isWaitingForUpload)
         await store.close()
         for file in files { #expect(try await vault.storedPlaintext(file).count == Self.length) }
         // Opening the vault with the limit does not remove them either.
-        #expect(try await states(of: files, in: open(limit: 0)) == [.onDevice, .onDevice, .onDevice])
+        #expect(try await states(of: files, in: open(limit: 0)) == Array(repeating: .onlyOnThisDevice, count: 3))
     }
 
     @Test func pinnedContentIsNeverReleased() async throws {
@@ -84,9 +86,7 @@ import Testing
         let files = try await importFiles(["a.jpg"], to: store, uploaded: false)
         try await store.pin(files[0].id)
         try await store.markUploaded(files[0].id)
-        #expect(
-            try await store.status(of: files[0].id)
-                == ItemStatus(state: .onDevice, isPinned: true, isWaitingForUpload: false))
+        #expect(try await store.status(of: files[0].id) == ItemStatus(state: .onDevice, pin: .own))
         #expect(try await store.usage().cacheBytes == 0)
     }
 
@@ -234,7 +234,8 @@ import Testing
         let files = try await importFiles(["a.jpg", "b.jpg"], to: store)
         try await store.pin(files[0].id)
         try await store.release(files[0].id)
-        #expect(try await !store.status(of: files[0].id).isPinned)
+        #expect(try vault.query("SELECT * FROM pins").isEmpty)
+        #expect(try await store.status(of: files[0].id).pin == .everything)
         #expect(try await states(of: files, in: store) == [.onDevice, .onDevice])
         #expect(try await store.contentToDownload().isEmpty)
 
@@ -298,7 +299,7 @@ import Testing
         try await store.release(file.id)
         #expect(
             try await store.status(of: file.id)
-                == ItemStatus(state: .onDevice, isPinned: true, isWaitingForUpload: false))
+                == ItemStatus(state: .onDevice, pin: .byFolder(folder.id)))
         #expect(try vault.query("SELECT file_id FROM pins") == [[.text(folder.id.hex)]])
     }
 
@@ -311,10 +312,7 @@ import Testing
         try await store.pin(files[0].id)
         try await store.release(folder.id)
         #expect(try await states(of: files + outside, in: store) == [.onDevice, .inCloudOnly, .onDevice])
-        #expect(
-            try await store.status(of: folder.id)
-                == ItemStatus(
-                    state: .partial(localChunks: 10, totalChunks: 20), isPinned: false, isWaitingForUpload: false))
+        #expect(try await store.status(of: folder.id) == ItemStatus(state: .partial, pin: .none))
     }
 
     // MARK: Release
@@ -324,9 +322,7 @@ import Testing
         let file = try await importFiles(["a.jpg"], to: store)[0]
         try await store.pin(file.id)
         try await store.release(file.id)
-        #expect(
-            try await store.status(of: file.id)
-                == ItemStatus(state: .inCloudOnly, isPinned: false, isWaitingForUpload: false))
+        #expect(try await store.status(of: file.id) == ItemStatus(state: .inCloudOnly, pin: .none))
         #expect(try vault.names(in: "chunks").isEmpty)
         #expect(try await store.children(of: nil) == [file])
     }
@@ -353,7 +349,7 @@ import Testing
         let store = try open()
         let file = try await importFiles(["a.jpg"], to: store, length: 5 * TestVault.chunkSize)[0]
         try await loseChunks([0, 2, 4], of: file, in: store)
-        #expect(try await store.status(of: file.id).state == .partial(localChunks: 2, totalChunks: 5))
+        #expect(try await store.status(of: file.id).state == .partial)
         #expect(try await store.contentToDownload().isEmpty)
         try await store.pin(file.id)
         #expect(try await store.contentToDownload() == [file.id])
@@ -365,10 +361,10 @@ import Testing
         let files = try await importFiles(["a.jpg", "b.jpg"], to: store, into: folder.id, uploaded: false)
         // One lost chunk is enough, the file can no longer be put together.
         try await loseChunks([3], of: files[0], in: store)
-        #expect(try await states(of: files, in: store) == [.missing, .onDevice])
+        #expect(try await states(of: files, in: store) == [.missing, .onlyOnThisDevice])
         #expect(try await store.status(of: folder.id).state == .missing)
         try await loseChunks([0, 1, 2, 4, 5, 6, 7, 8, 9], of: files[0], in: store)
-        #expect(try await states(of: files, in: store) == [.missing, .onDevice])
+        #expect(try await states(of: files, in: store) == [.missing, .onlyOnThisDevice])
         #expect(try await store.status(of: folder.id).state == .missing)
         // It is not in iCloud, so there is nothing to download.
         try await store.pin(folder.id)
@@ -381,7 +377,7 @@ import Testing
         #expect(try await store.status(of: folder.id).state == .onDevice)
         let files = try await importFiles(["a.jpg", "b.jpg"], to: store, into: folder.id)
         try await store.release(files[0].id)
-        #expect(try await store.status(of: folder.id).state == .partial(localChunks: 10, totalChunks: 20))
+        #expect(try await store.status(of: folder.id).state == .partial)
         try await store.moveToTrash(files[0].id)
         #expect(try await store.status(of: folder.id).state == .onDevice)
         try await store.release(folder.id)
@@ -462,8 +458,8 @@ extension CacheTests {
         return entries
     }
 
-    private func states(of entries: [CatalogEntry], in store: VaultStore) async throws -> [LocalState] {
-        var states: [LocalState] = []
+    private func states(of entries: [CatalogEntry], in store: VaultStore) async throws -> [ItemState] {
+        var states: [ItemState] = []
         for entry in entries { states.append(try await store.status(of: entry.id).state) }
         return states
     }
@@ -484,7 +480,7 @@ extension VaultStore {
     }
 
     /// Only the rows, `last_use` counts from 1.
-    fileprivate func addDownloadedFiles(
+    func addDownloadedFiles(
         count: Int, chunksEach: Int, chunkBytes: Int64, into folder: FileID
     ) throws {
         let layout = ChunkLayout(chunkSize: chunkSize, plaintextLength: Int64(chunksEach * chunkSize))
@@ -500,7 +496,7 @@ extension VaultStore {
             for (number, stored) in entries.enumerated() {
                 let file = SQLValue.text(stored.entry.id.hex)
                 try database.run(
-                    "INSERT INTO contents (file_id, chunk_count, uploaded, last_use) VALUES (?, ?, 1, ?)",
+                    "INSERT INTO contents (file_id, chunk_count, uploaded, checked, last_use) VALUES (?, ?, 1, 1, ?)",
                     [file, .int(Int64(chunksEach)), .int(Int64(number + 1))])
                 for index in 0..<chunksEach {
                     try database.run(

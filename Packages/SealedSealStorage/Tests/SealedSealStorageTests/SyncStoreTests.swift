@@ -21,8 +21,9 @@ import Testing
 
     private static func page(
         _ entries: [ReceivedEntry], header: VaultHeader? = nil, token: String = "token"
-    ) -> ReceivedPage {
-        ReceivedPage(changes: .catalog(entries: entries, header: header), token: Data(token.utf8))
+    ) throws -> ReceivedPage {
+        ReceivedPage(
+            changes: .catalog(entries: entries, header: try header.map(VaultStore.encoded)), token: Data(token.utf8))
     }
 
     private func next(limit: Int = 200, maxBytes: Int = 1_000_000) async throws -> [OutgoingRecord] {
@@ -65,19 +66,19 @@ import Testing
     // MARK: Receiving
 
     @Test func pageAndTokenAreStoredTogether() async throws {
-        try await sync.receive(Self.page([Self.entry("a")], token: "first"))
+        try await sync.receive(try Self.page([Self.entry("a")], token: "first"))
         try await sync.fillDisk()
         let large = Self.entry("c", Data(count: 1_000_000))
         await #expect(throws: StorageError.diskFull) {
-            try await sync.receive(Self.page([Self.entry("b"), large], token: "second"))
+            try await sync.receive(try Self.page([Self.entry("b"), large], token: "second"))
         }
         #expect(try await sync.token(of: .catalog) == Data("first".utf8))
         #expect(try vault.query("SELECT record_name FROM inbox") == [[.text("a")]])
     }
 
     @Test func newerRecordReplacesWaitingOne() async throws {
-        try await sync.receive(Self.page([Self.entry("a", content: 0)], token: "first"))
-        try await sync.receive(Self.page([Self.entry("a", Data([2]))], token: "second"))
+        try await sync.receive(try Self.page([Self.entry("a", content: 0)], token: "first"))
+        try await sync.receive(try Self.page([Self.entry("a", Data([2]))], token: "second"))
         #expect(
             try vault.query("SELECT * FROM inbox")
                 == [[.text("a"), .blob(Data("fields-a".utf8)), .blob(Data([2])), .int(1)]])
@@ -93,12 +94,12 @@ import Testing
         _ = try await store.rename(folder.id, to: "b")
 
         var echo = Self.entry(sent.name, sent.sealed)
-        try await sync.receive(Self.page([echo]))
+        try await sync.receive(try Self.page([echo]))
         #expect(try vault.query("SELECT * FROM inbox").isEmpty)
         #expect(try await next().map(\.systemFields) == [echo.systemFields])
         // With another state of the content it says something new.
         echo.content = 0
-        try await sync.receive(Self.page([echo]))
+        try await sync.receive(try Self.page([echo]))
         #expect(try await next().isEmpty)
     }
 
@@ -112,13 +113,6 @@ import Testing
         #expect(try await sync.token(of: .catalog) == nil)
     }
 
-    @Test func headerOfThisVaultIsStored() async throws {
-        let header = try #require(try VaultStore.storedHeader(at: vault.root))
-        let changed = try header.replacingRecoveryKey(vaultKey: vault.vaultKey).header
-        try await sync.receive(Self.page([], header: changed))
-        #expect(try VaultStore.storedHeader(at: vault.root) == changed)
-    }
-
     @Test func headerOfAnotherVaultIsRefused() async throws {
         let header = try VaultStore.storedHeader(at: vault.root)
         let other = try TestVault()
@@ -126,7 +120,7 @@ import Testing
         let foreign = try VaultStore.storedHeader(at: other.root)
         await otherStore.close()
         await #expect(throws: StorageError.wrongVaultKey) {
-            try await sync.receive(Self.page([Self.entry("a")], header: foreign))
+            try await sync.receive(try Self.page([Self.entry("a")], header: foreign))
         }
         #expect(try VaultStore.storedHeader(at: vault.root) == header)
         #expect(try vault.query("SELECT * FROM inbox").isEmpty)
@@ -155,7 +149,7 @@ import Testing
         let received = try await store.createFolder(named: "a", in: nil)
         let deleted = try await store.createFolder(named: "b", in: nil)
         let kept = try await store.createFolder(named: "c", in: nil)
-        try await sync.receive(Self.page([Self.entry(try await recordName(of: received))]))
+        try await sync.receive(try Self.page([Self.entry(try await recordName(of: received))]))
         // A waiting tombstone is a row `delete` whose entry still exists.
         _ = try vault.query(
             "UPDATE outbox SET operation = 'delete' WHERE key = ?", [.text(try await recordName(of: deleted))])
@@ -226,7 +220,7 @@ import Testing
         let file = try await store.importFile(at: vault.makeSource("note.txt", length: 3000))
         try await confirmAll()
         try await sync.storeZoneIDs([.catalog: Data([1]), .thumbnails: Data([2]), .chunks: Data([3])])
-        try await sync.receive(Self.page([Self.entry("waiting")]))
+        try await sync.receive(try Self.page([Self.entry("waiting")]))
         try await sync.receive(ReceivedPage(changes: .thumbnails([file.id: Data([9])]), token: Data([9])))
         _ = try vault.query("UPDATE contents SET uploaded = 1, checked = 1")
         _ = try vault.query("UPDATE chunks SET uploaded = 1")
@@ -249,8 +243,10 @@ import Testing
         var expected = try state()
         try await sync.suspendConfirmations()
         #expect(try vault.query("SELECT uploaded, checked FROM contents") == [[.int(1), .int(0)]])
-        // Nothing else changed, so also the tokens and the bases stay.
-        let after = try state()
+        // Nothing else changed but the number of suspensions, so also the tokens and the bases stay.
+        var after = try state()
+        #expect(try await sync.suspensions == 1)
+        after["meta"]?.removeAll { $0[0] == .text("suspensions") }
         expected["contents"] = after["contents"]
         #expect(after == expected)
     }
@@ -286,10 +282,15 @@ import Testing
             #expect(tokens == [Data("token".utf8), Data([9])])
             #expect(marks == [[.int(0), .int(0)]])
             #expect(chunkMarks == [[.int(0)]])
-            changed = ["contents", "chunks"]
+            // Of the folder too, so that it does not tell which entries are files.
+            #expect(try vault.query("SELECT DISTINCT cloud_content FROM entries") == [[.null]])
+            changed = ["meta", "entries", "contents", "chunks"]
         }
         for table in changed { expected[table] = after[table] }
         #expect(after == expected)
+        // The user has yet to decide, unless only thumbnails were lost.
+        let loss = try vault.query("SELECT value FROM meta WHERE key = 'loss'")
+        #expect(loss == (zone == .thumbnails ? [] : [[.blob(Data([LossState.lost.rawValue]))]]))
         // Otherwise the zone would be created again without asking.
         #expect(try await sync.zoneIDs().count == 3)
         #expect(try await store.item(file.id) == file)

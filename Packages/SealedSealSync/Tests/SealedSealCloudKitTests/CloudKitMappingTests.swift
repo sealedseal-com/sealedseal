@@ -13,6 +13,15 @@ struct CloudKitMappingTests {
         let expected: CloudError
     }
 
+    @Test func notificationsAreSilentAndOnlyAboutEntries() {
+        let subscription = CloudKitDatabase.subscription()
+        #expect(subscription.recordType == "Entry")
+        let info = subscription.notificationInfo
+        #expect(info?.shouldSendContentAvailable == true)
+        #expect(info?.alertBody == nil && info?.title == nil && info?.soundName == nil)
+        #expect(info?.shouldBadge == false)
+    }
+
     static let containerName = "iCloud.com.example.made-up"
 
     static let errorTable: [ErrorRow] = [

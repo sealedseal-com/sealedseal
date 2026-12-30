@@ -26,6 +26,10 @@ packages:
     path: Packages/SealedSealSync
   SealedSealVault:
     path: Packages/SealedSealVault
+  SealedSealStorage:
+    path: Packages/SealedSealStorage
+  SealedSealShare:
+    path: Packages/SealedSealShare
 
 targets:
   SealedSeal-macOS:
@@ -59,7 +63,7 @@ targets:
     platform: iOS
     sources:
       - path: Apps/SealedSeal-iOS
-        excludes: [Info.plist, "*.entitlements"]
+        excludes: [Info.plist, InfoSync.plist, "*.entitlements"]
     dependencies:
       - package: SealedSealUI
         product: SealedSealUI
@@ -67,6 +71,9 @@ targets:
         product: SealedSealVault
       - package: SealedSealSync
         product: SealedSealCloudKit
+      - package: SealedSealStorage
+        product: SealedSealStorage
+      - target: SealedSeal-iOS-Share
     settings:
       base:
         PRODUCT_NAME: SealedSeal
@@ -75,7 +82,7 @@ targets:
         CODE_SIGN_ENTITLEMENTS: "$(PHONE_ENTITLEMENTS)"
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_FILE: Apps/SealedSeal-iOS/Info.plist
+        INFOPLIST_FILE: "$(PHONE_INFOPLIST)"
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.utilities
         INFOPLIST_KEY_NSHumanReadableCopyright: "© 2026 Jiří Václavovič"
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
@@ -83,3 +90,28 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
     scheme: {}
+
+  # The item "SealedSeal" in the share sheet of other apps. It links neither the interface of the app nor the sync.
+  SealedSeal-iOS-Share:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Apps/SealedSeal-iOS-Share
+        excludes: [Info.plist, "*.entitlements"]
+    dependencies:
+      - package: SealedSealShare
+        product: SealedSealShare
+      - package: SealedSealStorage
+        product: SealedSealStorage
+    settings:
+      base:
+        # Not SealedSealShare, which is the module of the package.
+        PRODUCT_NAME: SaveToVault
+        PRODUCT_BUNDLE_IDENTIFIER: com.sealedseal.app.share
+        APPLICATION_EXTENSION_API_ONLY: YES
+        CODE_SIGN_ENTITLEMENTS: Apps/SealedSeal-iOS-Share/Share.entitlements
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: Apps/SealedSeal-iOS-Share/Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: SealedSeal
+        INFOPLIST_KEY_NSHumanReadableCopyright: "© 2026 Jiří Václavovič"

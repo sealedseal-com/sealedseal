@@ -114,7 +114,7 @@ public final class UnlockModel {
     }
 }
 
-/// Unlocking with the recovery key and setting a new password.
+/// Unlocking with the recovery key and setting a new password, or joining the vault from iCloud in the same way.
 @MainActor @Observable
 public final class RecoveryModel {
     public enum Failure: Equatable {
@@ -130,11 +130,17 @@ public final class RecoveryModel {
     private let gate: VaultGate
     private let onUnlock: () -> Void
     private let onCancel: () -> Void
+    private let onOutdated: (() async -> Void)?
 
-    init(gate: VaultGate, onUnlock: @escaping () -> Void, onCancel: @escaping () -> Void) {
+    /// With `onOutdated` it joins the vault from iCloud; see `JoinModel`.
+    init(
+        gate: VaultGate, onUnlock: @escaping () -> Void, onCancel: @escaping () -> Void,
+        onOutdated: (() async -> Void)? = nil
+    ) {
         self.gate = gate
         self.onUnlock = onUnlock
         self.onCancel = onCancel
+        self.onOutdated = onOutdated
     }
 
     public var canSubmit: Bool { !isWorking && !keyText.isEmpty && newPassword.problem == nil }
@@ -146,21 +152,30 @@ public final class RecoveryModel {
         defer { isWorking = false }
         do {
             let key = try RecoveryKeyCode(parsing: keyText)
-            try await gate.unlock(recoveryKey: key, newPassword: newPassword.password)
-            keyText = ""
-            newPassword = NewPassword()
+            if onOutdated == nil {
+                try await gate.unlock(recoveryKey: key, newPassword: newPassword.password)
+            } else {
+                try await gate.joinVault(recoveryKey: key, newPassword: newPassword.password)
+            }
+            clear()
             onUnlock()
         } catch let error as RecoveryKeyCode.ParsingError {
             failure = .key(error)
         } catch {
-            failure = .vault(VaultError(error))
+            let error = VaultError(error)
+            if let onOutdated, error.endsJoining { await onOutdated() } else { failure = .vault(error) }
         }
     }
 
     public func cancel() {
         guard !isWorking else { return }
+        clear()
+        onCancel()
+    }
+
+    /// Drops what was typed.
+    func clear() {
         keyText = ""
         newPassword = NewPassword()
-        onCancel()
     }
 }

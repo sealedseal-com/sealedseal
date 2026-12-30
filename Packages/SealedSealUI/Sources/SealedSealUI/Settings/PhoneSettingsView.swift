@@ -7,7 +7,7 @@ struct PhoneSettingsView: View {
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        KeySettingsScreen(keys: model.keys) { overview }
+        KeySettingsScreen(model: model) { overview }
     }
 
     private var overview: some View {
@@ -37,10 +37,12 @@ struct PhoneSettingsView: View {
                     if let backgroundLock { LockingSection(backgroundLock: backgroundLock, autoLock: model.autoLock) }
                     BiometricSection(keys: model.keys)
                     SettingsSection(title: .settings("Password and recovery key")) {
-                        KeySettingsActions(keys: model.keys)
+                        KeySettingsActions(keys: model.keys, sync: model.sync)
                     }
+                    SyncSection(sync: model.sync)
                     languageSection
                 }
+                .task(id: model.syncSettingsID) { await model.sync.refresh() }
                 .frame(maxWidth: 440, alignment: .leading)
                 .padding(24)
                 .frame(maxWidth: .infinity)

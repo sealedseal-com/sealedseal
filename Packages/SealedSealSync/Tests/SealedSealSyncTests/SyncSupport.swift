@@ -1,11 +1,11 @@
 import Foundation
 import SealedSealCore
 import SealedSealFakeCloud
-import SealedSealSync
 import Synchronization
 import Testing
 
 @testable import SealedSealStorage
+@testable import SealedSealSync
 
 /// Every image gets the same made-up thumbnail; other files get none.
 private struct FixedThumbnail: ThumbnailRendering {
@@ -15,9 +15,25 @@ private struct FixedThumbnail: ThumbnailRendering {
 }
 
 final class TestClock: Sendable {
+    private struct Hold { var (isOn, stopsVault) = (false, false) }
+
     private let time = Mutex(Date(timeIntervalSince1970: 1_800_000_000))
-    var now: Date { time.withLock { $0 } }
+    private let hold = Mutex(Hold())
+
+    var now: Date {
+        while hold.withLock({
+            $0.stopsVault = $0.isOn
+            return $0.isOn
+        }) { usleep(1000) }
+        return time.withLock { $0 }
+    }
+
     func advance(by seconds: Double) { time.withLock { $0 += seconds } }
+
+    /// Until `release`, a vault that asks for the time stops there, as during other long work.
+    func holdVault() { hold.withLock { $0.isOn = true } }
+    func release() { hold.withLock { $0.isOn = false } }
+    var stopsVault: Bool { hold.withLock { $0.stopsVault } }
 }
 
 /// The temporary directory with the vault of each device, all with the same key.
@@ -59,8 +75,12 @@ final class TestVaults: Sendable {
 
     func makeSource(_ name: String, chunks: Int) throws -> URL {
         let url = directory.appending(path: "\(UUID().uuidString)-\(name)")
-        try Data((0..<chunks * Self.chunkSize).map { UInt8(truncatingIfNeeded: $0 / 7) }).write(to: url)
+        try Self.content(chunks: chunks).write(to: url)
         return url
+    }
+
+    static func content(chunks: Int) -> Data {
+        Data((0..<chunks * chunkSize).map { UInt8(truncatingIfNeeded: $0 / 7) })
     }
 }
 
@@ -77,22 +97,26 @@ struct Device: Sendable {
     init(
         _ name: String, _ vaults: TestVaults, _ cloud: FakeCloud,
         configuration: SyncConfiguration = SyncConfiguration(),
-        failsOnce: Bool = false, clock: TestClock = TestClock(), vaultClock: TestClock? = nil
+        failsOnce: Bool = false, clock: TestClock = TestClock(), vaultClock: TestClock? = nil,
+        retry: RetryPolicy? = nil, freeBytes: (@Sendable () -> Int64?)? = nil
     ) async throws {
         self.name = name
         vault = try vaults.open(name, clock: vaultClock)
         store = try SyncStore(root: vaults.directory.appending(path: name))
         self.cloud = await cloud.device()
-        let retry = RetryPolicy(sleep: { _ in
-            if failsOnce { throw CancellationError() }
-            await Task.yield()
-        })
+        let retry =
+            retry
+            ?? RetryPolicy(sleep: { _ in
+                if failsOnce { throw CancellationError() }
+                await Task.yield()
+            })
         engine = SyncEngine(
-            store: store, cloud: self.cloud, configuration: configuration, retry: retry, now: { clock.now })
+            store: store, cloud: self.cloud, configuration: configuration, retry: retry, now: { clock.now },
+            freeBytes: freeBytes)
         await engine.attach(vault)
     }
 
-    /// Cycles and uploads until nothing is left to do.
+    /// Cycles and transfers until nothing is left to do.
     func sync() async {
         await engine.syncNow()
         await engine.waitUntilIdle()
@@ -112,6 +136,16 @@ struct Device: Sendable {
         get async throws {
             var states = engine.states.makeAsyncIterator()
             return try #require(await states.next())
+        }
+    }
+
+    /// Nothing is left to do and nothing is wrong. How much has arrived does not matter.
+    var isSettled: Bool {
+        get async throws {
+            var expected = SyncState()
+            let state = try await state
+            (expected.thumbnailVersion, expected.contentVersion) = (state.thumbnailVersion, state.contentVersion)
+            return state == expected
         }
     }
 }

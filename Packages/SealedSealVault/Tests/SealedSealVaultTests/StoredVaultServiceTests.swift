@@ -39,6 +39,31 @@ struct FastHasher: PasswordHashing {
     private let password = "correct horse battery"
     private let place = TemporaryPlace()
 
+    @Test func keepingEverythingIsRemembered() async throws {
+        // They have a lock of their own.
+        nonisolated(unsafe) let defaults = MemoryDefaults()
+        func service() -> StoredVaultService {
+            StoredVaultService(root: place.root, hasher: FastHasher(), defaults: defaults)
+        }
+        // Each one goes away before the next one, because it holds the folder.
+        do {
+            let vault = service()
+            #expect(await vault.keepsEverythingOnDevice())
+            await #expect(throws: VaultError.locked) { try await vault.setKeepsEverythingOnDevice(false) }
+            _ = try await vault.createVault(password: password)
+            try await vault.setKeepsEverythingOnDevice(false)
+            #expect(await !vault.keepsEverythingOnDevice())
+        }
+        do {
+            let vault = service()
+            #expect(await !vault.keepsEverythingOnDevice())
+            try await vault.unlock(password: password)
+            try await vault.setKeepsEverythingOnDevice(true)
+        }
+        let last = service()
+        #expect(await last.keepsEverythingOnDevice())
+    }
+
     private func service() -> StoredVaultService { StoredVaultService(root: place.root, hasher: FastHasher()) }
 
     /// The whole life of a vault with the real key derivation.
@@ -173,6 +198,42 @@ struct FastHasher: PasswordHashing {
         await #expect(throws: VaultError.vaultDamaged) { try await service.vaultExists() }
         await #expect(throws: VaultError.vaultDamaged) { try await service.createVault(password: password) }
         #expect(try Data(contentsOf: database) == data)
+    }
+
+    @Test func vaultSynchronizesWithAccount() async throws {
+        let service = service()
+        await #expect(throws: VaultError.locked) { try await service.isSynchronized() }
+        _ = try await service.createVault(password: password)
+        #expect(try await !service.isSynchronized())
+        try await SyncStore(root: place.root).bindAccount("made-up account")
+        #expect(try await service.isSynchronized())
+    }
+
+    @Test func switchKeepsItemOnDevice() async throws {
+        let configuration = StorageConfiguration(cacheLimitBytes: 0, keepEverythingLocal: false)
+        let service = StoredVaultService(root: place.root, hasher: FastHasher(), configuration: configuration)
+        _ = try await service.createVault(password: password)
+        let folder = try await service.createFolder(named: "A", in: nil)
+        let source = place.directory.appending(path: "a.txt")
+        try Data("text".utf8).write(to: source)
+        let file = try await service.importFile(at: source, into: folder.id) { _ in }
+
+        #expect(try await service.setKeptOnDevice(true, file.id) == 0)
+        #expect(try await service.status(of: file.id) == .init(state: .onlyOnThisDevice, pin: .own))
+        await #expect(throws: VaultError.notInCloudYet(files: 1)) {
+            try await service.setKeptOnDevice(false, file.id)
+        }
+        #expect(try await service.status(of: file.id).pin == .own)
+
+        #expect(try await service.setKeptOnDevice(true, folder.id) == 0)
+        #expect(try await service.status(of: file.id).pin == .byFolder(folder.id))
+        #expect(try await service.setKeptOnDevice(false, file.id) == 0)
+        await #expect(throws: VaultError.pinnedByFolder(folder.id)) {
+            try await service.setKeptOnDevice(false, file.id)
+        }
+        #expect(try await service.setKeptOnDevice(false, folder.id) == 1)
+        #expect(try await service.status(of: folder.id) == .init(state: .onlyOnThisDevice))
+        #expect(VaultError(mapping: StorageError.cloudNotChecked) == .cloudNotChecked)
     }
 
     @Test func errorsOfStorageAreTranslated() async throws {

@@ -1,5 +1,6 @@
 import Foundation
 import SealedSealCore
+import SealedSealKeychain
 import SealedSealStorage
 import SealedSealUI
 import Testing

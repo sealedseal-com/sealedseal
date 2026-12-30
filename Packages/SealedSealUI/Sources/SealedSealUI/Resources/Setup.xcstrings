@@ -340,6 +340,66 @@
           }
         }
       }
+    },
+    "Your vault was found in iCloud" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "V iCloudu je váš trezor"
+          }
+        }
+      }
+    },
+    "Enter its password to use it on this device too." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zadejte jeho heslo a budete ho mít i v tomto zařízení."
+          }
+        }
+      }
+    },
+    "Open vault" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otevřít trezor"
+          }
+        }
+      }
+    },
+    "iCloud could not be checked" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud se nepodařilo zkontrolovat"
+          }
+        }
+      }
+    },
+    "You may already have a vault there. A vault created now may stay only on this device." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Možná už v něm trezor máte. Trezor vytvořený teď může zůstat jen v tomto zařízení."
+          }
+        }
+      }
+    },
+    "Create a Vault on This Device" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vytvořit trezor v tomto zařízení"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

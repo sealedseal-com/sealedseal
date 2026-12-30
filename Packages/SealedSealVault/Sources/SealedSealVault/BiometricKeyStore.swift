@@ -1,5 +1,6 @@
 import Foundation
 import SealedSealCore
+import SealedSealKeychain
 import SealedSealUI
 
 /// A place for vault keys that gives one back only after the user is recognized. One key for each vault.
@@ -14,13 +15,6 @@ public protocol BiometricKeyStore: Sendable {
     func removeAllKeys() throws
     /// Prepares the prompt, which appears only with `BiometricKeyRequest.key()`.
     func request(for vaultID: UUID, reason: String) -> any BiometricKeyRequest
-}
-
-/// One prompt.
-public protocol BiometricKeyRequest: AnyObject, Sendable {
-    func key() async throws -> VaultKey
-    /// Closes the prompt. When called before `key()`, the prompt does not appear at all.
-    func cancel()
 }
 
 public struct BiometricDevice: Sendable, Equatable {
@@ -42,15 +36,4 @@ public struct BiometricDevice: Sendable, Equatable {
         self.readiness = readiness
         self.enrollment = enrollment
     }
-}
-
-public enum KeyStoreError: Error, Equatable, Sendable {
-    case unsupported
-    case notFound
-    case cancelled
-    /// The user was not recognized, or the enrollment changed.
-    case notRecognized
-    /// The system does not show the prompt now.
-    case notAllowedNow
-    case other(code: Int32)
 }

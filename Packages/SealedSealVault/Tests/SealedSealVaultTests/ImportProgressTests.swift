@@ -201,7 +201,24 @@ private struct PacedVault: VaultService {
     func replaceRecoveryKey(password: String) async throws -> RecoveryKeyCode {
         try await vault.replaceRecoveryKey(password: password)
     }
+    func cloudVault() async throws -> CloudVaultState { try await vault.cloudVault() }
+    func joinVault(password: String) async throws { try await vault.joinVault(password: password) }
+    func joinVault(recoveryKey: RecoveryKeyCode, newPassword: String) async throws {
+        try await vault.joinVault(recoveryKey: recoveryKey, newPassword: newPassword)
+    }
+    func startSync() async throws { try await vault.startSync() }
+    func resolveRemovedVault(uploadAgain: Bool) async throws {
+        try await vault.resolveRemovedVault(uploadAgain: uploadAgain)
+    }
+    func useCurrentAccount() async throws { try await vault.useCurrentAccount() }
+    func itemsWithMissingContent() async throws -> [CatalogEntry] { try await vault.itemsWithMissingContent() }
+    func incompleteFileCount() async throws -> Int { try await vault.incompleteFileCount() }
+    func syncNow() async throws { try await vault.syncNow() }
+    func keepsEverythingOnDevice() async -> Bool { await vault.keepsEverythingOnDevice() }
+    func setKeepsEverythingOnDevice(_ keeps: Bool) async throws { try await vault.setKeepsEverythingOnDevice(keeps) }
+    nonisolated var syncStates: AsyncStream<SyncState> { vault.syncStates }
     func needsNewRecoveryKey() async throws -> Bool { try await vault.needsNewRecoveryKey() }
+    func confirmRecoveryKey() async throws { try await vault.confirmRecoveryKey() }
     func biometricStatus() async throws -> BiometricStatus { try await vault.biometricStatus() }
     func turnOnBiometrics(password: String) async throws { try await vault.turnOnBiometrics(password: password) }
     func turnOffBiometrics() async throws { try await vault.turnOffBiometrics() }
@@ -211,6 +228,10 @@ private struct PacedVault: VaultService {
     func children(of folder: FileID?) async throws -> [CatalogEntry] { try await vault.children(of: folder) }
     func path(to id: FileID) async throws -> [CatalogEntry] { try await vault.path(to: id) }
     func status(of id: FileID) async throws -> ItemStatus { try await vault.status(of: id) }
+    func isSynchronized() async throws -> Bool { try await vault.isSynchronized() }
+    func setKeptOnDevice(_ isKept: Bool, _ id: FileID) async throws -> Int {
+        try await vault.setKeptOnDevice(isKept, id)
+    }
     func usage() async throws -> StorageUsage { try await vault.usage() }
     func thumbnail(of id: FileID) async throws -> Data? { try await vault.thumbnail(of: id) }
     func createFolder(named name: String, in parent: FileID?) async throws -> CatalogEntry {
@@ -220,6 +241,7 @@ private struct PacedVault: VaultService {
     func move(_ id: FileID, into parent: FileID?) async throws -> CatalogEntry {
         try await vault.move(id, into: parent)
     }
+    func takeOverSharedFiles() async throws -> [SharedFileProblem] { try await vault.takeOverSharedFiles() }
     func export(_ id: FileID, to target: URL) async throws { try await vault.export(id, to: target) }
     func moveToTrash(_ id: FileID) async throws { try await vault.moveToTrash(id) }
     func trash() async throws -> [CatalogEntry] { try await vault.trash() }

@@ -79,7 +79,28 @@ actor SlowVaultService: VaultService {
         await pause()
         return key
     }
+    func cloudVault() async throws -> CloudVaultState { try await vault.cloudVault() }
+    func joinVault(password: String) async throws {
+        await pause()
+        try await vault.joinVault(password: password)
+    }
+    func joinVault(recoveryKey: RecoveryKeyCode, newPassword: String) async throws {
+        await pause()
+        try await vault.joinVault(recoveryKey: recoveryKey, newPassword: newPassword)
+    }
+    func startSync() async throws { try await vault.startSync() }
+    func resolveRemovedVault(uploadAgain: Bool) async throws {
+        try await vault.resolveRemovedVault(uploadAgain: uploadAgain)
+    }
+    func useCurrentAccount() async throws { try await vault.useCurrentAccount() }
+    func itemsWithMissingContent() async throws -> [CatalogEntry] { try await vault.itemsWithMissingContent() }
+    func incompleteFileCount() async throws -> Int { try await vault.incompleteFileCount() }
+    func syncNow() async throws { try await vault.syncNow() }
+    func keepsEverythingOnDevice() async -> Bool { await vault.keepsEverythingOnDevice() }
+    func setKeepsEverythingOnDevice(_ keeps: Bool) async throws { try await vault.setKeepsEverythingOnDevice(keeps) }
+    nonisolated var syncStates: AsyncStream<SyncState> { vault.syncStates }
     func needsNewRecoveryKey() async throws -> Bool { try await vault.needsNewRecoveryKey() }
+    func confirmRecoveryKey() async throws { try await vault.confirmRecoveryKey() }
     func biometricStatus() async throws -> BiometricStatus { try await vault.biometricStatus() }
     func turnOnBiometrics(password: String) async throws { try await vault.turnOnBiometrics(password: password) }
     func turnOffBiometrics() async throws { try await vault.turnOffBiometrics() }
@@ -95,6 +116,8 @@ actor SlowVaultService: VaultService {
     func children(of folder: FileID?) throws -> [CatalogEntry] { throw VaultError.locked }
     func path(to id: FileID) throws -> [CatalogEntry] { throw VaultError.locked }
     func status(of id: FileID) throws -> ItemStatus { throw VaultError.locked }
+    func isSynchronized() throws -> Bool { throw VaultError.locked }
+    func setKeptOnDevice(_ isKept: Bool, _ id: FileID) throws -> Int { throw VaultError.locked }
     func usage() throws -> StorageUsage { throw VaultError.locked }
     func thumbnail(of id: FileID) throws -> Data? { throw VaultError.locked }
     func createFolder(named name: String, in parent: FileID?) throws -> CatalogEntry { throw VaultError.locked }
@@ -103,6 +126,7 @@ actor SlowVaultService: VaultService {
     func importFile(
         at source: URL, into parent: FileID?, progress: @escaping @Sendable (ImportStep) -> Void
     ) throws -> CatalogEntry { throw VaultError.locked }
+    func takeOverSharedFiles() throws -> [SharedFileProblem] { throw VaultError.locked }
     func export(_ id: FileID, to target: URL) throws { throw VaultError.locked }
     func moveToTrash(_ id: FileID) throws { throw VaultError.locked }
     func trash() throws -> [CatalogEntry] { throw VaultError.locked }

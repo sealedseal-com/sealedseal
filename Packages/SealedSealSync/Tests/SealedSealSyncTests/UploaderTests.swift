@@ -84,12 +84,12 @@ struct UploaderTests {
 
         let interrupted = try await Device("Mac", vaults, cloud, failsOnce: true)
         let file = try await interrupted.importFile("a.txt", chunks: 1, vaults)
-        // The account, zones, two fetches and the entry come first.
-        await cloud.fail(.afterStoring(.offline), at: await cloud.calls.count + 6)
+        // The account, zones, two fetches, the entry and the account again come first.
+        await cloud.fail(.afterStoring(.offline), at: await cloud.calls.count + 7)
         await interrupted.sync()
         #expect(await cloud.records(in: .chunks).count == 1)
-        try await interrupted.vault.release(file.id)
-        #expect(try await interrupted.vault.status(of: file.id).state == .onDevice)
+        await #expect(throws: StorageError.notInCloudYet(files: 1)) { try await interrupted.vault.release(file.id) }
+        #expect(try await interrupted.vault.status(of: file.id).state == .waitingForUpload)
         #expect(try await isWaiting(file, on: interrupted))
         #expect(await cloud.contents().values.first == 0)
         await interrupted.close()
@@ -244,8 +244,8 @@ struct UploaderTests {
         await mac.sync()
         #expect(await cloud.contents().values.first == 1)
         #expect(try await isWaiting(file, on: mac))
-        try await mac.vault.release(file.id)
-        #expect(try await mac.vault.status(of: file.id).state == .onDevice)
+        await #expect(throws: StorageError.notInCloudYet(files: 1)) { try await mac.vault.release(file.id) }
+        #expect(try await mac.vault.status(of: file.id).state == .waitingForUpload)
 
         await cloud.setAfterCall(nil)
         await mac.sync()
@@ -271,7 +271,7 @@ struct UploaderTests {
     @Test func progressNeverShowsHundredBeforeConfirmation() async throws {
         let mac = try await Device("Mac", vaults, cloud)
         let file = try await mac.importFile("a.txt", chunks: 9, vaults)
-        for call in 10...12 { await cloud.fail(.afterStoring(.offline), at: call) }
+        for call in 11...13 { await cloud.fail(.afterStoring(.offline), at: call) }
         let states = mac.engine.states
         let shown = Task {
             var values: [Int] = []

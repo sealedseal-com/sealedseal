@@ -32,6 +32,14 @@ struct ItemsView: View {
         .onCommand(#selector(NSResponder.selectAll(_:))) { model.selectAll() }
             #endif
             .onAppear { isFocused = true }
+            .task(id: StatusRequest(selection: model.selection, revision: model.revision)) {
+                await model.loadSelectedStatuses()
+            }
+    }
+
+    private struct StatusRequest: Equatable {
+        let selection: Set<FileID>
+        let revision: Int
     }
 
     @ViewBuilder private var content: some View {
@@ -168,7 +176,8 @@ private struct Columns<Name: View, Kind: View, Size: View, Status: View>: View {
             name.frame(maxWidth: .infinity, alignment: .leading)
             kind.frame(width: 80, alignment: .leading)
             size.frame(width: 96, alignment: .trailing)
-            status.frame(width: 220, alignment: .leading)
+            // The longest status does not fit on one line in Czech.
+            status.lineLimit(2).frame(width: 220, alignment: .leading)
         }
         .lineLimit(1)
         .padding(.horizontal, 12)
@@ -294,36 +303,6 @@ private struct ItemSize: View {
             }
         }
         .foregroundStyle(Theme.Colors.textSecondary)
-    }
-}
-
-private struct ItemStatusLabel: View {
-    let model: VaultBrowser
-    let id: FileID
-    @State private var state: LocalState?
-
-    var body: some View {
-        Group {
-            switch state {
-            case .onDevice: label(.mainWindow("On device"), icon: "checkmark.circle")
-            case .partial: label(.mainWindow("Partly on device"), icon: "circle.dotted")
-            case .inCloudOnly: label(.mainWindow("Not on device"), icon: "circle.dotted")
-            case .missing:
-                label(.mainWindow("Content is missing"), icon: "exclamationmark.triangle", color: Theme.Colors.error)
-            case nil: Text(verbatim: " ")
-            }
-        }
-        .task(id: model.revision) { state = await model.status(of: id)?.state }
-    }
-
-    private func label(
-        _ text: LocalizedStringResource, icon: String, color: Color = Theme.Colors.textSecondary
-    ) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: icon).frame(width: 16).accessibilityHidden(true)
-            Text(text)
-        }
-        .foregroundStyle(color)
     }
 }
 

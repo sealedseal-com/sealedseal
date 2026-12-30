@@ -28,7 +28,11 @@ struct VideoView<Info: View>: View {
                     pointerRests = false
                     pointerMoves += 1
                 }
-                .overlay { if !model.isReady { ProgressView() } }
+                .onChange(of: model.isStuck) {
+                    pointerRests = false
+                    pointerMoves += 1
+                }
+                .overlay { if !model.isReady, !model.isStuck { ProgressView() } }
                 .contentShape(Rectangle())
                 .onTapGesture { tapPicture() }
             // Hidden, not removed, so that the keyboard shortcuts keep working.
@@ -92,6 +96,14 @@ struct VideoView<Info: View>: View {
                     .font(Theme.Fonts.body)
                     .foregroundStyle(Theme.Colors.textPrimary)
             }
+            if model.isStuck {
+                WarningBox(
+                    text: .viewers("The video cannot be played right now. Check the sound output and try again.")
+                )
+                .font(Theme.Fonts.body)
+                .foregroundStyle(Theme.Colors.textPrimary)
+                Button(.common("Try Again")) { model.togglePlayback() }.buttonStyle(.themeSecondary)
+            }
             HStack(spacing: 12) {
                 timeText(model.time)
                 Slider(
@@ -124,7 +136,7 @@ struct VideoView<Info: View>: View {
             }
         }
         .tint(Theme.Colors.accent)
-        .disabled(!model.isReady)
+        .disabled(!model.isReady && !model.isStuck)
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
     }
