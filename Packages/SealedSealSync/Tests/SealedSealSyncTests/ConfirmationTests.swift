@@ -133,7 +133,7 @@ import Testing
         #expect(try await states(of: files, on: mac) == [.onDevice, .missing, .inCloudOnly])
         #expect(try await localChunks(of: files, on: mac) == [3, 1, 0])
         #expect(await cloud.contents().values.sorted() == [0, 1, 1])
-        #expect(try await mac.vault.itemsWithMissingContent() == [files.part])
+        #expect(try await mac.vault.itemsWithMissingContent().map(\.id) == [files.part.id])
         #expect(try await mac.vault.release(files.whole.id) == 0)
     }
 
@@ -268,8 +268,8 @@ import Testing
         let expected: [ItemState] =
             zone == .thumbnails ? [.onDevice, .partial, .inCloudOnly] : [.onlyOnThisDevice, .missing, .missing]
         #expect(try await states(of: files, on: mac) == expected)
-        let missing = zone == .thumbnails ? [] : [files.part, files.released]
-        #expect(try await mac.vault.itemsWithMissingContent() == missing)
+        let missing = zone == .thumbnails ? [] : [files.part.id, files.released.id]
+        #expect(try await mac.vault.itemsWithMissingContent().map(\.id) == missing)
         for file in [files.whole, files.part] {
             await #expect(throws: StorageError.self) { try await mac.vault.release(file.id) }
         }
@@ -331,7 +331,7 @@ import Testing
         await mac.engine.waitUntilIdle()
         #expect(try await mac.state == SyncState())
         #expect(await cloud.contents().values.sorted() == [0, 1])
-        #expect(try await mac.vault.itemsWithMissingContent() == [second])
+        #expect(try await mac.vault.itemsWithMissingContent().map(\.id) == [second.id])
         // Without a question.
         await phone.sync()
         #expect(try await phone.state == SyncState())
@@ -389,7 +389,7 @@ import Testing
         #expect(try await mac.store.zoneIDs().isEmpty)
         #expect(try await states(of: files, on: mac) == [.onlyOnThisDevice, .missing, .missing])
         await #expect(throws: StorageError.self) { try await mac.vault.release(files.whole.id) }
-        #expect(try await mac.vault.itemsWithMissingContent() == [files.part, files.released])
+        #expect(try await mac.vault.itemsWithMissingContent().map(\.id) == [files.part.id, files.released.id])
         // Nothing may bind it again, not even an engine that is still used by mistake.
         let calls = await cloud.calls.count
         await mac.engine.vaultChanged()
