@@ -3,28 +3,24 @@ import SealedSealStorage
 import SealedSealSync
 
 /// Converts between sealed records and those of CloudKit. The types and fields are part of the schema in iCloud, which
-/// cannot be taken back once it is in production.
+/// cannot be taken back once it is in production. `Config/CloudKitSchema.ckdb` must describe the same.
 enum CloudKitRecords {
     /// The record with the random identifier of its zone.
     static let zoneName = "zone"
     static let vaultName = "vault"
 
-    static var entryType: String { RecordType.entry }
+    static var entryType: String { RecordType.entry.rawValue }
 
-    private enum RecordType {
-        static let zone = "Zone"
-        static let vault = "Vault"
-        static let entry = "Entry"
-        static let thumbnail = "Thumbnail"
-        static let chunk = "Chunk"
+    enum RecordType: String, CaseIterable {
+        case zone = "Zone"
+        case vault = "Vault"
+        case entry = "Entry"
+        case thumbnail = "Thumbnail"
+        case chunk = "Chunk"
     }
 
-    private enum Field {
-        static let id = "id"
-        static let header = "header"
-        static let sealed = "sealed"
-        static let content = "content"
-        static let data = "data"
+    enum Field: String, CaseIterable {
+        case id, header, sealed, content, data
     }
 
     static func zoneID(_ zone: CloudZone) -> CKRecordZone.ID { CKRecordZone.ID(zoneName: zone.rawValue) }
@@ -50,56 +46,58 @@ enum CloudKitRecords {
         let id = recordID(record.name, in: zone)
         let result: CKRecord
         if let systemFields = record.systemFields {
-            guard let known = decoded(systemFields), known.recordID == id, known.recordType == type else {
+            guard let known = decoded(systemFields), known.recordID == id, known.recordType == type.rawValue else {
                 throw CloudError(.invalidArguments)
             }
             result = known
         } else {
-            result = CKRecord(recordType: type, recordID: id)
+            result = CKRecord(recordType: type.rawValue, recordID: id)
         }
-        result[type == RecordType.vault ? Field.header : Field.sealed] = record.sealed
-        if type == RecordType.entry, let content = record.content { result[Field.content] = content }
+        result[(type == .vault ? Field.header : .sealed).rawValue] = record.sealed
+        if type == .entry, let content = record.content { result[Field.content.rawValue] = content }
         return result
     }
 
     /// Throws for a record this version does not know, so that it is never skipped in silence.
     static func cloudRecord(_ record: CKRecord) throws -> CloudRecord {
         let field =
-            switch record.recordType {
-            case RecordType.vault: Field.header
-            case RecordType.entry, RecordType.thumbnail: Field.sealed
-            default: throw CloudError(.incompatibleVersion)
+            switch RecordType(rawValue: record.recordType) {
+            case .vault: Field.header
+            case .entry, .thumbnail: Field.sealed
+            case .zone, .chunk, nil: throw CloudError(.incompatibleVersion)
             }
-        guard let sealed = record[field] as? Data else { throw CloudError(.incompatibleVersion) }
+        guard let sealed = record[field.rawValue] as? Data else { throw CloudError(.incompatibleVersion) }
         return CloudRecord(
-            name: record.recordID.recordName, sealed: sealed, content: record[Field.content] as? Int,
+            name: record.recordID.recordName, sealed: sealed, content: record[Field.content.rawValue] as? Int,
             systemFields: systemFields(of: record))
     }
 
     // MARK: Chunks
 
     static func chunk(_ file: URL, name: String) -> CKRecord {
-        let record = CKRecord(recordType: RecordType.chunk, recordID: recordID(name, in: .chunks))
-        record[Field.data] = CKAsset(fileURL: file)
+        let record = CKRecord(recordType: RecordType.chunk.rawValue, recordID: recordID(name, in: .chunks))
+        record[Field.data.rawValue] = CKAsset(fileURL: file)
         return record
     }
 
     /// The file is in a staging area of the system, which deletes it at any time.
     static func chunkFile(in record: CKRecord) throws -> URL {
-        guard let file = (record[Field.data] as? CKAsset)?.fileURL else { throw CloudError(.assetNotAvailable) }
+        guard let file = (record[Field.data.rawValue] as? CKAsset)?.fileURL else {
+            throw CloudError(.assetNotAvailable)
+        }
         return file
     }
 
     // MARK: Zones
 
     static func zoneRecord(for zone: CloudZone) -> CKRecord {
-        let record = CKRecord(recordType: RecordType.zone, recordID: recordID(zoneName, in: zone))
-        record[Field.id] = Data((0..<16).map { _ in UInt8.random(in: .min ... .max) })
+        let record = CKRecord(recordType: RecordType.zone.rawValue, recordID: recordID(zoneName, in: zone))
+        record[Field.id.rawValue] = Data((0..<16).map { _ in UInt8.random(in: .min ... .max) })
         return record
     }
 
     static func zoneIdentifier(in record: CKRecord) throws -> Data {
-        guard let id = record[Field.id] as? Data else { throw CloudError(.incompatibleVersion) }
+        guard let id = record[Field.id.rawValue] as? Data else { throw CloudError(.incompatibleVersion) }
         return id
     }
 
