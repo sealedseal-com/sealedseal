@@ -30,6 +30,8 @@ public enum StorageError: Error, Equatable {
     /// The chunks with these indexes are not on this device.
     case contentNotLocal(chunks: [Int])
     case contentDamaged(chunk: Int)
+    /// iCloud has not confirmed all chunks of the file, so the content does not count as uploaded.
+    case chunksNotConfirmed
     /// The item is kept on the device by this pinned folder.
     case pinnedByFolder(FileID)
 }

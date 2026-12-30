@@ -90,6 +90,12 @@ struct ChunkStore: Sendable {
         try fileSystem.write(sealed, to: staging.directory.appending(path: String(index)))
     }
 
+    /// Moves a downloaded chunk into the staging directory.
+    func moveIn(_ file: URL, index: Int, to staging: StagingArea) throws {
+        try fileSystem.sync(file)
+        try fileSystem.move(file, to: staging.directory.appending(path: String(index)))
+    }
+
     /// Makes the staging directory the durable content of the file. When this throws, the content of the file is as
     /// before; when a later step of the transaction fails, the caller removes the content.
     func adopt(_ staging: StagingArea, as id: FileID) throws {
@@ -124,16 +130,18 @@ struct ChunkStore: Sendable {
 
     func read(_ id: FileID, index: Int) throws -> Data {
         do {
-            return try fileSystem.read(directory(of: id).appending(path: String(index)))
+            return try fileSystem.read(url(of: id, index: index))
         } catch StorageError.io(errno: ENOENT) {
             throw StorageError.contentNotLocal(chunks: [index])
         }
     }
 
+    func url(of id: FileID, index: Int) -> URL { directory(of: id).appending(path: String(index)) }
+
     /// Whether one chunk is on this device, without listing the others.
     func isLocal(_ index: Int, of id: FileID) throws -> Bool {
         var info = stat()
-        guard lstat(directory(of: id).appending(path: String(index)).path, &info) != 0 else { return true }
+        guard lstat(url(of: id, index: index).path, &info) != 0 else { return true }
         let code = errno
         guard code == ENOENT else { throw StorageError(errno: code) }
         return false
@@ -145,6 +153,10 @@ struct ChunkStore: Sendable {
 
     func remove(_ id: FileID) throws {
         try fileSystem.remove(directory(of: id))
+    }
+
+    func remove(_ index: Int, of id: FileID) throws {
+        try fileSystem.remove(url(of: id, index: index))
     }
 
     /// Removes the staging directory. What cannot be removed now is left to `removeLeftovers`.

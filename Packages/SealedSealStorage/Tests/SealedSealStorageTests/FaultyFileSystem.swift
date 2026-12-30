@@ -58,6 +58,11 @@ final class FaultyFileSystem: FileSystem {
         }
     }
 
+    func sync(_ file: URL) throws {
+        try countOperation()
+        try base.sync(file)
+    }
+
     func flush(_ directory: URL) throws {
         try countOperation()
         try base.flush(directory)

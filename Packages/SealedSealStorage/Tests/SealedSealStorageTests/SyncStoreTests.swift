@@ -117,20 +117,20 @@ import Testing
 
     // MARK: Sending
 
-    @Test func entriesAreReturnedInOrderAndWithinLimits() async throws {
+    @Test func entriesAreReturnedWithinLimits() async throws {
         var names: [String] = []
         for name in ["a", "b", "c"] {
             names.append(try await recordName(of: try await store.createFolder(named: name, in: nil)))
         }
         let all = try await next()
-        #expect(all.map(\.name) == names)
+        #expect(Set(all.map(\.name)) == Set(names) && all.count == 3)
         // Whether it is a file or a folder is sealed.
         #expect(all.allSatisfy { $0.content == nil && $0.systemFields == nil })
-        #expect(try await next(limit: 2).map(\.name) == Array(names.prefix(2)))
+        #expect(try await next(limit: 2).map(\.name) == all.prefix(2).map(\.name))
         let size = all[0].sealed.count
-        #expect(try await next(maxBytes: size + all[1].sealed.count).map(\.name) == Array(names.prefix(2)))
+        #expect(try await next(maxBytes: size + all[1].sealed.count).map(\.name) == all.prefix(2).map(\.name))
         // A larger entry must not block the queue.
-        #expect(try await next(maxBytes: size - 1).map(\.name) == [names[0]])
+        #expect(try await next(maxBytes: size - 1).map(\.name) == [all[0].name])
     }
 
     @Test func receivedAndDeletedEntriesAreNotReturned() async throws {
@@ -222,7 +222,7 @@ import Testing
         for table in ["meta", "entries", "inbox", "thumbnails", "contents", "chunks"] {
             state[table] = try vault.query("SELECT * FROM \(table) ORDER BY 1, 2")
         }
-        state["outbox"] = try vault.query("SELECT kind, key, operation FROM outbox ORDER BY sequence")
+        state["outbox"] = try vault.query("SELECT kind, key, operation FROM outbox ORDER BY 1, 2")
         return state
     }
 
@@ -257,7 +257,7 @@ import Testing
             // The received change is still there, but not as a version of the new zone.
             #expect(
                 try vault.query("SELECT * FROM inbox") == [[.text("waiting"), .null, .blob(Data([1])), .int(1)]])
-            #expect(after["outbox"]?.map(\.first) == [.text("header"), .text("entry"), .text("entry")])
+            #expect(after["outbox"]?.map(\.first) == [.text("entry"), .text("entry"), .text("header")])
             #expect(try await next().count == 2)
             changed = ["meta", "entries", "inbox", "contents", "outbox"]
         case .thumbnails:

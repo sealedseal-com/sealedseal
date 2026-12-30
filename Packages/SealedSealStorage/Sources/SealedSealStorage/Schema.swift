@@ -3,20 +3,23 @@ enum Schema {
     static var version: Int { steps.count }
 
     /// The statements leading from each version to the next one. A released step never changes.
-    static let steps = [version1, version2]
+    static let steps = [version1, version2, version3, version4]
 
     /// Brings the database to the current version. A database of a newer version of the app stays unchanged.
     static func migrate(_ database: Database) throws {
-        try database.transaction {
+        let isMigrated = try database.transaction { () -> Bool in
             // Read under the write lock, so that two processes cannot migrate at once.
-            guard case .int(let stored)? = try database.rows("PRAGMA user_version").first?.first else { return }
+            guard case .int(let stored)? = try database.rows("PRAGMA user_version").first?.first else { return false }
             guard stored <= version else { throw StorageError.newerDatabase(version: Int(stored)) }
-            guard stored < version else { return }
+            guard stored < version else { return false }
             for statement in steps[Int(stored)...].joined() {
                 try database.run(statement)
             }
             try database.run("PRAGMA user_version = \(version)")
+            return stored > 0
         }
+        // The log may still hold the old tables. When another connection prevents this, it is overwritten later.
+        if isMigrated { try? database.run("PRAGMA wal_checkpoint(TRUNCATE)") }
     }
 
     private static let version1 = [
@@ -86,7 +89,7 @@ enum Schema {
             CHECK (release_when_uploaded IN (0, 1))
         """,
         "ALTER TABLE chunks ADD COLUMN uploaded INTEGER NOT NULL DEFAULT 0 CHECK (uploaded IN (0, 1))",
-        // 1 for a chunk sealed or verified on this device, 0 for one downloaded without the key.
+        // 0 for a chunk downloaded without the key, until it is checked.
         "ALTER TABLE chunks ADD COLUMN verified INTEGER NOT NULL DEFAULT 1 CHECK (verified IN (0, 1))",
         // Received entries wait here for the key. `system_fields` is NULL when the zone of the record was lost since.
         """
@@ -128,6 +131,62 @@ enum Schema {
             chunk_count INTEGER NOT NULL,
             priority INTEGER NOT NULL
         ) STRICT
+        """,
+    ]
+
+    /// The queues of transfers.
+    private static let version3 = [
+        // The upload queue is read from `contents`. These rows stood right after the entry of the same file.
+        "DELETE FROM outbox WHERE kind = 'content' AND operation = 'save'",
+        // The size before sealing. The default is never used, the table was empty until now.
+        "ALTER TABLE downloads ADD COLUMN chunk_size INTEGER NOT NULL DEFAULT 0",
+        // Few chunks wait to be checked, so they are found without reading the others.
+        "CREATE INDEX unverified_chunks ON chunks (file_id, idx) WHERE verified = 0",
+    ]
+
+    /// No order that would tell which entry belongs to which file: `contents` and `thumbnails` keep the order of import,
+    /// so nothing with names of entries may. Also what was sent without an answer.
+    private static let version4 = [
+        "ALTER TABLE outbox RENAME TO outbox3",
+        // A random `sequence` instead of a growing one. Two equal ones would be refused, never replaced, as long as rows
+        // are written with `ON CONFLICT (kind, key)` and not with `OR REPLACE`. Without `rowid`, which would keep the order.
+        """
+        CREATE TABLE outbox (
+            sequence INTEGER NOT NULL UNIQUE DEFAULT ((random() & 0x7ffffffffffffffe) + 1),
+            kind TEXT NOT NULL CHECK (kind IN ('header', 'entry', 'thumbnail', 'content')),
+            key TEXT NOT NULL,
+            operation TEXT NOT NULL CHECK (operation IN ('save', 'delete')),
+            chunk_count INTEGER,
+            PRIMARY KEY (kind, key)
+        ) STRICT, WITHOUT ROWID
+        """,
+        """
+        INSERT INTO outbox (kind, key, operation, chunk_count)
+        SELECT kind, key, operation, chunk_count FROM outbox3
+        """,
+        "DROP TABLE outbox3",
+        "ALTER TABLE entries RENAME TO entries3",
+        """
+        CREATE TABLE entries (
+            record_name TEXT NOT NULL PRIMARY KEY,
+            sealed BLOB NOT NULL,
+            base_sealed BLOB,
+            system_fields BLOB,
+            cloud_content INTEGER CHECK (cloud_content IN (0, 1, 2))
+        ) STRICT, WITHOUT ROWID
+        """,
+        """
+        INSERT INTO entries (record_name, sealed, base_sealed, system_fields, cloud_content)
+        SELECT record_name, sealed, base_sealed, system_fields, cloud_content FROM entries3 ORDER BY record_name
+        """,
+        "DROP TABLE entries3",
+        // Versions of an entry sent since the last one iCloud confirmed. It may have stored any of them.
+        """
+        CREATE TABLE sent (
+            record_name TEXT NOT NULL REFERENCES entries (record_name) ON DELETE CASCADE,
+            sealed BLOB NOT NULL,
+            PRIMARY KEY (record_name, sealed)
+        ) STRICT, WITHOUT ROWID
         """,
     ]
 }

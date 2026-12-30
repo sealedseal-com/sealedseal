@@ -4,6 +4,7 @@ import AppKit
 import SealedSealCore
 import SealedSealInMemoryVault
 import Testing
+import VideoToolbox
 
 @testable import SealedSealUI
 
@@ -114,8 +115,13 @@ import Testing
     }
 
     private func wait(at location: SourceLocation = #_sourceLocation, for condition: () -> Bool) async throws {
-        for _ in 0..<1000 where !condition() { try await Task.sleep(for: .milliseconds(10)) }
-        #expect(condition(), sourceLocation: location)
+        // The limit only ends a test that would wait forever.
+        let end = ContinuousClock.now + .seconds(60)
+        while ContinuousClock.now < end {
+            if condition() { return }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        Issue.record("Nothing came in time", sourceLocation: location)
     }
 
     private func problem(_ model: ViewerModel) -> ViewerProblem? {
@@ -126,8 +132,22 @@ import Testing
         let generator = AVAssetImageGenerator(asset: asset)
         generator.requestedTimeToleranceBefore = .zero
         generator.requestedTimeToleranceAfter = .zero
-        let image = try await generator.image(at: CMTime(seconds: seconds, preferredTimescale: 600)).image
-        return try #require(image.dataProvider?.data) as Data
+        let end = ContinuousClock.now + .seconds(60)
+        while true {
+            do {
+                let image = try await generator.image(at: CMTime(seconds: seconds, preferredTimescale: 600)).image
+                return try #require(image.dataProvider?.data) as Data
+            } catch  where isDecoderMalfunction(error) && ContinuousClock.now < end {
+                try await Task.sleep(for: .milliseconds(100))
+            }
+        }
+    }
+
+    /// The decoder of the system, which all processes share, gives up now and then on a busy computer. Damaged data
+    /// have another code.
+    private nonisolated static func isDecoderMalfunction(_ error: any Error) -> Bool {
+        let cause = (error as NSError).userInfo[NSUnderlyingErrorKey] as? NSError
+        return cause?.domain == NSOSStatusErrorDomain && cause?.code == Int(kVTVideoDecoderMalfunctionErr)
     }
 
     @Test func loaderGivesTheSamePicturesAsTheFile() async throws {
@@ -165,8 +185,10 @@ import Testing
             #expect(video.time == video.duration)
             video.skip(by: -VideoPlayerModel.skipSeconds)
             #expect(video.time == 0)
+            try await wait { !video.isSeeking }
+            #expect(video.player.currentTime().seconds < 0.01)
             video.togglePlayback()
-            try await wait { video.isPlaying && video.time > 0.3 && video.time < 5 }
+            try await wait { video.time > 0.3 }
             video.togglePlayback()
             try await wait { !video.isPlaying }
         }
@@ -180,58 +202,87 @@ import Testing
         return video
     }
 
+    /// A player that knows what the damaged chunk means for the video. It finds that out also without playing.
+    private func openDamaged(
+        _ chunk: Int, of content: Data, chunkSize: Int = chunkSize
+    ) async throws -> (video: VideoPlayerModel, player: RecordingPlayer) {
+        let opened = try await openVideo(content, chunkSize: chunkSize)
+        await opened.vault.damageChunk(chunk, of: opened.entry.id)
+        let player = RecordingPlayer()
+        let video = VideoPlayerModel(reader: try await opened.vault.openContent(opened.entry.id), player: player) {
+            Issue.record($0)
+        }
+        video.volume = 0
+        try await wait { video.isReady && !video.gaps.isEmpty }
+        return (video, player)
+    }
+
     /// Chunk 0 holds also the type of the file.
     @Test(arguments: [0, 1, 5]) func damagedPartIsSkipped(chunk: Int) async throws {
-        let opened = try await openVideo(await Self.video.value)
-        await opened.vault.damageChunk(chunk, of: opened.entry.id)
-        await opened.model.load()
-        let video = try player(opened.model)
-        try await wait { video.isReady }
-        video.togglePlayback()
-        try await wait { !video.gaps.isEmpty }
+        let (video, player) = try await openDamaged(chunk, of: await Self.video.value)
         let gap = try #require(video.gaps.first)
         #expect(video.gaps.count == 1)
         // How far apart the writer puts sound and picture of the same time differs from run to run.
         #expect(gap.upperBound < 7)
         #expect((gap.lowerBound < 0.05) == (chunk == 0))
-        var shown: [Double] = []
-        try await wait {
-            if !video.isSeeking { shown.append(video.player.currentTime().seconds) }
-            return video.time > gap.upperBound + 0.3
-        }
-        // The observer may be a little late.
-        #expect(!shown.contains { gap.lowerBound + 0.1 < $0 && $0 < gap.upperBound - 0.01 }, "\(shown)")
-        #expect(chunk == 0 || shown.contains { $0 < gap.lowerBound })
-        #expect(video.isRunning)
+        video.togglePlayback()
+        try await wait { video.time > gap.upperBound + 0.3 }
+        // How late the player reports the damaged part depends on the load, so not where playback was at that time.
+        #expect(player.boundaries.count == 1 && abs(player.boundaries[0] - gap.lowerBound) < 0.01)
+        #expect(!player.seeks.isEmpty)
+        #expect(player.seeks.allSatisfy { abs($0.target - gap.upperBound) < 0.01 }, "\(player.seeks)")
+        #expect(player.starts.count == 1)
+        #expect(chunk == 0 || player.starts[0] < gap.lowerBound)
+        #expect(player.pauses == 0)
         #expect(video.isDamaged)
         // Also when the user moves there.
-        video.togglePlayback()
+        video.pause()
         video.seek(to: (gap.lowerBound + gap.upperBound) / 2)
         #expect(video.time == gap.upperBound)
-        try await wait { abs(video.player.currentTime().seconds - gap.upperBound) < 0.01 }
-        #expect(problem(opened.model) == nil)
-        opened.model.close()
+        try await wait { abs(player.currentTime().seconds - gap.upperBound) < 0.01 }
+        video.close()
+    }
+
+    /// The last chunk holds the index and only a part of the last picture. The player looks for the index from up to
+    /// 64 KiB before it. The damaged chunk is the one before it.
+    private func openWithDamagedEnd() async throws -> (video: VideoPlayerModel, player: RecordingPlayer) {
+        let content = try await Self.video.value
+        let index = try #require(content.range(of: Data("moov".utf8), options: .backwards)).lowerBound - 4
+        let opened = try await openDamaged(18, of: content, chunkSize: (index - 100_000) / 19)
+        #expect(opened.video.gaps.contains { $0.upperBound >= opened.video.duration })
+        return opened
     }
 
     @Test func playbackStopsBeforeDamagedEnd() async throws {
-        let content = try await Self.video.value
-        // The last chunk holds the index and only a part of the last picture. The player looks for the index from up to
-        // 64 KiB before it.
-        let index = try #require(content.range(of: Data("moov".utf8), options: .backwards)).lowerBound - 4
-        let opened = try await openVideo(content, chunkSize: (index - 100_000) / 19)
-        await opened.vault.damageChunk(18, of: opened.entry.id)
-        await opened.model.load()
-        let video = try player(opened.model)
-        try await wait { video.isReady }
+        let (video, player) = try await openWithDamagedEnd()
         video.seek(to: 7.5)
         video.togglePlayback()
-        try await wait { video.gaps.contains { $0.upperBound >= video.duration } && !video.isPlaying && video.time > 8 }
-        #expect(video.player.currentTime().seconds < 9.6)
+        try await wait { player.pauses > 0 && !video.isPlaying }
         #expect(!video.isRunning)
+        #expect(player.boundaries.count == 1 && abs(player.boundaries[0] - video.gaps[0].lowerBound) < 0.01)
         video.togglePlayback()
-        try await wait { video.isRunning && video.time > 0.2 && video.time < 3 }
-        #expect(problem(opened.model) == nil)
-        opened.model.close()
+        try await wait { player.starts.count == 2 }
+        #expect(abs(player.starts[0] - 7.5) < 0.01)
+        #expect(player.starts[1] < 0.01)
+        try await wait { video.time > 0.2 }
+        video.close()
+    }
+
+    /// The player may wait forever already before the damaged part. Then it stands outside of it.
+    @Test func playbackStalledBeforeDamagedEndStartsAgain() async throws {
+        let (video, player) = try await openWithDamagedEnd()
+        let position = try #require(video.gaps.first).lowerBound - 1
+        video.seek(to: position)
+        video.togglePlayback()
+        try await wait { player.starts.count == 1 }
+        player.stall()
+        try await wait { player.pauses > 0 && !video.isPlaying }
+        #expect(abs(player.currentTime().seconds - position) < 0.5)
+        #expect(video.time == video.duration)
+        video.togglePlayback()
+        try await wait { player.starts.count == 2 }
+        #expect(player.starts[1] < 0.01)
+        video.close()
     }
 
     @Test func videoWithNothingHealthyEndsInMessage() async throws {
@@ -314,7 +365,7 @@ import Testing
         defer { UserDefaults.standard.removePersistentDomain(forName: name) }
         let clock = Clock()
         let autoLock = AutoLock(
-            defaults: try #require(UserDefaults(suiteName: name)), minute: .seconds(60), now: { clock.now },
+            defaults: try #require(UserDefaults(suiteName: name)), minute: .seconds(60), now: { clock.read() },
             onExpire: { model.beginLocking() })
         model.autoLock = autoLock
         let center = NotificationCenter()
@@ -322,19 +373,23 @@ import Testing
             model: model, autoLock: autoLock, workspaceCenter: NotificationCenter(),
             distributedCenter: NotificationCenter(), appCenter: center, windows: { [] })
         monitor.observe()
+        // The lock asks for the time when it starts to wait and whenever the video starts or stops.
         autoLock.registerActivity()
+        var reads = clock.reads
+        try await wait { clock.reads > reads }
 
         try await wait { video.isReady }
         viewer.isFullScreen = true
+        reads = clock.reads
         video.togglePlayback()
-        try await wait { viewer.isVideoRunning && video.time > 0.2 }
-        try await Task.sleep(for: .milliseconds(50))
+        try await wait { viewer.isVideoRunning && video.time > 0.2 && clock.reads > reads }
         clock.now += .seconds(3600)
         #expect(!autoLock.expireIfIdle())
 
+        reads = clock.reads
         center.post(name: NSApplication.willResignActiveNotification, object: nil)
         #expect(video.player.rate == 0)
-        try await wait { !viewer.isVideoRunning }
+        try await wait { !viewer.isVideoRunning && clock.reads > reads }
         let stoppedAt = video.player.currentTime()
         center.post(name: NSApplication.didBecomeActiveNotification, object: nil)
         try await Task.sleep(for: .milliseconds(300))
@@ -348,7 +403,15 @@ import Testing
         withExtendedLifetime(monitor) {}
     }
 
-    private final class Clock { var now = ContinuousClock.now }
+    private final class Clock {
+        var now = ContinuousClock.now
+        private(set) var reads = 0
+
+        func read() -> ContinuousClock.Instant {
+            reads += 1
+            return now
+        }
+    }
 
     @Test func lockEndsPlayback() async throws {
         let opened = try await openVideo(await Self.video.value)

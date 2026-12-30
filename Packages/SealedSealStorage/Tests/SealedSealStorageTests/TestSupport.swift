@@ -29,6 +29,17 @@ extension Database {
     }
 }
 
+extension VaultStore {
+    /// As if all chunks and then the entry had been sent and confirmed.
+    func markUploaded(_ id: FileID) async throws {
+        let sync = try SyncStore(root: root)
+        for index in 0..<(try chunkCounts(of: id).total) { try await sync.confirmChunk(index, of: id) }
+        let record = try #require(try await sync.completedEntry(recordName(of: id), of: id))
+        try await sync.confirmContent(of: id, sent: record, systemFields: Data("fields".utf8))
+        try enforceCacheLimit()
+    }
+}
+
 /// A vault in a temporary directory together with made-up source files.
 struct TestVault {
     static let password = "password"
@@ -125,6 +136,17 @@ struct TestVault {
         let database = try Database(url: root.appending(path: "catalog.sqlite"), create: false)
         defer { database.close() }
         return try database.rows(sql, values)
+    }
+
+    func chunkURL(_ entry: CatalogEntry, _ index: Int) -> URL {
+        root.appending(path: "chunks/\(entry.id.hex)/\(index)")
+    }
+
+    /// A temporary file, as iCloud hands over a downloaded chunk.
+    func makeDownload(_ data: Data) throws -> URL {
+        let url = directory.url.appending(path: "download-\(UUID().uuidString)")
+        try data.write(to: url)
+        return url
     }
 
     /// Names in a directory of the vault, a missing one is empty.

@@ -54,10 +54,18 @@ public struct OutgoingRecord: Sendable, Equatable {
 /// lock.
 public actor SyncStore {
     let database: Database
+    let fileSystem: any FileSystem
+    let chunks: ChunkStore
 
     /// Throws `StorageError.vaultNotFound` when there is no vault.
     public init(root: URL) throws {
+        try self.init(root: root, fileSystem: PosixFileSystem())
+    }
+
+    init(root: URL, fileSystem: any FileSystem) throws {
         database = try VaultStore.openDatabase(at: root)
+        self.fileSystem = fileSystem
+        chunks = ChunkStore(root: root, fileSystem: fileSystem)
     }
 
     // MARK: Account and zones
@@ -102,25 +110,31 @@ public actor SyncStore {
     public func zoneLost(_ zone: CloudZone) throws {
         try database.transaction {
             try database.run("DELETE FROM meta WHERE key = ?", [.text(Self.tokenKey(zone))])
-            // `OR IGNORE` below: what already waits, also a deletion, stays as it is.
+            // What already waits, also a deletion, stays as it is. SQLite needs the `WHERE` before `ON CONFLICT`.
             switch zone {
             case .catalog:
                 try database.run("UPDATE entries SET base_sealed = NULL, system_fields = NULL, cloud_content = NULL")
                 // The changes are kept, they may exist nowhere else now.
                 try database.run("UPDATE inbox SET system_fields = NULL")
+                try database.run("DELETE FROM sent")
                 try database.run("UPDATE contents SET uploaded = 0, checked = 0")
                 try database.run(
-                    "INSERT OR IGNORE INTO outbox (kind, key, operation) VALUES ('header', 'vault', 'save')")
+                    """
+                    INSERT INTO outbox (kind, key, operation) VALUES ('header', 'vault', 'save')
+                    ON CONFLICT (kind, key) DO NOTHING
+                    """)
                 try database.run(
                     """
-                    INSERT OR IGNORE INTO outbox (kind, key, operation)
-                    SELECT 'entry', record_name, 'save' FROM entries ORDER BY rowid
+                    INSERT INTO outbox (kind, key, operation)
+                    SELECT 'entry', record_name, 'save' FROM entries WHERE true
+                    ON CONFLICT (kind, key) DO NOTHING
                     """)
             case .thumbnails:
                 try database.run(
                     """
-                    INSERT OR IGNORE INTO outbox (kind, key, operation)
-                    SELECT 'thumbnail', file_id, 'save' FROM thumbnails ORDER BY rowid
+                    INSERT INTO outbox (kind, key, operation)
+                    SELECT 'thumbnail', file_id, 'save' FROM thumbnails WHERE true
+                    ON CONFLICT (kind, key) DO NOTHING
                     """)
             case .chunks:
                 try database.run("UPDATE contents SET uploaded = 0, checked = 0")
@@ -167,7 +181,7 @@ public actor SyncStore {
 
     // MARK: Sending
 
-    /// The entries that wait longest, at most `limit` of them with at most `maxBytes` of sealed data together; a larger
+    /// Waiting entries in random order, at most `limit` of them with at most `maxBytes` of sealed data together; a larger
     /// entry is returned alone. Without entries that have a newer version in the inbox, which would only conflict, and
     /// without permanent deletions, which only the open vault can prepare.
     public func nextEntries(limit: Int, maxBytes: Int) throws -> [OutgoingRecord] {
@@ -193,19 +207,37 @@ public actor SyncStore {
         return records
     }
 
+    /// To be called before the entries are sent. The response may be lost after the server stored them, and only this
+    /// tells later that a received version is an own one, on which the entry may have changed since.
+    public func willSend(_ records: [OutgoingRecord]) throws {
+        try database.transaction {
+            for record in records {
+                try database.run(
+                    """
+                    INSERT INTO sent (record_name, sealed) SELECT record_name, ? FROM entries WHERE record_name = ?
+                    ON CONFLICT (record_name, sealed) DO NOTHING
+                    """, [.blob(record.sealed), .text(record.name)])
+            }
+        }
+    }
+
     /// To be called when the server has confirmed the record. What was sent becomes the base of later merges; an entry
     /// that changed meanwhile stays queued on top of it.
     public func confirm(_ sent: OutgoingRecord, systemFields: Data) throws {
-        try database.transaction {
-            try database.run(
-                "UPDATE entries SET base_sealed = ?, system_fields = ?, cloud_content = ? WHERE record_name = ?",
-                [
-                    .blob(sent.sealed), .blob(systemFields), sent.content.map { .int(Int64($0)) } ?? .null,
-                    .text(sent.name),
-                ])
-            // A later change has another `sequence`.
-            try database.run("DELETE FROM outbox WHERE sequence = ?", [.int(sent.sequence)])
-        }
+        try database.transaction { try storeConfirmation(of: sent, systemFields: systemFields) }
+    }
+
+    /// To be called in a transaction.
+    func storeConfirmation(of sent: OutgoingRecord, systemFields: Data) throws {
+        try database.run(
+            "UPDATE entries SET base_sealed = ?, system_fields = ?, cloud_content = ? WHERE record_name = ?",
+            [
+                .blob(sent.sealed), .blob(systemFields), sent.content.map { .int(Int64($0)) } ?? .null,
+                .text(sent.name),
+            ])
+        try database.run("DELETE FROM sent WHERE record_name = ?", [.text(sent.name)])
+        // A later change has another `sequence`.
+        try database.run("DELETE FROM outbox WHERE sequence = ?", [.int(sent.sequence)])
     }
 }
 
@@ -215,7 +247,7 @@ extension SyncStore {
     private static func tokenKey(_ zone: CloudZone) -> String { "token." + zone.rawValue }
     private static func idKey(_ zone: CloudZone) -> String { "zone." + zone.rawValue }
 
-    private static func data(_ value: SQLValue?) -> Data? {
+    static func data(_ value: SQLValue?) -> Data? {
         if case .blob(let data)? = value { data } else { nil }
     }
 

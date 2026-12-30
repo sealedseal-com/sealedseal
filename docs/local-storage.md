@@ -5,7 +5,7 @@ How the package `SealedSealStorage` keeps a vault on the device. What the app mu
 ## Principles
 
 - The disk holds only sealed data and bookkeeping under random identifiers. Names, the folder structure, types, dates, content and keys are readable only in memory, between opening and closing the vault.
-- One actor, `VaultStore`, is the only writer in a process. Encryption during an import and reading of content run outside it, so the vault can be browsed meanwhile.
+- One actor, `VaultStore`, makes all changes of the catalog in a process; `SyncStore` writes next to it the state of the sync and downloaded chunks. Encryption during an import and reading of content run outside it, so the vault can be browsed meanwhile.
 - Files are created before the database rows that refer to them, and removed after those rows. An interruption can therefore leave a file nobody refers to, but not a row whose file was never stored.
 - Content that has not been uploaded is removed only by a permanent deletion, never by a release or the cache limit.
 
@@ -21,23 +21,26 @@ The directory is excluded from device backups. Files and directories the storage
 
 ## Database
 
-SQLite from the system, in the write-ahead log mode. Every commit is flushed to the drive, deleted values are overwritten, and temporary data stay in memory. The version of the schema is in `user_version`, now 2. A vault of an older version is migrated in one transaction when it is opened, with or without the key. A database of a newer version is refused and left unchanged.
+SQLite from the system, in the write-ahead log mode. Every commit is flushed to the drive, deleted values are overwritten, and temporary data stay in memory. The version of the schema is in `user_version`, now 4. A vault of an older version is migrated in one transaction when it is opened, with or without the key. A database of a newer version is refused and left unchanged.
 
 | Table | One row is | Columns |
 | --- | --- | --- |
 | `meta` | A value of the whole vault: the header needed to unlock it with no network, the identifier of the iCloud account, and for each zone in iCloud its identifier and the token of the last fetch | `key`, `value` |
 | `entries` | One sealed catalog entry, a file or a folder | `record_name` (a random UUID), `sealed`; the version iCloud confirmed last: `base_sealed`, `system_fields`, `cloud_content` (0 uploading, 1 complete, 2 removed), all null for an entry that is not there |
 | `thumbnails` | One sealed thumbnail; a file from which none can be made has no row | `file_id`, `sealed` |
-| `contents` | A file whose content this device has or had | `file_id`, `chunk_count` (of the whole file), `uploaded`, `last_use` (a growing counter, not a time), `checked` (whether the confirmation in `uploaded` holds now), `release_when_uploaded`\* |
-| `chunks` | A chunk present on this device; goes with its row in `contents` | `file_id`, `idx`, `size` (sealed), `uploaded`\*, `verified`\* (0 for a chunk downloaded without the key) |
+| `contents` | A file whose content this device has or had | `file_id`, `chunk_count` (of the whole file), `uploaded` (safely in iCloud), `last_use` (a growing counter, not a time), `checked` (whether the confirmation in `uploaded` holds now), `release_when_uploaded`\* |
+| `chunks` | A chunk present on this device; goes with its row in `contents` | `file_id`, `idx`, `size` (sealed), `uploaded` (confirmed by iCloud), `verified` (0 for a chunk downloaded without the key, until it is checked) |
 | `pins` | A pinned file or folder, on this device only | `file_id` |
-| `outbox` | A change to send to iCloud | `sequence`, `kind` (`header`, `entry`, `thumbnail`, `content`), `key`, `operation` (`save`, `delete`), `chunk_count`\* |
+| `outbox` | A change to send to iCloud. Content to upload is not here: it is what `contents` has with `uploaded` = 0 | `sequence` (random), `kind` (`header`, `entry`, `thumbnail`, `content`), `key`, `operation` (`save`, `delete`), `chunk_count`\* |
+| `sent` | A version of an entry sent to iCloud since the last confirmed one, with no answer yet | `record_name`, `sealed` |
 | `inbox` | A sealed entry received from iCloud, waiting for the open vault | `record_name`, `system_fields` (null when the zone it came from was lost), `sealed`, `content` (as `cloud_content`) |
-| `downloads`\* | A file whose content waits to be downloaded | `sequence`, `file_id`, `chunk_count`, `priority` |
+| `downloads` | A file whose content waits to be downloaded | `sequence`, `file_id`, `chunk_count`, `chunk_size` (before sealing), `priority` (0 kept on this device, 1 opened, 2 playback) |
 
-\* Prepared for the transfers of chunks, not used yet.
+\* Prepared for the sync, not used yet.
 
-The folder tree is not in the database. It is built in memory from the decrypted entries when the vault is opened. An entry that cannot be opened, because it is damaged or written by a newer version of the app, stays in the database, is only counted, and does not prevent opening the rest. If the key opens no entry and some refuse it, the vault is not opened.
+The tables named by entries, `entries`, `outbox` and `sent`, have no `rowid` and are sorted by their random keys, because `contents` and `thumbnails` keep the order of import. Write to `outbox` with `ON CONFLICT (kind, key)`, never with `OR REPLACE`: two equal random numbers, however unlikely, must be an error and not remove another change.
+
+The folder tree is not in the database. It is built in memory from the decrypted entries when the vault is opened. Tombstones of deleted items are left out. An entry that cannot be opened, because it is damaged or written by a newer version of the app, stays in the database, is only counted, and does not prevent opening the rest. If the key opens no entry and some refuse it, the vault is not opened.
 
 ## Order of steps
 
@@ -125,15 +128,20 @@ Somebody with access to the disk, but without the key, can see:
 - the number of entries, files and thumbnails, and the sizes of files, sealed entries and sealed thumbnails;
 - which random identifiers are pinned, uploaded or present on the device, and the order of their last use;
 - after the sync is set up, the identifier of the iCloud account, the zones, and which entries were sent or received;
-- which changes wait to be sent, and the times the system keeps for the files;
+- which changes wait to be sent, which files wait to be downloaded and how urgently, the size of their chunks, and the times the system keeps for the files;
 - the header of the vault: its random identifier, the parameters and salt of the password derivation, and the vault key wrapped with the password and with the recovery key.
 
-Names, the folder structure, types, dates in the catalog, content and keys are not among it. No row connects an entry with its file identifier or says that it is a folder, but the order of `outbox` hints at which entry and content were added together. `AcceptanceTests` search every file of a vault for names, samples of content and the vault key after an import, rename, trash and release.
+Names, the folder structure, types, dates in the catalog, content and keys are not among it. No row connects an entry with its file identifier or says that it is a folder, and nothing keeps the order in which entries were added or changed; since version 4 this holds also for older vaults. Three hints remain. Where only one entry and one file are new, they belong together. The log of SQLite (`catalog.sqlite-wal`) holds the last transactions one after another until it is written over, and an import is one transaction. And `system_fields` say when iCloud saved an entry, which the server knows anyway. `AcceptanceTests` search every file of a vault for names, samples of content and the vault key after an import, rename, trash and release.
 
 ## Room for phase 3 (sync)
 
-- **Queue.** Each change writes its `outbox` row in the same transaction. A repeated change replaces the row and gets a new `sequence`, so the uploader can tell that a record changed while it was being sent. `SyncStore` reads the queue and confirms what was sent.
+- **Queue.** Each change writes its `outbox` row in the same transaction. A repeated change gets a new `sequence`, so the uploader can tell that a record changed while it was being sent. The number is random, so rows are sent in random order. `SyncStore` reads the queue and confirms what was sent.
 - **Record names.** `record_name` is meant to be the name of the CloudKit record.
-- **Upload.** Chunks are separate files because CloudKit uploads assets from files. When all chunks of a file are in iCloud, `markUploaded` allows releasing its local content.
-- **Download.** `contentToDownload` lists what should be on the device and is not complete; `storeChunk` verifies and stores one chunk. A file can be read as soon as the needed chunks are there, and a reader can tell which are missing.
-- **State of the sync.** `SyncStore` has its own connection to the database and no key, so it works also while the vault is locked. A page of received changes and its token are stored in one transaction. When a zone in iCloud is lost, only what was confirmed in it is dropped. Merging the inbox, the transfers of chunks and the sync itself are not there yet.
+- **Upload.** Chunks are separate files because CloudKit uploads assets from files. `nextUpload` returns the oldest import with unconfirmed chunks, `confirmChunk` stores each confirmation. When all are confirmed, the entry is sent with `content = 1`, and only its confirmation by `confirmContent` allows releasing the local content. Both the preparation of that entry and the confirmation are refused while a chunk is missing. Which entry belongs to the file is known only to the open vault, so after a restart with a locked vault the chunks go on and the entry waits; `contentsToComplete` lists such files.
+- **Download queue.** `VaultStore` keeps `downloads` in line with what should be on the device, is complete in iCloud and is not complete here: after a change of a pin, folder, trash or configuration, after `applyInbox` and when the vault is opened. `requestDownload` adds a file that is being opened or played, which goes first. A file deleted on any device leaves the queue whatever its priority.
+- **Downloaded chunks.** `storeDownloaded` works without the key. It checks the index and size, moves the file through staging as an import does, and marks the chunk as confirmed but not verified. `verifyDownloaded`, or the first read, decrypts it. A wrong chunk is dropped and downloaded once more; if it is wrong again before the vault is closed, it stays and the file is reported as damaged. A file can be read as soon as the needed chunks are there, and a reader can tell which are missing.
+- **Changes from other devices.** `applyInbox` of the open vault merges the inbox in batches of 500, each in one transaction, and returns what was changed, added and deleted. An entry without an unsent change takes the received version. Otherwise the two are merged by fields against `base_sealed`, as described in "Conflicts" of the [plan](superpowers/plans/2026-12-30-sync.md), and a result that differs from the received version stays in the `outbox`. The versions in `sent`, stored by `willSend` before each request, count as known too: when the server stored a change, the answer was lost and the user has returned the entry to its former state since, the return is a change and is sent. What was added, moved or restored here into a folder that another device moved to the trash goes to the root, unless the other device had the item in that folder too.
+- **Unreadable records.** A received entry that is damaged or written by a newer version of the app stays in the `inbox` and is counted as unreadable. The entry on this device stays as it is, with its unsent change, and is not sent until the record can be opened or a newer one replaces it.
+- **Deleted items.** An entry deleted on another device stays in `entries` as a tombstone without its name, outside the tree in memory. Its content on this device is not removed yet. A received record of an item deleted here waits in the `inbox`.
+- **Time of a change.** `modifiedAt` is the current time, but always at least 1 ms after the previous one, so a device whose clock is behind can still change what it has seen.
+- **State of the sync.** `SyncStore` has its own connection to the database and no key, so it works also while the vault is locked. A page of received changes and its token are stored in one transaction. When a zone in iCloud is lost, only what was confirmed in it is dropped. The sync itself is not there yet.
