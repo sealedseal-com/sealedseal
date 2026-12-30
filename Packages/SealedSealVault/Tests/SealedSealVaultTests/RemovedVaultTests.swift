@@ -68,9 +68,13 @@ import Testing
     }
 
     @Test func vaultStaysOnlyOnThisDevice() async throws {
-        let made = try await makePhone()
-        var phone = made.device
-        let (whole, released) = (made.whole, made.released)
+        // The only reference to the service, because another one would keep the lock of the folder over a restart.
+        var phone: TestDevice
+        let (whole, released): (CatalogEntry, CatalogEntry)
+        do {
+            let made = try await makePhone()
+            (phone, whole, released) = (made.device, made.whole, made.released)
+        }
         // Only after a removal.
         try await phone.service.resolveRemovedVault(uploadAgain: false)
         #expect(await phone.service.engine != nil)
