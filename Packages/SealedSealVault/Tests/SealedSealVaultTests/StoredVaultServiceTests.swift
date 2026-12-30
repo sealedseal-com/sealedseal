@@ -175,6 +175,15 @@ struct FastHasher: PasswordHashing {
         #expect(try Data(contentsOf: database) == data)
     }
 
+    @Test func vaultSynchronizesWithAccount() async throws {
+        let service = service()
+        await #expect(throws: VaultError.locked) { try await service.isSynchronized() }
+        _ = try await service.createVault(password: password)
+        #expect(try await !service.isSynchronized())
+        try await SyncStore(root: place.root).bindAccount("made-up account")
+        #expect(try await service.isSynchronized())
+    }
+
     @Test func switchKeepsItemOnDevice() async throws {
         let configuration = StorageConfiguration(cacheLimitBytes: 0, keepEverythingLocal: false)
         let service = StoredVaultService(root: place.root, hasher: FastHasher(), configuration: configuration)

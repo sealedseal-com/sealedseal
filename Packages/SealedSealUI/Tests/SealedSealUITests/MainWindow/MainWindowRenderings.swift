@@ -87,6 +87,41 @@ struct MainWindowRenderings {
             MainWindowView(model: browser, layout: .constant(.list)), named: "main-7-failed")
     }
 
+    @Test func statesOfSync() async throws {
+        let (service, browser) = try await makeVault()
+        try await Self.addStates(to: service)
+        await browser.reload()
+        for (name, layout) in [("list", MainWindowView.ItemLayout.list), ("grid", .grid)] {
+            try await OffscreenRenderer.render(
+                MainWindowView(model: browser, layout: .constant(layout)), named: "main-8-states-\(name)"
+            ) { browser.statuses.count == browser.items.count }
+        }
+        let file = try #require(browser.items.first { $0.name.hasPrefix("7") })
+        // A viewer is closed when its picture is done.
+        for language in ["en", "cs"] {
+            let viewer = ViewerModel(
+                service: service, entry: file, folderItems: [], folderName: nil, onClose: {}, onLocked: {})
+            try await OffscreenRenderer.render(
+                ViewerView(model: viewer), named: "main-9-viewer", size: CGSize(width: 860, height: 300),
+                languages: [language]
+            ) { viewer.keepSwitch != nil }
+        }
+    }
+
+    /// A file for every row of the table of the states, numbered like the table.
+    static func addStates(to service: InMemoryVaultService) async throws {
+        await service.setSynchronized(true)
+        let states: [(Int, ItemState)] = [
+            (1, .missing), (2, .uploading(percent: 43)), (3, .waitingForUpload), (5, .notUploadedYet),
+            (6, .downloading(percent: 58)), (7, .onDevice), (8, .onDevice), (9, .partial), (10, .inCloudOnly),
+        ]
+        for (number, state) in states {
+            let file = try await service.addFile(named: "\(number)-smlouva.txt", content: Data("made up".utf8))
+            await service.setState(state, of: file.id)
+            if number == 7 { _ = try await service.setKeptOnDevice(true, file.id) }
+        }
+    }
+
     private func makeVault() async throws -> (InMemoryVaultService, VaultBrowser) {
         let service = InMemoryVaultService(chunkSize: 1 << 20)
         _ = try await service.createVault(password: "made-up password")

@@ -1,0 +1,53 @@
+import SealedSealCore
+
+extension VaultBrowser {
+    /// `nil` when it is not known, for example because the item has just been removed.
+    public func status(of id: FileID) async -> ItemStatus? {
+        do { return try await service.status(of: id) } catch {
+            if error as? VaultError == .locked { report(error) }
+            return nil
+        }
+    }
+
+    /// Puts the status into `statuses`. An answer from before a newer load is dropped; that load asks again.
+    func loadStatus(of id: FileID) async {
+        let number = revision
+        let status = await status(of: id)
+        guard !isLocked, !Task.isCancelled, number == revision else { return }
+        statuses[id] = status
+        currentStatuses.insert(id)
+    }
+
+    /// The menu needs the status of every selected item, but only the rows on the screen ask for theirs.
+    func loadSelectedStatuses() async {
+        guard isSynchronized else { return }
+        for entry in selectedItems where !currentStatuses.contains(entry.id) {
+            guard !Task.isCancelled else { return }
+            await loadStatus(of: entry.id)
+        }
+    }
+
+    /// `nil` when the vault does not synchronize, because then nothing could be removed or downloaded, and until the
+    /// status of all the items is known.
+    func keepSwitch(for entries: [CatalogEntry]) -> KeepSwitch? {
+        guard isSynchronized else { return nil }
+        let items = entries.compactMap { entry in statuses[entry.id].map { (kind: entry.kind, status: $0) } }
+        guard items.count == entries.count else { return nil }
+        return KeepSwitch(items) { folder($0)?.entry.name }
+    }
+
+    /// Turns the switch Keep on This Device of all the items on or off. Off also removes files that are not kept.
+    func setKeptOnDevice(_ isKept: Bool, _ ids: [FileID]) async {
+        var (staying, refused) = (0, 0)
+        await changeEach(ids) { id in
+            do { staying += try await service.setKeptOnDevice(isKept, id) } catch VaultError.notInCloudYet(let files) {
+                refused += files
+            }
+        }
+        // Another error is more important.
+        guard !isLocked, problem == nil, staying + refused > 0 else { return }
+        problem =
+            staying == 0 && refused == 1
+            ? .vault(.notInCloudYet(files: 1)) : .filesStay(count: staying + refused)
+    }
+}

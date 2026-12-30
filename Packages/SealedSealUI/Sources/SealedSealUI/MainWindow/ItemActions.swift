@@ -27,6 +27,12 @@ struct ItemMenu: View {
                 }
             }
             Button(.mainWindow("Move to…")) { onPrompt(.move(ids)) }
+            if let keepSwitch = model.keepSwitch(for: entries) {
+                Divider()
+                KeepSwitchItems(keepSwitch: keepSwitch) { isKept in
+                    Task { await model.setKeptOnDevice(isKept, ids) }
+                }
+            }
             Divider()
             Button(.mainWindow("Move to Trash"), role: .destructive) { Task { await model.moveToTrash(ids) } }
         }

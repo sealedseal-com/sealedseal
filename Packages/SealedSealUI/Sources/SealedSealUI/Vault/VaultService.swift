@@ -58,6 +58,8 @@ public protocol VaultService: Sendable {
     /// The folders above an item, from the top level down, without the item itself.
     func path(to id: FileID) async throws -> [CatalogEntry]
     func status(of id: FileID) async throws -> ItemStatus
+    /// Whether the vault belongs to an iCloud account. Without it nothing can be downloaded or removed from this device.
+    func isSynchronized() async throws -> Bool
     /// The switch Keep on This Device. On: the content is downloaded and stays, of a folder also everything added later.
     /// Off: it is removed from this device at once, unless a pinned folder or the settings keep it.
     ///

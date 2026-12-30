@@ -60,7 +60,7 @@ extension VaultBrowser {
     }
 
     /// One failure does not stop the rest; the first one is reported.
-    private func changeEach(_ ids: [FileID], _ body: (FileID) async throws -> Void) async {
+    func changeEach(_ ids: [FileID], _ body: (FileID) async throws -> Void) async {
         await change {
             var failure: (any Error)?
             for id in ids {
