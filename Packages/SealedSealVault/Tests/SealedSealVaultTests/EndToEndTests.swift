@@ -7,7 +7,7 @@ import Testing
 @testable import SealedSealVault
 
 /// The vault as the app uses it, on the real storage with the real encryption, without a window.
-@Suite struct EndToEndTests {
+@Suite(.timeLimit(.minutes(5)), .watchdog) struct EndToEndTests {
     private let password = "correct horse battery"
     private let marker = Data("READABLE-CONTENT-MARKER".utf8)
     private let place = TemporaryPlace()

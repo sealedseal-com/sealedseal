@@ -9,7 +9,7 @@ import Testing
 @testable import SealedSealVault
 
 /// Changing the password and the recovery key on the real storage.
-@Suite struct KeyChangeTests {
+@Suite(.timeLimit(.minutes(5)), .watchdog) struct KeyChangeTests {
     private let password = "correct horse battery"
     private let newPassword = "another long password"
     private let place = TemporaryPlace()

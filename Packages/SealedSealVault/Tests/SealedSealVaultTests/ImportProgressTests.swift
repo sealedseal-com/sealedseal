@@ -8,7 +8,7 @@ import Testing
 @testable import SealedSealVault
 
 /// The displayed progress of a real import, from the storage to the pixels, without a window.
-@MainActor @Suite struct ImportProgressTests {
+@MainActor @Suite(.timeLimit(.minutes(5)), .watchdog) struct ImportProgressTests {
     private let place = TemporaryPlace()
 
     /// How many points of the row with the bar are filled. Nothing else in the row is teal.
@@ -31,7 +31,7 @@ import Testing
         return Double(filled) * host.bounds.width / Double(bitmap.pixelsWide)
     }
 
-    @Test(.timeLimit(.minutes(5)), arguments: [1, 2])
+    @Test(arguments: [1, 2])
     func barMovesWhileLargeFileIsEncrypted(scale: Int) async throws {
         let service = StoredVaultService(root: place.root, hasher: FastHasher())
         _ = try await service.createVault(password: "made-up password")
@@ -73,7 +73,7 @@ import Testing
     }
 
     /// The app may be suspended after that, so nothing may stay locked, coordinated or unfinished.
-    @Test(.timeLimit(.minutes(5))) func importInterruptedInBackgroundLeavesNothing() async throws {
+    @Test func importInterruptedInBackgroundLeavesNothing() async throws {
         let service = StoredVaultService(root: place.root, hasher: FastHasher())
         _ = try await service.createVault(password: "made-up password")
         let source = place.directory.appending(path: "a.mov")
@@ -146,12 +146,25 @@ private struct ShownImport: View {
     }
 }
 
+private final class ImportThread: TaskExecutor {
+    let queue = DispatchQueue(label: "ImportProgressTests.import")
+
+    func enqueue(_ job: consuming ExecutorJob) {
+        let job = UnownedJob(job)
+        queue.async { job.runSynchronously(on: self.asUnownedTaskExecutor()) }
+    }
+}
+
 /// The real vault whose import waits after every step until the test has seen it.
+///
+/// The import runs on a thread of its own. Three of these tests run at the same time, and if each held a thread of the
+/// cooperative pool, a machine with three cores would have none left for `Task.sleep`, for which the tests wait.
 private struct PacedVault: VaultService {
     let steps: AsyncStream<ImportStep>
     private let vault: StoredVaultService
     private let continuation: AsyncStream<ImportStep>.Continuation
     private let seen = DispatchSemaphore(value: 0)
+    private let thread = ImportThread()
 
     init(_ vault: StoredVaultService) {
         self.vault = vault
@@ -164,11 +177,13 @@ private struct PacedVault: VaultService {
         at source: URL, into parent: FileID?, progress: @escaping @Sendable (ImportStep) -> Void
     ) async throws -> CatalogEntry {
         defer { continuation.finish() }
-        return try await vault.importFile(at: source, into: parent) { step in
-            progress(step)
-            continuation.yield(step)
-            // Holds one thread of the pool; the test runs on the main one.
-            seen.wait()
+        return try await withTaskExecutorPreference(thread) {
+            try await vault.importFile(at: source, into: parent) { step in
+                dispatchPrecondition(condition: .onQueue(thread.queue))
+                progress(step)
+                continuation.yield(step)
+                seen.wait()
+            }
         }
     }
 

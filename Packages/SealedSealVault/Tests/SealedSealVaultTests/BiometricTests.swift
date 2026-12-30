@@ -7,7 +7,7 @@ import Testing
 @testable import SealedSealVault
 
 /// Unlocking with a key from a made-up Keychain on the real storage.
-@Suite final class BiometricTests {
+@Suite(.timeLimit(.minutes(5)), .watchdog) final class BiometricTests {
     private let password = "correct horse battery"
     private let place = TemporaryPlace()
     private let keyStore = FakeKeyStore()
