@@ -112,6 +112,31 @@ struct HeaderIcon: View {
     }
 }
 
+/// What the running import does and how far it is.
+struct ImportStatus: View {
+    let progress: ImportProgress
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if progress.isDownloading {
+                Text(.mainWindow("Downloading the file…")).fixedSize()
+            } else {
+                let number = min(progress.finishedFiles + 1, progress.totalFiles)
+                Text(.mainWindow("Importing \(number) of \(progress.totalFiles)")).fixedSize()
+            }
+            Text(verbatim: progress.fileName).lineLimit(1).truncationMode(.middle)
+            if let part = progress.shown {
+                ThinProgressBar(value: part, height: 3).frame(width: 120)
+            } else {
+                ProgressView().controlSize(.mini)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(
+            progress.shown.map { Text($0, format: .percent.precision(.fractionLength(0))) } ?? Text(verbatim: ""))
+    }
+}
+
 /// The number of items and the work in progress.
 struct StatusBar: View {
     let model: VaultBrowser
@@ -121,14 +146,7 @@ struct StatusBar: View {
         HStack(spacing: 20) {
             Text(.mainWindow("\(model.items.count) items")).opacity(model.isLoaded ? 1 : 0)
             if let progress = model.importProgress {
-                HStack(spacing: 8) {
-                    let number = min(progress.finishedFiles + 1, progress.totalFiles)
-                    Text(.mainWindow("Importing \(number) of \(progress.totalFiles)")).fixedSize()
-                    Text(verbatim: progress.fileName).lineLimit(1).truncationMode(.middle)
-                    ThinProgressBar(value: progress.overall, height: 3).frame(width: 120)
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityValue(Text(progress.overall, format: .percent.precision(.fractionLength(0))))
+                ImportStatus(progress: progress)
                 Button(.common("Cancel")) { model.cancelImport() }
                     .buttonStyle(.plain)
                     .foregroundStyle(Theme.Colors.accent)

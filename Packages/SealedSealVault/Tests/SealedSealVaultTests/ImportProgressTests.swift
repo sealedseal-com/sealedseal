@@ -1,0 +1,151 @@
+#if os(macOS)
+import AppKit
+import SealedSealCore
+import SwiftUI
+import Testing
+
+@testable import SealedSealUI
+@testable import SealedSealVault
+
+/// The displayed progress of a real import, from the storage to the pixels, without a window.
+@MainActor @Suite struct ImportProgressTests {
+    private let place = TemporaryPlace()
+
+    /// How many points of the row with the bar are filled. Nothing else in the row is teal.
+    private func filledWidth(in host: NSView, scale: Int) throws -> Double {
+        host.layoutSubtreeIfNeeded()
+        let size = host.bounds.size
+        // With so many pixels for a point whatever the screen of the machine has.
+        let bitmap = try #require(
+            NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: Int(size.width) * scale, pixelsHigh: Int(size.height) * scale,
+                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                bytesPerRow: 0, bitsPerPixel: 0))
+        bitmap.size = size
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        let filled = (0..<bitmap.pixelsWide).count { column in
+            guard let color = bitmap.colorAt(x: column, y: bitmap.pixelsHigh / 2)?.usingColorSpace(.sRGB)
+            else { return false }
+            return min(color.greenComponent, color.blueComponent) - color.redComponent > 0.15
+        }
+        return Double(filled) * host.bounds.width / Double(bitmap.pixelsWide)
+    }
+
+    @Test(.timeLimit(.minutes(5)), arguments: [1, 2])
+    func barMovesWhileLargeFileIsEncrypted(scale: Int) async throws {
+        let service = StoredVaultService(root: place.root, hasher: FastHasher())
+        _ = try await service.createVault(password: "made-up password")
+        // As large as the video for which the bar stood still, but without data on the disk.
+        let source = place.directory.appending(path: "a.mov")
+        #expect(FileManager.default.createFile(atPath: source.path, contents: nil))
+        let file = try FileHandle(forWritingTo: source)
+        try file.truncate(atOffset: 174_000_000)
+        try file.close()
+
+        let vault = PacedVault(service)
+        let browser = VaultBrowser(service: vault, onLocked: {})
+        // One view all the time, as in the window.
+        let host = NSHostingView(rootView: ShownImport(browser: browser))
+        host.frame = CGRect(x: 0, y: 0, width: 400, height: 20)
+        let importing = Task { await browser.importFiles([source], into: nil) }
+        var widths: [Double] = []
+        for await step in vault.steps {
+            guard case .encrypting(let part) = step else {
+                Issue.record("\(step)")
+                vault.continueImport()
+                continue
+            }
+            // The view is updated in a later turn of the run loop.
+            var width = -1.0
+            for _ in 0..<500 where abs(width - 120 * part) > 2 {
+                try? await Task.sleep(for: .milliseconds(2))
+                width = (try? filledWidth(in: host, scale: scale)) ?? -1
+            }
+            #expect(abs(width - 120 * part) <= 2, "\(part)")
+            widths.append(width)
+            vault.continueImport()
+        }
+        await importing.value
+        #expect(browser.importOutcome?.failures.isEmpty == true)
+        // The start and 42 chunks, each of them visibly further.
+        #expect(widths.count == 43)
+        #expect(zip(widths, widths.dropFirst()).allSatisfy { $0 < $1 }, "\(widths)")
+    }
+}
+
+private struct ShownImport: View {
+    let browser: VaultBrowser
+
+    var body: some View {
+        if let progress = browser.importProgress {
+            ImportStatus(progress: progress).frame(width: 400, height: 20).environment(\.colorScheme, .dark)
+        }
+    }
+}
+
+/// The real vault whose import waits after every step until the test has seen it.
+private struct PacedVault: VaultService {
+    let steps: AsyncStream<ImportStep>
+    private let vault: StoredVaultService
+    private let continuation: AsyncStream<ImportStep>.Continuation
+    private let seen = DispatchSemaphore(value: 0)
+
+    init(_ vault: StoredVaultService) {
+        self.vault = vault
+        (steps, continuation) = AsyncStream.makeStream()
+    }
+
+    func continueImport() { seen.signal() }
+
+    func importFile(
+        at source: URL, into parent: FileID?, progress: @escaping @Sendable (ImportStep) -> Void
+    ) async throws -> CatalogEntry {
+        defer { continuation.finish() }
+        return try await vault.importFile(at: source, into: parent) { step in
+            progress(step)
+            continuation.yield(step)
+            // Holds one thread of the pool; the test runs on the main one.
+            seen.wait()
+        }
+    }
+
+    func vaultExists() async throws -> Bool { try await vault.vaultExists() }
+    func createVault(password: String) async throws -> RecoveryKeyCode {
+        try await vault.createVault(password: password)
+    }
+    func unlock(password: String) async throws { try await vault.unlock(password: password) }
+    func unlock(recoveryKey: RecoveryKeyCode, newPassword: String) async throws {
+        try await vault.unlock(recoveryKey: recoveryKey, newPassword: newPassword)
+    }
+    func changePassword(from current: String, to new: String) async throws {
+        try await vault.changePassword(from: current, to: new)
+    }
+    func replaceRecoveryKey(password: String) async throws -> RecoveryKeyCode {
+        try await vault.replaceRecoveryKey(password: password)
+    }
+    func needsNewRecoveryKey() async throws -> Bool { try await vault.needsNewRecoveryKey() }
+    func biometricStatus() async throws -> BiometricStatus { try await vault.biometricStatus() }
+    func turnOnBiometrics(password: String) async throws { try await vault.turnOnBiometrics(password: password) }
+    func turnOffBiometrics() async throws { try await vault.turnOffBiometrics() }
+    func unlockWithBiometrics(reason: String) async throws { try await vault.unlockWithBiometrics(reason: reason) }
+    func lock() async { await vault.lock() }
+    func item(_ id: FileID) async throws -> CatalogEntry { try await vault.item(id) }
+    func children(of folder: FileID?) async throws -> [CatalogEntry] { try await vault.children(of: folder) }
+    func path(to id: FileID) async throws -> [CatalogEntry] { try await vault.path(to: id) }
+    func status(of id: FileID) async throws -> ItemStatus { try await vault.status(of: id) }
+    func usage() async throws -> StorageUsage { try await vault.usage() }
+    func createFolder(named name: String, in parent: FileID?) async throws -> CatalogEntry {
+        try await vault.createFolder(named: name, in: parent)
+    }
+    func rename(_ id: FileID, to name: String) async throws -> CatalogEntry { try await vault.rename(id, to: name) }
+    func move(_ id: FileID, into parent: FileID?) async throws -> CatalogEntry {
+        try await vault.move(id, into: parent)
+    }
+    func export(_ id: FileID, to target: URL) async throws { try await vault.export(id, to: target) }
+    func moveToTrash(_ id: FileID) async throws { try await vault.moveToTrash(id) }
+    func trash() async throws -> [CatalogEntry] { try await vault.trash() }
+    func restore(_ id: FileID) async throws -> CatalogEntry { try await vault.restore(id) }
+    func deletePermanently(_ id: FileID) async throws { try await vault.deletePermanently(id) }
+    func openContent(_ id: FileID) async throws -> any ContentReader { try await vault.openContent(id) }
+}
+#endif
