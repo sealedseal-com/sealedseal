@@ -17,8 +17,10 @@ final class SyncModel {
     /// `nil` until it is known.
     private(set) var keepsEverything: Bool?
 
-    /// Another device changed the catalog. The next change waits until it returns.
+    /// Another device changed the catalog, or the vault began to synchronize. The next change waits until it returns.
     @ObservationIgnored var onCatalogChange: () async -> Void = {}
+    /// Where the content of files is may have changed, but not the catalog. The next change waits until it returns.
+    @ObservationIgnored var onProgress: () async -> Void = {}
     @ObservationIgnored private let service: any VaultService
 
     init(
@@ -29,18 +31,27 @@ final class SyncModel {
         // The stream keeps only the newest state, so nothing piles up during the sleep.
         Task { [weak self, states = service.syncStates] in
             for await state in states {
-                guard let changed = self?.take(state) else { return }
-                if changed { await self?.onCatalogChange() }
-                await sleep(Self.refreshInterval)
+                guard let change = self?.take(state) else { return }
+                let start = ContinuousClock.now
+                switch change {
+                case .none: break
+                case .catalog: await self?.onCatalogChange()
+                case .progress: await self?.onProgress()
+                }
+                // A large folder takes longer, and the vault must have time for other work.
+                await sleep(max(Self.refreshInterval, start.duration(to: .now) * 4))
             }
         }
     }
 
-    /// Returns whether the catalog has changed.
-    private func take(_ new: SyncState) -> Bool {
+    private enum Change { case none, progress, catalog }
+
+    private func take(_ new: SyncState) -> Change {
+        guard new != state else { return .none }
+        let hasStarted = state.phase == .off && new.phase != .off
         let hasNewCatalog = new.catalogVersion > state.catalogVersion
-        if new != state { state = new }
-        return hasNewCatalog
+        state = new
+        return hasStarted || hasNewCatalog ? .catalog : .progress
     }
 
     /// `nil` for a vault that is not synchronized.

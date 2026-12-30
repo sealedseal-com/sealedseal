@@ -72,6 +72,8 @@ public struct SyncState: Sendable, Equatable {
     public var waitingBytes: Int64 = 0
     /// Files being uploaded, in percent.
     public var progress: [FileID: Int] = [:]
+    /// Files being downloaded to be kept on this device, in percent.
+    public var downloadProgress: [FileID: Int] = [:]
     /// Grows whenever another device changed the catalog, so that the interface reads it again.
     public var catalogVersion = 0
 

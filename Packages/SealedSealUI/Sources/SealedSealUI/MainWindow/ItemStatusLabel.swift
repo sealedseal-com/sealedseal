@@ -66,6 +66,8 @@ struct ItemStatusLabel: View {
                 Text(verbatim: " ")
             }
         }
+        .onAppear { model.rowAppeared(id) }
+        .onDisappear { model.rowDisappeared(id) }
         .task(id: model.revision) { await model.loadStatus(of: id) }
     }
 }

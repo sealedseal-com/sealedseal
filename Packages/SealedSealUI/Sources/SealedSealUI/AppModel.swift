@@ -71,9 +71,8 @@ public final class AppModel {
         gate = VaultGate(service: service) { sharing.refresh() }
         keys = KeySettingsModel(service: service, clipboard: clipboard)
         sync = SyncModel(service: service)
-        sync.onCatalogChange = { [weak self] in
-            if case .unlocked(let browser) = self?.phase { await browser.reload() }
-        }
+        sync.onCatalogChange = { [weak self] in await self?.vaultDidChange() }
+        sync.onProgress = { [weak self] in await self?.contentDidMove() }
         sharing.start { [weak self] in self?.beginLocking() }
     }
 
@@ -277,6 +276,13 @@ public final class AppModel {
     public func vaultDidChange() async {
         guard case .unlocked(let browser) = phase else { return }
         await browser.reload()
+        await viewer?.refresh()
+    }
+
+    /// Files are being transferred, confirmed or removed from this device. Reads only the status of what is on the screen.
+    private func contentDidMove() async {
+        guard case .unlocked(let browser) = phase else { return }
+        await browser.refreshShownStatuses()
         await viewer?.refresh()
     }
 

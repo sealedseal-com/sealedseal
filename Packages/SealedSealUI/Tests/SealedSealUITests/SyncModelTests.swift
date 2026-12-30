@@ -1,4 +1,5 @@
 import Foundation
+import SealedSealCore
 import SealedSealInMemoryVault
 import Testing
 
@@ -92,7 +93,79 @@ import Testing
         await wait { browser.items.count == 1 }
     }
 
+    private struct Fixture {
+        let model: AppModel
+        let browser: VaultBrowser
+        let file: FileID
+    }
+
+    /// One file in the open folder, with sync on.
+    private func makeFixture(_ service: InMemoryVaultService) async throws -> Fixture {
+        let model = try await unlockedModel(service)
+        guard case .unlocked(let browser) = model.phase else { throw WrongPhase() }
+        await service.setSynchronized(true)
+        let file = try await service.addFile(named: "a.txt", content: Data("made up".utf8)).id
+        await browser.reload()
+        return Fixture(model: model, browser: browser, file: file)
+    }
+
+    /// Neither a transfer nor its end changes the catalog.
+    @Test func runningTransferIsShownWithoutLoadingCatalog() async throws {
+        let service = InMemoryVaultService(password: password)
+        let fixture = try await makeFixture(service)
+        let (model, browser, file) = (fixture.model, fixture.browser, fixture.file)
+        let hidden = try await service.addFile(named: "b.txt", content: Data("made up".utf8)).id
+        await browser.open(file)
+        let viewer = try #require(model.viewer)
+        await viewer.load()
+        service.setSyncState(state { _ in })
+        await wait { model.sync.status == .synchronized && browser.items.count == 2 }
+        let revision = browser.revision
+
+        // As the row does; the list and the grid may show it at once.
+        for _ in 0..<2 { browser.rowAppeared(file) }
+        browser.rowDisappeared(file)
+        for expected in [ItemState.uploading(percent: 40), .uploading(percent: 80), .onDevice] {
+            await service.setState(expected, of: file)
+            await service.setState(expected, of: hidden)
+            let progress = if case .uploading(let percent) = expected { [file: percent] } else { [FileID: Int]() }
+            service.setSyncState(state { $0.progress = progress })
+            await wait { browser.statuses[file]?.state == expected && viewer.status?.state == expected }
+        }
+        #expect(browser.revision == revision)
+        #expect(browser.statuses[hidden] == nil)
+
+        browser.rowDisappeared(file)
+        #expect(browser.shownRows.isEmpty)
+    }
+
+    @Test func fileDeletedElsewhereClosesViewer() async throws {
+        let service = InMemoryVaultService(password: password)
+        let fixture = try await makeFixture(service)
+        let (model, browser, file) = (fixture.model, fixture.browser, fixture.file)
+        await browser.open(file)
+        await model.viewer?.load()
+        try await service.moveToTrash(file)
+        try await service.deletePermanently(file)
+        service.setSyncState(state { $0.catalogVersion = 1 })
+        await wait { model.viewer == nil }
+        #expect(browser.problem == .openFileDeleted)
+        #expect(browser.items.isEmpty)
+    }
+
     // MARK: Turning on
+
+    /// The window speaks of iCloud from then on, although no other device has changed anything.
+    @Test func windowLearnsThatVaultSynchronizes() async throws {
+        let service = InMemoryVaultService(password: password)
+        await service.setCloudVault(.none)
+        let model = try await unlockedModel(service)
+        guard case .unlocked(let browser) = model.phase else { throw WrongPhase() }
+        await browser.reload()
+        #expect(!browser.isSynchronized)
+        await model.sync.turnOn()
+        await wait { browser.isSynchronized }
+    }
 
     @Test func vaultIsConnected() async throws {
         let service = InMemoryVaultService(password: password)

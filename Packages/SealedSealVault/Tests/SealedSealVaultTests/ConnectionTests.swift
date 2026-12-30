@@ -56,5 +56,23 @@ import Testing
         isOpen.withLock { $0 = true }
         await mac.service.engine?.waitUntilIdle()
         #expect(try await mac.service.status(of: file).state == .onDevice)
+        await mac.waitForState { $0.progress.isEmpty && $0.waitingBytes == 0 && $0.phase == .idle }
+
+        let phone = await TestDevice(cloud, isMac: false)
+        try await phone.service.joinVault(password: password)
+        await phone.sync()
+        isOpen.withLock { $0 = false }
+        await cloud.setBeforeCall { call in
+            while call.operation == .loadChunk, !isOpen.withLock({ $0 }), !Task.isCancelled { await Task.yield() }
+        }
+        // Nothing else starts the download.
+        _ = try await phone.service.setKeptOnDevice(true, file)
+        // The interface asks for the status when the state changes.
+        await phone.waitForState { $0.downloadProgress[file] == 0 }
+        #expect(try await phone.service.status(of: file).state == .downloading(percent: 0))
+        isOpen.withLock { $0 = true }
+        await phone.waitForState { $0.downloadProgress.isEmpty && $0.phase == .idle }
+        await phone.service.engine?.waitUntilIdle()
+        #expect(try await phone.service.status(of: file).state == .onDevice)
     }
 }

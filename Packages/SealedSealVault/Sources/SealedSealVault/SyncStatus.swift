@@ -89,7 +89,8 @@ extension SealedSealUI.SyncState {
         }
         keyNotice = state.keyNotice.map(KeyNotice.init)
         loadedItems = state.loadedItems
-        (waitingChanges, waitingBytes, progress) = (state.waitingChanges, state.waitingBytes, state.progress)
+        (waitingChanges, waitingBytes) = (state.waitingChanges, state.waitingBytes)
+        (progress, downloadProgress) = (state.progress, state.downloadProgress)
     }
 }
 
