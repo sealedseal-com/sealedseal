@@ -99,8 +99,13 @@ import Testing
         let full = NSError(
             domain: NSCocoaErrorDomain, code: 256,
             userInfo: [NSUnderlyingErrorKey: NSError(domain: NSPOSIXErrorDomain, code: Int(ENOSPC))])
+        // What the system says when the app of the service does not run, with a text of the service.
+        let notRunning = NSError(
+            domain: "NSFileProviderErrorDomain", code: -1004,
+            userInfo: [NSLocalizedFailureReasonErrorKey: "The made-up service cannot open \(source.path)."])
         for (error, isInCloud, expected) in [
             (offline, true, StorageError.sourceDownloadFailed), (full, true, .diskFull),
+            (notRunning, true, .sourceDownloadFailed),
             (offline, false, .sourceUnreadable),
         ] {
             let store = try vault.open(sourceAccess: FakeCloud(isInCloud: isInCloud) { _ in throw error })

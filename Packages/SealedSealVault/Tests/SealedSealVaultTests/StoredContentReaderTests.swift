@@ -75,7 +75,7 @@ import Testing
             try await group.waitForAll()
         }
         #expect(await loads() == ["\(phone.id.hex)-1"])
-        #expect(try await phone.vault.status(of: phone.id).state == .partial)
+        #expect(try await phone.vault.status(of: phone.id).state == .partial(percent: 44))
         #expect(try await phone.vault.chunkCounts(of: phone.id) == (1, 3))
         #expect(try await reader.read(0..<Int64(Self.length)) == content)
         #expect(await loads().count == 3)

@@ -95,7 +95,7 @@ extension SealedSealUI.ItemStatus {
             case .notUploadedYet: .notUploadedYet
             case .downloading(let percent): .downloading(percent: percent)
             case .onDevice: .onDevice
-            case .partial: .partial
+            case .partial(let percent): .partial(percent: percent)
             case .inCloudOnly: .inCloudOnly
             }
         let pin: SealedSealUI.PinState =

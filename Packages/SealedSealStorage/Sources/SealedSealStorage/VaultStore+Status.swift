@@ -16,7 +16,8 @@ public enum ItemState: Sendable, Equatable {
     case downloading(percent: Int)
     /// These three are also in iCloud.
     case onDevice
-    case partial
+    /// The share by size, from 1 to 99.
+    case partial(percent: Int)
     case inCloudOnly
 }
 
@@ -44,7 +45,7 @@ public struct ItemStatus: Sendable, Equatable {
     }
 }
 
-/// How much of some files was transferred, in sealed bytes.
+/// How much of some files was transferred or is on this device, in sealed bytes.
 private struct TransferSum {
     private var done = 0.0
     private var total = 0.0
@@ -58,20 +59,29 @@ private struct TransferSum {
     var percent: Int { total > 0 ? min(max(Int(done * 100 / total), 0), 99) : 0 }
 }
 
+extension ChunkLayout {
+    fileprivate func sealedSize(ofChunk index: Int) -> Int64 {
+        Int64(plaintextRange(ofChunk: index).count + ChunkCipher.overhead)
+    }
+}
+
 /// What applies to any of the files, and their sums.
 private struct StatusSummary {
     private var (isMissing, isUploading, isWaiting, isNotUploaded, isDownloading) = (false, false, false, false, false)
     private var (uploads, downloads) = (TransferSum(), TransferSum())
     private var (localChunks, totalChunks) = (0, 0)
+    private var local = TransferSum()
 
+    /// `here` is what is on this device, which may be less than `content` knows.
     /// `cloudContent` is `cloud_content` of a file that is not complete in iCloud, needed only when it is not complete here.
     mutating func add(
-        _ content: LocalContent?, chunkCount: Int, layout: ChunkLayout, cloudContent: SQLValue?,
+        _ content: LocalContent?, here: (chunkCount: Int, bytes: Int64), layout: ChunkLayout, cloudContent: SQLValue?,
         transfer: (running: Double?, isQueued: Bool)
     ) {
-        localChunks += chunkCount
+        localChunks += here.chunkCount
         totalChunks += layout.chunkCount
-        let isComplete = chunkCount >= layout.chunkCount
+        local.add(here.bytes, running: nil, of: layout)
+        let isComplete = here.chunkCount >= layout.chunkCount
         if let content, !content.isUploaded {
             // Nothing can complete it, so not even a part is only `.partial`. Unless iCloud has the rest.
             guard isComplete || content.isChecked else { return isMissing = true }
@@ -79,7 +89,7 @@ private struct StatusSummary {
             if transfer.running == nil { isWaiting = true } else { isUploading = true }
         } else if !isComplete {
             if let cloudContent {
-                if cloudContent == .int(0), chunkCount == 0 { isNotUploaded = true } else { isMissing = true }
+                if cloudContent == .int(0), here.chunkCount == 0 { isNotUploaded = true } else { isMissing = true }
             } else if transfer.running != nil || transfer.isQueued {
                 isDownloading = true
                 downloads.add(content?.bytes ?? 0, running: transfer.running, of: layout)
@@ -94,7 +104,7 @@ private struct StatusSummary {
         if isNotUploaded { return .notUploadedYet }
         if isDownloading { return .downloading(percent: downloads.percent) }
         if localChunks == totalChunks { return .onDevice }
-        return localChunks == 0 ? .inCloudOnly : .partial
+        return localChunks == 0 ? .inCloudOnly : .partial(percent: max(local.percent, 1))
     }
 }
 
@@ -127,13 +137,18 @@ extension VaultStore {
             guard let layout = file.entry.layout else { continue }
             let id = file.entry.id
             let content = contentByID[id]
-            var chunkCount = content?.chunkCount ?? 0
-            if !isFolder, chunkCount > 0 { chunkCount = min(chunkCount, try chunks.localIndexes(of: id).count) }
+            var (chunkCount, bytes) = (content?.chunkCount ?? 0, content?.bytes ?? 0)
+            if !isFolder, chunkCount > 0 {
+                let indexes = try chunks.localIndexes(of: id).filter { $0 < layout.chunkCount }
+                chunkCount = min(chunkCount, indexes.count)
+                bytes = min(bytes, indexes.reduce(0) { $0 + layout.sealedSize(ofChunk: $1) })
+            }
             if chunkCount < layout.chunkCount, content?.isUploaded ?? true, unfinished == nil {
                 unfinished = try Self.unfinishedInCloud(files, in: database)
             }
             summary.add(
-                content, chunkCount: chunkCount, layout: layout, cloudContent: unfinished?[file.recordName],
+                content, here: (chunkCount, bytes), layout: layout,
+                cloudContent: unfinished?[file.recordName],
                 transfer: (transfers[id], queued.contains(.text(id.hex))))
         }
         // What was removed from iCloud waits for the user, not for an upload.
@@ -166,7 +181,8 @@ extension VaultStore {
             guard let layout = file.entry.layout, chunkCount < layout.chunkCount else { return nil }
             var summary = StatusSummary()
             summary.add(
-                content, chunkCount: chunkCount, layout: layout, cloudContent: unfinished[file.recordName],
+                content, here: (chunkCount, content?.bytes ?? 0), layout: layout,
+                cloudContent: unfinished[file.recordName],
                 transfer: (nil, false))
             return (file.entry, summary.state(isSynchronized: true) == .missing)
         }

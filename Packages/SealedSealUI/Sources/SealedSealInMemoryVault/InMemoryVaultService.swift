@@ -278,7 +278,12 @@ public actor InMemoryVaultService: VaultService {
         let files = contents.keys.filter { file in file == id || ancestors(of: file).contains { $0.id == id } }
         guard !isKept else {
             pins.insert(id)
-            for file in files where [.inCloudOnly, .partial].contains(states[file]) { states[file] = .onDevice }
+            for file in files {
+                switch states[file] {
+                case .inCloudOnly, .partial: states[file] = .onDevice
+                default: break
+                }
+            }
             return 0
         }
         if !pins.contains(id), case .byFolder(let folder) = pinState(of: id) { throw VaultError.pinnedByFolder(folder) }

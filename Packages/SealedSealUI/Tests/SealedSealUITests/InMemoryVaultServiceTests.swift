@@ -139,10 +139,10 @@ import Testing
 
     @Test func usageFollowsStatus() async throws {
         let vault = try await unlockedVault()
-        let states: [ItemState] = [.onDevice, .partial, .inCloudOnly, .missing]
+        let states: [ItemState] = [.onDevice, .partial(percent: 68), .inCloudOnly, .missing]
         for state in states {
             let file = try await vault.addFile(named: "a.mov", content: Data(count: 3000))
-            await vault.setState(state, of: file.id, localChunks: state == .partial ? 2 : 0)
+            await vault.setState(state, of: file.id, localChunks: state == states[1] ? 2 : 0)
         }
         #expect(try await vault.usage() == StorageUsage(vaultBytes: 12_000, localBytes: 3000 + 2048))
         let partial = try #require(try await vault.children(of: nil).first { $0.name == "a 2.mov" })
