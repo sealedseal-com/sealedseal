@@ -9,7 +9,7 @@ struct SealedSealApp: App {
     @State private var lockMonitor: PhoneLockMonitor
 
     init() {
-        let model = AppModel(service: StoredVaultService())
+        let model = AppModel(service: StoredVaultService(), sharingSource: PhoneSharingSource())
         let backgroundLock = BackgroundLock(model: model)
         let lockMonitor = PhoneLockMonitor(model: model, backgroundLock: backgroundLock)
         // Before the first window, so that no change of its state is missed.

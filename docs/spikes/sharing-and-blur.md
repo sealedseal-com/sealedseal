@@ -49,6 +49,10 @@ How the app turns the audio target into a verdict:
 | Not shared | Speaker, receiver, headphones, Bluetooth | Built-in (`bltn`), Bluetooth (`blue`, `blea`) |
 | Unclear | Everything else: HDMI, DisplayPort, USB, line out, car | Everything else: HDMI, DisplayPort, USB, virtual devices |
 
+### What the app uses before the measurement
+
+The app (`Packages/SealedSealUI/Sources/SealedSealUI/Sharing/`) already locks and does not unlock on the signals the documentation describes clearly: `sceneCaptureState`, `CGDisplayIsInMirrorSet` and AirPlay as the audio target. It is stricter about what counts as known than the prototype: a media device extension, a remote screen, remote streaming and a multi-output device are unclear there, and unclear blocks nothing. None of it has been verified on a device; the scenarios below apply to the app as well.
+
 ## What the documentation says
 
 Checked on 2026-12-29 against the online documentation and the headers of the iOS and macOS 27.3 SDK.

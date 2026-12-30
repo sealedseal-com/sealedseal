@@ -27,12 +27,17 @@ public final class AppModel {
     /// The part of the settings about the password and the recovery key.
     public let keys: KeySettingsModel
 
+    let sharing: SharingGuard
     private let gate: VaultGate
 
-    public init(service: any VaultService) {
+    /// Create it before the first window, so that no change of the sharing is missed.
+    public init(service: any VaultService, sharingSource: any SharingSource) {
         self.service = service
-        gate = VaultGate(service: service)
+        let sharing = SharingGuard(source: sharingSource)
+        self.sharing = sharing
+        gate = VaultGate(service: service) { sharing.refresh() }
         keys = KeySettingsModel(service: service)
+        sharing.start { [weak self] in self?.beginLocking() }
     }
 
     /// Finds out whether there is a vault. Called when the app starts and after a failure.
@@ -74,6 +79,13 @@ public final class AppModel {
         return locking
     }
 
+    /// Whether a new recovery key waits for the confirmation that it is written down.
+    var hasUnconfirmedRecoveryKey: Bool {
+        if case .recoveryKey = phase { return true }
+        if case .recoveryKey = keys.screen { return true }
+        return false
+    }
+
     func openSettings() {
         guard case .unlocked = phase, viewer == nil else { return }
         isShowingSettings = true
@@ -97,7 +109,8 @@ public final class AppModel {
 
     /// The one step into the unlocked vault. After a lock that came meanwhile it asks for the password.
     private func showOpenVault() {
-        guard gate.isOpen else { return showLocked() }
+        // Confirming the recovery key may come long after the vault was opened.
+        guard !sharing.refresh(), gate.isOpen else { return showLocked() }
         phase = .unlocked(
             VaultBrowser(
                 service: service, onOpenFile: { [weak self] in self?.openViewer(for: $0) },

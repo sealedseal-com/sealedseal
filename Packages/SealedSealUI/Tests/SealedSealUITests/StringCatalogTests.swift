@@ -50,14 +50,14 @@ import Testing
             .vaultNotFound, .vaultAlreadyExists, .wrongPassword, .wrongRecoveryKey, .vaultDamaged, .newerVersion,
             .locked, .diskFull, .unsupportedType, .notARegularFile, .sourceUnreadable, .sourceChanged, .itemNotFound,
             .notAFolder, .invalidName, .wouldCreateCycle, .contentNotLocal, .contentDamaged(chunk: 1), .invalidRange,
-            .exportFailed, .storage(code: 13), .inUse,
+            .exportFailed, .storage(code: 13), .inUse, .sharing,
         ]
         for error in errors { #expect(catalog.strings[error.message.key] != nil, "\(error)") }
         #expect(Set(errors.map(\.message.key)) == Set(catalog.strings.keys))
     }
 
     /// `.setup("…")` in the code must be in `Setup.xcstrings` and the other way round.
-    @Test(arguments: ["Common", "MainWindow", "Settings", "Setup", "Viewers"])
+    @Test(arguments: ["Common", "MainWindow", "Settings", "Setup", "Sharing", "Viewers"])
     func codeAndCatalogAgree(table: String) throws {
         let sources = URL(filePath: #filePath).deletingLastPathComponent()
             .appending(path: "../../Sources/SealedSealUI").standardized
