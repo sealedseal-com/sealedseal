@@ -37,7 +37,7 @@ struct RecoveryKeyView: View {
         FormScreen(
             icon: "key", title: .setup("Your recovery key"),
             text: .setup(
-                "Write the key down and keep it safe. It opens the vault if you forget the password. It will not be shown again."
+                "Save the key somewhere safe. It opens the vault if you forget the password. It will not be shown again."
             )
         ) {
             // Not selectable: a copy by ⌘C or drag would go around the protection of `RecoveryKeyClipboard`.
@@ -65,7 +65,7 @@ struct RecoveryKeyView: View {
             if model.isCopied { CopiedMessage() }
             WarningBox(
                 text: .setup("If you lose both the password and the recovery key, your data is lost for good."))
-            Toggle(isOn: $model.isWrittenDown) { Text(.setup("I have written down the recovery key")) }
+            Toggle(isOn: $model.isWrittenDown) { Text(.setup("I have saved the recovery key")) }
                 .tint(Theme.Colors.accent)
             SubmitButton(title: .setup("Continue"), isWorking: false, isEnabled: model.isWrittenDown) {
                 model.confirm()
