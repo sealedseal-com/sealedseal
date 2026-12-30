@@ -26,6 +26,9 @@ public final class AppModel {
     public let service: any VaultService
     /// The part of the settings about the password and the recovery key.
     public let keys: KeySettingsModel
+    /// Locks after inactivity; the app sets it when it starts. Call its `registerActivity` for a use of the app that is
+    /// not an event of the system.
+    public var autoLock: AutoLock?
 
     let sharing: SharingGuard
     private let gate: VaultGate
@@ -116,6 +119,8 @@ public final class AppModel {
                 service: service, onOpenFile: { [weak self] in self?.openViewer(for: $0) },
                 onLocked: { [weak self] in self?.beginLocking() }))
         keys.vaultDidOpen()
+        // The vault can be opened without an event that counts as activity, for example with VoiceOver.
+        autoLock?.registerActivity()
     }
 
     private func openViewer(for entry: CatalogEntry) {

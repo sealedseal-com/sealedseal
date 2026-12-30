@@ -1,11 +1,13 @@
 #if os(iOS)
 import SwiftUI
 
-/// Passes the changes of the window and the lock of the device to `BackgroundLock` and covers everything in the window.
+/// Passes the changes of the window and the lock of the device to `BackgroundLock`, covers everything in the window and
+/// locks after inactivity.
 @MainActor
 public final class PhoneLockMonitor: NSObject {
     private let model: AppModel
     private let backgroundLock: BackgroundLock
+    private let activityMonitor: PhoneActivityMonitor
     private var isStarted = false
     /// Alerts and sheets lie above the cover in `RootView`, so there is one more window above them.
     private var cover: UIWindow?
@@ -13,11 +15,15 @@ public final class PhoneLockMonitor: NSObject {
     public init(model: AppModel, backgroundLock: BackgroundLock) {
         self.model = model
         self.backgroundLock = backgroundLock
+        activityMonitor = PhoneActivityMonitor { [weak model] in model?.autoLock?.registerActivity() }
+        super.init()
+        model.autoLock = AutoLock { [weak self] in self?.lockAfterInactivity() }
     }
 
     public func start() {
         guard !isStarted else { return }
         isStarted = true
+        activityMonitor.start()
         for (name, selector) in [
             (UIScene.willDeactivateNotification, #selector(deactivate)),
             (UIScene.didEnterBackgroundNotification, #selector(enterBackground)),
@@ -60,6 +66,11 @@ public final class PhoneLockMonitor: NSObject {
         keepRunning(until: backgroundLock.deviceDidLock())
     }
 
+    private func lockAfterInactivity() {
+        keepRunning(until: model.beginLocking())
+        for scene in UIApplication.shared.connectedScenes { closeSheetsOfLockedVault(in: scene as? UIWindowScene) }
+    }
+
     /// Without this the app could be suspended before the keys are wiped. With a delay the system lets the app wait
     /// only for a short time, usually long enough to find out that the device was locked.
     private func keepRunning(until locking: Task<Void, Never>?) {
@@ -72,7 +83,7 @@ public final class PhoneLockMonitor: NSObject {
         }
     }
 
-    /// SwiftUI would close them with an animation, which could still run when the cover disappears.
+    /// SwiftUI would close them with an animation, during which the content could still be read.
     private func closeSheetsOfLockedVault(in scene: UIWindowScene?) {
         if case .unlocked = model.phase { return }
         for window in scene?.windows ?? [] where window.rootViewController?.presentedViewController != nil {
