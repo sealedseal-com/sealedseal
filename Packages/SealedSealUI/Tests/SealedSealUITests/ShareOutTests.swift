@@ -23,6 +23,8 @@ import Testing
         waiting.forEach { $0.resume() }
         waiting = []
     }
+
+    func endFirst() { waiting.removeFirst().resume() }
 }
 
 @MainActor private final class FakeTime: BackgroundTime {
@@ -301,6 +303,20 @@ import Testing
         #expect(limits.running == [ShareOut.lockLimit])
         limits.end()
         await waitUntilDeleted(folder)
+    }
+
+    @Test func completionDoesNotProlongLimitAfterLock() async throws {
+        let sheet = try await openSheet()
+        shareOut.didHandOver(sheet.id)
+        shareOut.vaultDidLock()
+        await limits.waitUntilStarted(1)
+        shareOut.didFinish(sheet.id, isCompleted: true)
+        await limits.waitUntilStarted(2)
+        #expect(limits.running == [ShareOut.lockLimit, ShareOut.completionLimit] && isAnythingOnDisk)
+        limits.endFirst()
+        await waitUntilDeleted(folder)
+        #expect(!isAnythingOnDisk)
+        limits.end()
     }
 
     @Test func transferInBackgroundKeepsSheetUntilReturn() async throws {

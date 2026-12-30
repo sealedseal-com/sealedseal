@@ -35,7 +35,8 @@ public final class ShareOut {
         var preparation: Task<Void, Never>?
         /// A service chosen in the sheet has got the files.
         var isHandedOver = false
-        var deadline: Task<Void, Never>?
+        /// The earliest one deletes the files, so a later one never makes their time longer.
+        var deadlines: [Task<Void, Never>] = []
     }
 
     static let completionLimit = Duration.seconds(10)
@@ -180,7 +181,7 @@ public final class ShareOut {
                 remove(id)
                 continue
             }
-            if share.deadline == nil { setLimit(Self.lockLimit, for: id) }
+            if share.deadlines.isEmpty { setLimit(Self.lockLimit, for: id) }
             // Closing the sheet could end the transfer. In the background the cover hides it.
             if isInBackground { closesSheetOnReturn = true } else { leaveSheet(of: id, animated: false) }
         }
@@ -217,17 +218,17 @@ public final class ShareOut {
     // MARK: Deleting
 
     private func setLimit(_ limit: Duration, for id: UUID) {
-        shares[id]?.deadline?.cancel()
-        shares[id]?.deadline = Task { [weak self, wait] in
+        let deadline = Task { [weak self, wait] in
             await wait(limit)
             if !Task.isCancelled { self?.remove(id) }
         }
+        shares[id]?.deadlines.append(deadline)
     }
 
     private func remove(_ id: UUID, animated: Bool = false) {
         guard let share = shares.removeValue(forKey: id) else { return }
         share.preparation?.cancel()
-        share.deadline?.cancel()
+        for deadline in share.deadlines { deadline.cancel() }
         copies.remove(id)
         if case .preparing(let preparation) = step, preparation.id == id { step = nil }
         leaveSheet(of: id, animated: animated)
