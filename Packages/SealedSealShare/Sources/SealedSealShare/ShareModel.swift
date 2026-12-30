@@ -118,6 +118,8 @@ public final class ShareModel {
     // MARK: Work
 
     private func save() async -> StopReason? {
+        // It may be stopped before it starts, when there is no request to cancel yet.
+        guard stopReason == nil else { return nil }
         guard !capture.isCaptured else { return .captured }
         guard let container, let vault = HandoffDescriptor.read(from: container) else { return .noVault }
         guard vault.isBiometricsOn else { return .biometricsOff }
@@ -175,7 +177,7 @@ public final class ShareModel {
             } _: { url in
                 // Known only after the delivery.
                 let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
-                try await writer.write(url) {
+                try await writer.write(url, named: item.savedName(delivered: url)) {
                     show(.encrypting(min(Double($0) / Double(max(size, 1)), 1)))
                 } phase: {
                     switch $0 {

@@ -76,7 +76,10 @@ struct FakeItem: SharedItem {
     var isSupported = true
     var gate: Gate?
     var parts: [Double?] = []
-    var name: String? { url.lastPathComponent }
+    /// When the other app calls it otherwise than the delivered file.
+    var suggestedName: String?
+    var fileExtension: String?
+    var name: String? { suggestedName ?? url.lastPathComponent }
 
     func withFile(
         progress: @escaping @Sendable (Double?) -> Void, _ body: @escaping @Sendable (URL) async throws -> Void

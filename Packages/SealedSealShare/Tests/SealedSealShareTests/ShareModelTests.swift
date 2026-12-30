@@ -69,6 +69,17 @@ import Testing
         #expect(place.count(in: "ready") == 2)
     }
 
+    /// The delivered copy may have a name of the system.
+    @Test func filesKeepNamesFromSheet() async throws {
+        let model = model([
+            FakeItem(url: try place.makeSource("tmp1.txt"), suggestedName: "Diary.txt"),
+            FakeItem(url: try place.makeSource("tmp2"), suggestedName: "Letter", fileExtension: "txt"),
+        ])
+        await run(model)
+        #expect(model.savedCount == 2)
+        #expect(try await place.takeOver() == ["Diary.txt", "Letter.txt"])
+    }
+
     /// Until the last file is whole and durable, the sheet has only the button that cancels.
     @Test func sheetStaysOpenUntilFilesAreReady() async throws {
         let gate = Gate()
@@ -168,6 +179,16 @@ import Testing
         await model.waitUntilFinished()
         #expect(held.cancelCount.withLock { $0 } == 1)
         #expect(model.phase == .finished(.captured) && model.writer == nil)
+        expectNothingSaved(prompts: 0)
+    }
+
+    /// The task of the model has not run yet, so there is no request to cancel.
+    @Test func cancellationBeforePromptShowsNone() async throws {
+        let model = model([try item("a.txt")])
+        model.start()
+        model.cancel()
+        await model.waitUntilFinished()
+        #expect(model.phase == .finished(.cancelled) && model.files[0].state == .cancelled)
         expectNothingSaved(prompts: 0)
     }
 

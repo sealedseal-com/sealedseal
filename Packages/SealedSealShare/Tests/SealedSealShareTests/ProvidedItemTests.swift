@@ -72,6 +72,53 @@ import UniformTypeIdentifiers
         #expect(events.value == ["start", "read", "end", "stop"])
     }
 
+    struct NameCase: Sendable {
+        let name: String?
+        let delivered: String
+        let fileExtension: String?
+        let expected: String
+
+        init(_ name: String?, _ delivered: String, _ fileExtension: String?, _ expected: String) {
+            (self.name, self.delivered) = (name, delivered)
+            (self.fileExtension, self.expected) = (fileExtension, expected)
+        }
+    }
+
+    @Test(arguments: [
+        NameCase("Diary.txt", "tmp.txt", "txt", "Diary.txt"),
+        // The provider often gives a name without an extension.
+        NameCase("IMG_1", "IMG_1.jpg", "jpeg", "IMG_1.jpg"), NameCase("IMG_1", "tmp", "jpeg", "IMG_1.jpeg"),
+        NameCase("notes.v2", "tmp.txt", "txt", "notes.v2.txt"),
+        // The content decides, not the name of the original.
+        NameCase("IMG_1.HEIC", "tmp.jpeg", "heic", "IMG_1.jpeg"),
+        NameCase("IMG_1.JPG", "tmp.jpeg", "jpeg", "IMG_1.JPG"),
+        // The vault does not accept such names.
+        NameCase("a/b", "a:b.pdf", "pdf", "a:b.pdf"), NameCase(" ", "tmp.pdf", "pdf", "tmp.pdf"),
+        NameCase(nil, "tmp", "pdf", "tmp.pdf"),
+        NameCase(String(repeating: "x", count: 254), "tmp.pdf", "pdf", "tmp.pdf"),
+        // Not supported whatever it is called.
+        NameCase("a.zip", "a.zip", nil, "a.zip"),
+    ])
+    func savedNameIsFromSheet(test: NameCase) {
+        struct Item: SharedItem {
+            let name: String?
+            let fileExtension: String?
+            let isSupported = true
+            func withFile(
+                progress: @escaping @Sendable (Double?) -> Void,
+                _ body: @escaping @Sendable (URL) async throws -> Void
+            ) async throws {}
+        }
+        let item = Item(name: test.name, fileExtension: test.fileExtension)
+        #expect(item.savedName(delivered: URL(filePath: "/tmp/\(test.delivered)")) == test.expected)
+    }
+
+    @Test func extensionIsOfAcceptedType() {
+        let extensions = [UTType.jpeg, .heic, .mpeg4Movie, .quickTimeMovie, .pdf, .utf8PlainText, .pythonScript, .zip]
+            .map { ProvidedItem(provider($0) { _ in nil }).fileExtension }
+        #expect(extensions == ["jpeg", "heic", "mp4", "mov", "pdf", "txt", nil, nil])
+    }
+
     @Test func errorOfReadingIsPassedOn() async throws {
         let source = try place.makeSource("a.txt")
         let item = ProvidedItem(

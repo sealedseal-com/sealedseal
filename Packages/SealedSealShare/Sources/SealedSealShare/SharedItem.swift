@@ -1,4 +1,5 @@
 import Foundation
+import SealedSealCore
 import SealedSealStorage
 import Synchronization
 import UniformTypeIdentifiers
@@ -8,6 +9,8 @@ public protocol SharedItem: Sendable {
     /// What the other app calls it, before it is delivered.
     var name: String? { get }
     var isSupported: Bool { get }
+    /// The usual one of the type, `nil` when the vault does not accept it. For names that come without one.
+    var fileExtension: String? { get }
     /// Asks for the file and runs `body` with it. The file may be a copy that the system deletes when `body` ends, so it
     /// must be read only there. `progress` gets the delivered part from 0 to 1, `nil` when it is not known, on any thread.
     ///
@@ -15,6 +18,25 @@ public protocol SharedItem: Sendable {
     func withFile(
         progress: @escaping @Sendable (Double?) -> Void, _ body: @escaping @Sendable (URL) async throws -> Void
     ) async throws
+}
+
+extension SharedItem {
+    /// The name for the vault: the one the sheet shows, with an extension that says what was really delivered.
+    func savedName(delivered: URL) -> String {
+        let original = delivered.lastPathComponent
+        let isKnown = CatalogCipher.kind(forFilename: original) != nil
+        guard let known = isKnown ? delivered.pathExtension : fileExtension else { return name ?? original }
+        let fallback = isKnown ? original : "\(original).\(known)"
+        // The system has already made a valid name of such a one.
+        guard let name, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            !name.unicodeScalars.contains(where: { $0 == "/" || $0 == "\0" })
+        else { return fallback }
+        let own = (name as NSString).pathExtension
+        if UTType(filenameExtension: own) == UTType(filenameExtension: known) { return name }
+        let base = CatalogCipher.kind(forFilename: name) == nil ? name : (name as NSString).deletingPathExtension
+        let whole = "\(base).\(known)"
+        return whole.utf8.count <= 255 ? whole : fallback
+    }
 }
 
 /// The permission to read a file in place, separated for the tests.
@@ -44,6 +66,14 @@ public struct ProvidedItem: SharedItem {
 
     public var name: String? { provider.suggestedName }
     public var isSupported: Bool { type != nil }
+    public var fileExtension: String? {
+        guard let type else { return nil }
+        // A more general type has it when this one has none, as the text in UTF-8.
+        let found =
+            type.preferredFilenameExtension
+            ?? Self.types.first { type.conforms(to: $0) }?.preferredFilenameExtension
+        return found.flatMap { CatalogCipher.kind(forFilename: "a.\($0)") == nil ? nil : $0 }
+    }
 
     public func withFile(
         progress: @escaping @Sendable (Double?) -> Void, _ body: @escaping @Sendable (URL) async throws -> Void
