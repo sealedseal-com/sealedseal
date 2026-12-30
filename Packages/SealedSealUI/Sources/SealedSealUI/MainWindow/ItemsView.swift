@@ -273,7 +273,8 @@ private struct ItemTile: View {
             Text(verbatim: entry.name).lineLimit(1).truncationMode(.middle)
                 .font(isSelected ? Theme.Fonts.bodyEmphasized : Theme.Fonts.body)
             ItemSize(model: model, entry: entry).font(Theme.Fonts.caption)
-            ItemStatusLabel(model: model, id: entry.id).font(Theme.Fonts.caption).lineLimit(1)
+            // The percentage must fit also next to the icon of the mode.
+            ItemStatusLabel(model: model, id: entry.id).font(Theme.Fonts.caption).lineLimit(1).minimumScaleFactor(0.8)
         }
         .padding(12)
         .frame(maxWidth: .infinity)

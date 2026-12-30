@@ -209,7 +209,7 @@ struct FastHasher: PasswordHashing {
         #expect(try await service.isSynchronized())
     }
 
-    @Test func switchKeepsItemOnDevice() async throws {
+    @Test func modesReachStorage() async throws {
         let configuration = StorageConfiguration(cacheLimitBytes: 0, keepEverythingLocal: false)
         let service = StoredVaultService(root: place.root, hasher: FastHasher(), configuration: configuration)
         _ = try await service.createVault(password: password)
@@ -218,22 +218,19 @@ struct FastHasher: PasswordHashing {
         try Data("text".utf8).write(to: source)
         let file = try await service.importFile(at: source, into: folder.id) { _ in }
 
-        #expect(try await service.setKeptOnDevice(true, file.id) == 0)
-        #expect(try await service.status(of: file.id) == .init(state: .onlyOnThisDevice, pin: .own))
-        // Nothing is removed, so nothing has to be in iCloud. Only then the same call removes the content.
-        #expect(try await service.setKeptOnDevice(false, file.id) == 0)
+        // Nothing is removed, so nothing has to be in iCloud.
+        for mode in [SealedSealUI.StorageMode.alwaysOffline, .alwaysOnline] {
+            try await service.setMode(mode, of: file.id)
+            #expect(try await service.status(of: file.id) == .init(state: .onlyOnThisDevice, mode: mode, source: .own))
+        }
+        try await service.setMode(.automatic, of: file.id)
         #expect(try await service.status(of: file.id) == .init(state: .onlyOnThisDevice))
-        await #expect(throws: VaultError.notInCloudYet(files: 1)) {
-            try await service.setKeptOnDevice(false, file.id)
-        }
+        await #expect(throws: VaultError.notInCloudYet(files: 1)) { try await service.removeFromDevice(file.id) }
 
-        #expect(try await service.setKeptOnDevice(true, folder.id) == 0)
-        #expect(try await service.status(of: file.id).pin == .byFolder(folder.id))
-        await #expect(throws: VaultError.pinnedByFolder(folder.id)) {
-            try await service.setKeptOnDevice(false, file.id)
-        }
-        #expect(try await service.setKeptOnDevice(false, folder.id) == 0)
-        #expect(try await service.status(of: folder.id) == .init(state: .onlyOnThisDevice))
+        try await service.setMode(.alwaysOffline, of: folder.id)
+        #expect(
+            try await service.status(of: file.id)
+                == .init(state: .onlyOnThisDevice, mode: .alwaysOffline, source: .folder(folder.id)))
         #expect(VaultError(mapping: StorageError.cloudNotChecked) == .cloudNotChecked)
     }
 

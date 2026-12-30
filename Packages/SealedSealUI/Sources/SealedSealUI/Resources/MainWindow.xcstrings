@@ -317,12 +317,62 @@
         }
       }
     },
+    "Always Offline" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vždy offline"
+          }
+        }
+      }
+    },
+    "Always Online" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vždy online"
+          }
+        }
+      }
+    },
+    "Automatic" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automaticky"
+          }
+        }
+      }
+    },
+    "Automatic items all stay on this device." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Položky v režimu Automaticky zůstávají v tomto zařízení všechny."
+          }
+        }
+      }
+    },
     "Content is missing" : {
       "localizations" : {
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Obsah chybí"
+          }
+        }
+      }
+    },
+    "Content on This Device" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obsah v tomto zařízení"
           }
         }
       }
@@ -443,16 +493,6 @@
         }
       }
     },
-    "Everything is kept on this device." : {
-      "localizations" : {
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "V tomto zařízení se uchovává vše."
-          }
-        }
-      }
-    },
     "Exporting…" : {
       "localizations" : {
         "cs" : {
@@ -533,32 +573,12 @@
         }
       }
     },
-    "Keep on This Device" : {
-      "localizations" : {
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Uchovávat v tomto zařízení"
-          }
-        }
-      }
-    },
     "Keep Originals" : {
       "localizations" : {
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ponechat originály"
-          }
-        }
-      }
-    },
-    "Kept on this device by the folder “%@”." : {
-      "localizations" : {
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "V tomto zařízení ho uchovává složka „%@“."
           }
         }
       }
@@ -709,26 +729,6 @@
         }
       }
     },
-    "Off" : {
-      "localizations" : {
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vypnuto"
-          }
-        }
-      }
-    },
-    "On" : {
-      "localizations" : {
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zapnuto"
-          }
-        }
-      }
-    },
     "On device" : {
       "localizations" : {
         "cs" : {
@@ -845,6 +845,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Obnovit"
+          }
+        }
+      }
+    },
+    "Set by the folder “%@”." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nastaveno složkou „%@“."
           }
         }
       }

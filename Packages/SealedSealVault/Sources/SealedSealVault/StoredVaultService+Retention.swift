@@ -1,4 +1,5 @@
 import Foundation
+import SealedSealCore
 import SealedSealStorage
 import SealedSealUI
 
@@ -55,5 +56,27 @@ extension StoredVaultService {
         defaults.set(keeps, forKey: Self.keepsEverythingKey)
         // What is only in iCloud may now be waiting to be downloaded.
         await engine?.vaultChanged()
+    }
+}
+
+// MARK: Modes
+
+extension StoredVaultService {
+    public func setMode(_ mode: SealedSealUI.StorageMode, of id: FileID) async throws {
+        let store = try openStore()
+        let stored: SealedSealStorage.StorageMode =
+            switch mode {
+            case .automatic: .automatic
+            case .alwaysOffline: .alwaysOffline
+            case .alwaysOnline: .alwaysOnline
+            }
+        try await mappingErrors { try await store.setMode(stored, of: id) }
+        // What is only in iCloud now waits to be downloaded.
+        await engine?.vaultChanged()
+    }
+
+    public func removeFromDevice(_ id: FileID) async throws -> Int {
+        let store = try openStore()
+        return try await mappingErrors { try await store.release(id) }
     }
 }

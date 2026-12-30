@@ -6,8 +6,8 @@ import Testing
 
 @testable import SealedSealUI
 
-/// The switch Keep on This Device in the main window and in the viewer.
-@MainActor @Suite struct KeepOnDeviceTests {
+/// The modes of the content in the main window and in the viewer.
+@MainActor @Suite struct ModeChoiceTests {
     private struct Fixture {
         let service: InMemoryVaultService
         let browser: VaultBrowser
@@ -31,112 +31,142 @@ import Testing
     }
 
     /// What the menu of the selected items offers.
-    private func keepSwitch(for entries: [CatalogEntry], in browser: VaultBrowser) async -> KeepSwitch? {
+    private func choice(for entries: [CatalogEntry], in browser: VaultBrowser) async -> ModeChoice? {
         browser.clearSelection()
         for entry in entries { browser.select(entry.id, .toggle) }
         await browser.loadSelectedStatuses()
-        return browser.keepSwitch(for: entries)
+        return browser.modeChoice(for: entries)
     }
 
-    @Test func refusedReleaseKeepsSwitchOn() async throws {
+    @Test func everyModeCanBeChosen() async throws {
+        let fixture = try await makeFixture()
+        let (browser, file) = (fixture.browser, fixture.files[0])
+        for (mode, state) in [
+            (StorageMode.alwaysOnline, ItemState.inCloudOnly), (.alwaysOffline, .onDevice), (.automatic, .onDevice),
+        ] {
+            await browser.setMode(mode, of: [file.id])
+            #expect(browser.problem == nil)
+            #expect(
+                await choice(for: [file], in: browser) == ModeChoice(modes: [mode], canRemove: mode == .automatic))
+            #expect(browser.statuses[file.id]?.state == state)
+        }
+    }
+
+    /// Nothing is refused: the content stays until it is in iCloud.
+    @Test func fileNotInCloudCanBeAlwaysOnline() async throws {
         let fixture = try await makeFixture()
         let (browser, file) = (fixture.browser, fixture.files[0])
         await fixture.service.setState(.waitingForUpload, of: file.id)
-        await browser.setKeptOnDevice(true, [file.id])
+        await browser.setMode(.alwaysOnline, of: [file.id])
         #expect(browser.problem == nil)
-        await browser.setKeptOnDevice(false, [file.id])
-        #expect(browser.problem == .vault(.notInCloudYet(files: 1)))
-        #expect(await keepSwitch(for: [file], in: browser) == KeepSwitch(isOn: true))
-        #expect(try await fixture.service.status(of: file.id).state == .waitingForUpload)
+        #expect(await choice(for: [file], in: browser) == ModeChoice(modes: [.alwaysOnline]))
+        #expect(browser.statuses[file.id]?.state == .waitingForUpload)
     }
 
-    @Test func mixedFolderSaysHowManyStay() async throws {
+    @Test func modeOfFolderNamesFolder() async throws {
+        let fixture = try await makeFixture()
+        let browser = fixture.browser
+        try await fixture.service.setMode(.alwaysOffline, of: fixture.folder.id)
+        await browser.reload()
+        let inherited = ModeChoice(modes: [.alwaysOffline], note: .folder(name: "Contracts"))
+        #expect(await choice(for: [fixture.files[0]], in: browser) == inherited)
+        #expect(await choice(for: fixture.files, in: browser) == inherited)
+        let viewer = makeViewer(fixture, fixture.files[0])
+        await viewer.load()
+        #expect(viewer.modeChoice == inherited)
+
+        // The mode of the file itself wins over the one of the folder.
+        await browser.setMode(.alwaysOnline, of: [fixture.files[0].id])
+        #expect(await choice(for: [fixture.files[0]], in: browser) == ModeChoice(modes: [.alwaysOnline]))
+        #expect(await choice(for: [fixture.files[1]], in: browser) == inherited)
+        #expect(browser.statuses[fixture.files[0].id]?.state == .inCloudOnly)
+    }
+
+    @Test func differentModesAreMixed() async throws {
+        let fixture = try await makeFixture()
+        let browser = fixture.browser
+        await browser.setMode(.alwaysOffline, of: [fixture.files[0].id])
+        let mixed = try #require(await choice(for: fixture.files, in: browser))
+        #expect(mixed == ModeChoice(modes: [.alwaysOffline, .automatic]) && mixed.mode == nil)
+        await browser.setMode(.alwaysOnline, of: fixture.files.map(\.id))
+        #expect(await choice(for: fixture.files, in: browser)?.mode == .alwaysOnline)
+    }
+
+    /// The setting is worth a note only for items it applies to.
+    @Test func settingOfDeviceIsNoted() {
+        let kept = ItemStatus(state: .onDevice, isKeptBySettings: true)
+        let online = ItemStatus(state: .inCloudOnly, mode: .alwaysOnline, source: .own)
+        #expect(ModeChoice([(.video, kept)]) { _ in nil } == ModeChoice(modes: [.automatic], note: .everything))
+        #expect(
+            ModeChoice([(.video, kept), (.video, online)]) { _ in nil }
+                == ModeChoice(modes: [.automatic, .alwaysOnline]))
+        #expect(ModeChoice([]) { _ in nil } == nil)
+    }
+
+    @Test func automaticFileCanBeRemovedOnce() async throws {
+        let fixture = try await makeFixture()
+        let (browser, file) = (fixture.browser, fixture.files[0])
+        #expect(await choice(for: [file], in: browser)?.canRemove == true)
+        await browser.removeFromDevice([file.id])
+        #expect(await choice(for: [file], in: browser) == ModeChoice(modes: [.automatic]))
+        #expect(browser.statuses[file.id]?.state == .inCloudOnly)
+        await fixture.service.setState(.waitingForUpload, of: file.id)
+        await browser.reload()
+        #expect(await choice(for: [file], in: browser)?.canRemove == false)
+
+        // The upload may start only after the menu was opened.
+        await browser.removeFromDevice([file.id])
+        #expect(browser.problem == .vault(.notInCloudYet(files: 1)))
+        #expect(browser.statuses[file.id]?.state == .waitingForUpload)
+    }
+
+    @Test func removalOfFolderSaysHowManyFilesStay() async throws {
         let fixture = try await makeFixture()
         let (browser, folder) = (fixture.browser, fixture.folder)
         for file in fixture.files.prefix(2) { await fixture.service.setState(.waitingForUpload, of: file.id) }
+        await fixture.service.setState(.waitingForUpload, of: folder.id)
         await browser.go(to: .folder(nil))
-        await browser.setKeptOnDevice(true, [folder.id])
-        await browser.setKeptOnDevice(false, [folder.id])
-        #expect(browser.problem == .filesStay(count: 2))
-        #expect(await keepSwitch(for: [folder], in: browser)?.isOn == false)
-        #expect(try await fixture.service.status(of: fixture.files[2].id).state == .inCloudOnly)
-    }
-
-    @Test func switchInPinnedFolderIsDisabled() async throws {
-        let fixture = try await makeFixture()
-        _ = try await fixture.service.setKeptOnDevice(true, fixture.folder.id)
-        await fixture.browser.reload()
-        let expected = KeepSwitch(isOn: true, lock: .folder(name: "Contracts"))
-        #expect(await keepSwitch(for: [fixture.files[0]], in: fixture.browser) == expected)
-        #expect(await keepSwitch(for: fixture.files, in: fixture.browser) == expected)
-
-        let viewer = makeViewer(fixture, fixture.files[0])
-        await viewer.load()
-        #expect(viewer.keepSwitch == expected)
-    }
-
-    @Test func switchOfSeveralItemsIsOnWhenAllArePinned() async throws {
-        let fixture = try await makeFixture()
-        let browser = fixture.browser
-        await browser.setKeptOnDevice(true, [fixture.files[0].id])
-        #expect(await keepSwitch(for: fixture.files, in: browser) == KeepSwitch(isOn: false))
-        await browser.setKeptOnDevice(true, fixture.files.map(\.id))
-        #expect(await keepSwitch(for: fixture.files, in: browser) == KeepSwitch(isOn: true))
-
-        // Two files cannot be released, the third one is.
-        for file in fixture.files.prefix(2) { await fixture.service.setState(.waitingForUpload, of: file.id) }
-        await browser.setKeptOnDevice(false, fixture.files.map(\.id))
+        #expect(await choice(for: [folder], in: browser)?.canRemove == true)
+        await browser.removeFromDevice([folder.id])
         #expect(browser.problem == .filesStay(count: 2))
         #expect(try await fixture.service.status(of: fixture.files[2].id) == ItemStatus(state: .inCloudOnly))
     }
 
-    @Test func onlyCachedFileCanBeRemoved() async throws {
-        let fixture = try await makeFixture()
-        let (browser, file) = (fixture.browser, fixture.files[0])
-        #expect(await keepSwitch(for: [file], in: browser) == KeepSwitch(isOn: false, canRemove: true))
-        await browser.setKeptOnDevice(false, [file.id])
-        #expect(await keepSwitch(for: [file], in: browser) == KeepSwitch(isOn: false))
-        #expect(browser.statuses[file.id]?.state == .inCloudOnly)
-        await fixture.service.setState(.waitingForUpload, of: file.id)
-        await browser.reload()
-        #expect(await keepSwitch(for: [file], in: browser)?.canRemove == false)
-    }
-
-    @Test func vaultWithoutSyncHasNoSwitch() async throws {
+    @Test func vaultWithoutSyncHasNoModes() async throws {
         let fixture = try await makeFixture(isSynchronized: false)
-        #expect(await keepSwitch(for: [fixture.files[0]], in: fixture.browser) == nil)
+        #expect(await choice(for: [fixture.files[0]], in: fixture.browser) == nil)
         let viewer = makeViewer(fixture, fixture.files[0])
         await viewer.load()
-        #expect(viewer.keepSwitch == nil && viewer.status == nil)
+        #expect(viewer.modeChoice == nil && viewer.status == nil)
 
         // The sync may start while the window is open.
         await fixture.service.setSynchronized(true)
         await fixture.browser.reload()
-        #expect(await keepSwitch(for: [fixture.files[0]], in: fixture.browser) != nil)
+        #expect(await choice(for: [fixture.files[0]], in: fixture.browser) != nil)
     }
 
     #if os(macOS)
-    /// The menu of a folder in the sidebar has the switch also while the folder is open and its own row is not shown.
+    /// The menu of a folder in the sidebar has the modes also while the folder is open and its own row is not shown.
     @Test func sidebarKnowsStatusOfFolders() async throws {
         let fixture = try await makeFixture()
         let browser = fixture.browser
         let host = NSHostingView(rootView: SidebarView(model: browser, onPrompt: { _ in }, onSettings: nil))
         host.frame = CGRect(x: 0, y: 0, width: 240, height: 600)
-        for isOn in [false, true] {
+        for mode in [StorageMode.automatic, .alwaysOffline] {
             host.layoutSubtreeIfNeeded()
             let deadline = ContinuousClock.now + .seconds(5)
-            while browser.keepSwitch(for: [fixture.folder]) != KeepSwitch(isOn: isOn), ContinuousClock.now < deadline {
+            while browser.modeChoice(for: [fixture.folder])?.mode != mode, ContinuousClock.now < deadline {
                 try await Task.sleep(for: .milliseconds(10))
             }
-            #expect(browser.keepSwitch(for: [fixture.folder]) == KeepSwitch(isOn: isOn))
-            await browser.setKeptOnDevice(true, [fixture.folder.id])
+            #expect(browser.modeChoice(for: [fixture.folder])?.mode == mode)
+            await browser.setMode(.alwaysOffline, of: [fixture.folder.id])
         }
     }
     #endif
 
     @Test func statusesDoNotOutliveLock() async throws {
         let fixture = try await makeFixture()
-        #expect(await keepSwitch(for: fixture.files, in: fixture.browser) != nil)
+        #expect(await choice(for: fixture.files, in: fixture.browser) != nil)
         fixture.browser.lock()
         #expect(fixture.browser.statuses.isEmpty && !fixture.browser.isSynchronized)
         await fixture.browser.loadStatus(of: fixture.files[0].id)
@@ -151,30 +181,32 @@ import Testing
             onLocked: {})
     }
 
-    @Test func viewerHasSwitchOfItsFile() async throws {
+    @Test func viewerHasModeOfItsFile() async throws {
         let fixture = try await makeFixture()
         let file = fixture.files[0]
         let viewer = makeViewer(fixture, file)
         await viewer.load()
-        #expect(viewer.keepSwitch == KeepSwitch(isOn: false, canRemove: true))
-        await viewer.setKeptOnDevice(true)
-        #expect(viewer.keepSwitch == KeepSwitch(isOn: true))
+        #expect(viewer.modeChoice == ModeChoice(modes: [.automatic], canRemove: true))
+        await viewer.setMode(.alwaysOffline)
+        #expect(viewer.modeChoice == ModeChoice(modes: [.alwaysOffline]))
+        await viewer.setMode(.automatic)
         await fixture.service.setState(.uploading(percent: 10), of: file.id)
-        await viewer.setKeptOnDevice(false)
+        await viewer.removeFromDevice()
         #expect(viewer.refusal == .notInCloudYet(files: 1))
-        #expect(viewer.keepSwitch == KeepSwitch(isOn: true) && viewer.status?.state == .uploading(percent: 10))
+        #expect(viewer.modeChoice == ModeChoice(modes: [.automatic]))
+        #expect(viewer.status?.state == .uploading(percent: 10))
         guard case .text("made up") = viewer.content else { return #expect(Bool(false), "The content is gone") }
         viewer.close()
-        #expect(viewer.keepSwitch == nil && viewer.refusal == nil)
+        #expect(viewer.modeChoice == nil && viewer.refusal == nil)
     }
 
-    /// A file that is not here can be kept from the message that it is not here.
-    @Test func switchIsThereWithoutContent() async throws {
+    /// The mode of a file that is not here can be changed from the message that it is not here.
+    @Test func modeIsThereWithoutContent() async throws {
         let fixture = try await makeFixture()
         await fixture.service.setState(.inCloudOnly, of: fixture.files[0].id)
         let viewer = makeViewer(fixture, fixture.files[0])
         await viewer.load()
-        #expect(viewer.keepSwitch == KeepSwitch(isOn: false))
+        #expect(viewer.modeChoice == ModeChoice(modes: [.automatic]))
     }
 
     private struct NotUnlocked: Error {}

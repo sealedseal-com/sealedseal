@@ -18,25 +18,30 @@ import Testing
 
     static let table = [
         Row(
-            status: ItemStatus(state: .missing, pin: .own), english: "Content is missing", czech: "Obsah chybí",
+            status: ItemStatus(state: .missing, mode: .alwaysOffline, source: .own), english: "Content is missing",
+            czech: "Obsah chybí",
             icon: "exclamationmark.triangle"),
         Row(
             status: ItemStatus(state: .uploading(percent: 43)), english: "Uploading · 43\u{A0}%",
             czech: "Nahrává se · 43\u{A0}%", icon: "arrow.up.circle", part: "43\u{A0}%"),
         Row(
-            status: ItemStatus(state: .waitingForUpload, pin: .own), english: "Waiting for upload",
+            status: ItemStatus(state: .waitingForUpload, mode: .alwaysOffline, source: .own),
+            english: "Waiting for upload",
             czech: "Čeká na nahrání", icon: "icloud.and.arrow.up"),
         Row(
             status: ItemStatus(state: .notUploadedYet), english: "Not uploaded yet from another device",
             czech: "Ještě nenahráno z jiného zařízení", icon: "hourglass"),
         Row(
-            status: ItemStatus(state: .downloading(percent: 58), pin: .own), english: "Downloading · 58\u{A0}%",
+            status: ItemStatus(state: .downloading(percent: 58), mode: .alwaysOffline, source: .own),
+            english: "Downloading · 58\u{A0}%",
             czech: "Stahuje se · 58\u{A0}%", icon: "arrow.down.circle", part: "58\u{A0}%"),
         Row(
-            status: ItemStatus(state: .onDevice, pin: .own), english: "Pinned on device", czech: "Připnuto v zařízení",
+            status: ItemStatus(state: .onDevice, mode: .alwaysOffline, source: .own), english: "Pinned on device",
+            czech: "Připnuto v zařízení",
             icon: "pin.fill", isAlsoInCloud: true),
         Row(
-            status: ItemStatus(state: .onDevice, pin: .byFolder(FileID())), english: "Pinned on device",
+            status: ItemStatus(state: .onDevice, mode: .alwaysOffline, source: .folder(FileID())),
+            english: "Pinned on device",
             czech: "Připnuto v zařízení", icon: "pin.fill", isAlsoInCloud: true),
         Row(
             status: ItemStatus(state: .onDevice), english: "On device", czech: "V zařízení", icon: "checkmark.circle",
@@ -65,6 +70,24 @@ import Testing
         #expect(label.isProblem == (row.status.state == .missing))
     }
 
+    /// In every state, in the icon of the state or next to the text.
+    @Test func iconsTellModesApart() throws {
+        let states: [ItemState] = [.onDevice, .inCloudOnly, .partial(percent: 12), .waitingForUpload]
+        for state in states {
+            let icons = StorageMode.allCases.map { mode in
+                let label = StatusText(ItemStatus(state: state, mode: mode, source: .own), isSynchronized: true)
+                #expect(label.mode == (mode == .automatic ? nil : mode))
+                return [label.icon] + (label.isModeInIcon ? [] : [label.mode?.icon].compactMap(\.self))
+            }
+            #expect(Set(icons).count == 3, "\(state)")
+        }
+        let online = StatusText(ItemStatus(state: .inCloudOnly, mode: .alwaysOnline), isSynchronized: true)
+        #expect(online.icon == "icloud.fill" && online.isModeInIcon)
+        for (mode, czech) in zip(StorageMode.allCases, ["Automaticky", "Vždy offline", "Vždy online"]) {
+            #expect(try StringCatalogTests.text(mode.title, in: "cs", argument: "") == czech)
+        }
+    }
+
     /// "On device" with a number would not say what the number is.
     @Test func partOnDeviceIsClearToVoiceOver() throws {
         let label = StatusText(ItemStatus(state: .partial(percent: 12)), isSynchronized: true)
@@ -78,12 +101,12 @@ import Testing
         #expect(complete.share == nil && complete.spoken == nil)
     }
 
-    /// On a Mac everything is pinned by the settings, which is not worth a word until there is iCloud.
-    @Test(arguments: [ItemState.onlyOnThisDevice, .onDevice], [PinState.none, .own, .everything])
-    func vaultWithoutSyncLooksAsBefore(state: ItemState, pin: PinState) {
-        let label = StatusText(ItemStatus(state: state, pin: pin), isSynchronized: false)
+    /// The modes are not worth a word until there is iCloud.
+    @Test(arguments: [ItemState.onlyOnThisDevice, .onDevice], StorageMode.allCases)
+    func vaultWithoutSyncLooksAsBefore(state: ItemState, mode: StorageMode) {
+        let label = StatusText(ItemStatus(state: state, mode: mode, source: .own), isSynchronized: false)
         #expect(shown(label.text) == "On device")
-        #expect(label.icon == "checkmark.circle" && !label.isAlsoInCloud)
+        #expect(label.icon == "checkmark.circle" && !label.isAlsoInCloud && label.mode == nil)
     }
 
     @Test(arguments: [

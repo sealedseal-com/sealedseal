@@ -23,14 +23,14 @@ The texts of the app are given in English, with the Czech ones in brackets.
 | 3 | **iPhone:** start the app | **Your vault was found in iCloud** (V iCloudu je váš trezor), not an offer to create a new one |
 | 4 | **iPhone:** enter a wrong password, then the right one | The wrong one is refused. After the right one the same folders and names appear, then the thumbnails; files are **In iCloud only** (Jen v iCloudu) |
 | 5 | **iPhone:** play the 100 MB video and at once move to its end | It starts within a few seconds, also at the end |
-| 6 | **iPhone:** turn on **Keep on This Device** (Uchovávat v tomto zařízení) for the PDF, wait, turn on airplane mode and open it. Then try a photo you have not opened yet | The PDF opens, the photo says that it is not available offline |
+| 6 | **iPhone:** choose **Always Offline** (Vždy offline) for the PDF, wait, turn on airplane mode and open it. Then try a photo you have not opened yet | The PDF opens, the photo says that it is not available offline |
 | 7 | **iPhone:** still offline, rename the PDF and move it into `Inner`. **Mac:** rename the folder `Test`. Turn airplane mode off | Within a minute both devices show all three changes |
-| 8 | **iPhone:** turn off **Keep on This Device** for the PDF, then use **Remove from This Device** (Odebrat z tohoto zařízení) and open it again | First it stays **On device**, then **In iCloud only**, then it opens |
+| 8 | **iPhone:** choose **Automatic** (Automaticky) for the PDF, then use **Remove from This Device** (Odebrat z tohoto zařízení) and open it again | First it stays **On device**, then **In iCloud only**, then it opens |
 | 9 | **Both, at the same time:** rename the same photo, each differently | Both end with the same name, the later one |
 | 10 | **iPhone:** airplane mode on. **Mac:** move the text file to the trash and delete it permanently (Smazat natrvalo). **iPhone:** rename the same file, then airplane mode off | The file disappears from the iPhone and does not come back on the Mac |
 | 11 | **Mac:** import the 1 GB video. At about 30 % turn Wi-Fi off for 2 minutes | **Waiting for a connection** or **Offline** (Čeká se na připojení, Zařízení je offline), then it continues by itself |
 | 12 | **Mac:** at about 60 % force quit the app (⌥⌘Esc), start it and unlock | The upload continues from about the same percentage, not from zero |
-| 13 | **iPhone:** when the video is complete, turn on **Keep on This Device** for it, go to the home screen and lock the iPhone for 10 minutes | The download went on, or it goes on after the return; no error stays |
+| 13 | **iPhone:** when the video is complete, choose **Always Offline** for it, go to the home screen and lock the iPhone for 10 minutes | The download went on, or it goes on after the return; no error stays |
 | 14 | **iPhone:** import the photo from the Files app. **Mac:** the app is running, do not touch it | The photo appears on the Mac without any action. Note the time |
 | 15 | **Mac:** change the password. **iPhone:** lock the vault after a minute and unlock it with the new one, then try the old one | The new password works, the old one does not |
 | 16 | **iPhone:** in the system settings sign out of iCloud, start the app and unlock | The files on the device still open, the app says that **iCloud is not available** (iCloud není dostupný). Nothing disappeared |

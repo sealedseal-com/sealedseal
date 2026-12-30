@@ -29,7 +29,7 @@ public actor InMemoryVaultService: VaultService {
     var states: [FileID: ItemState] = [:]
     /// How many first chunks of a file that is not whole are on the device.
     private var localChunks: [FileID: Int] = [:]
-    private var pins: Set<FileID> = []
+    private var modes: [FileID: StorageMode] = [:]
     var isInCloud = false
     private var failures: [Operation: VaultError] = [:]
     private var biometrics = BiometricStatus.unavailable
@@ -67,7 +67,7 @@ public actor InMemoryVaultService: VaultService {
     }
 
     /// Also decides which chunks can be read: all, or none when the content is not on the device. In the states in between
-    /// they are the first `localChunks`. A pin is set only by `setKeptOnDevice`.
+    /// they are the first `localChunks`. A mode is set only by `setMode`.
     public func setState(_ state: ItemState, of id: FileID, localChunks: Int = 0) {
         states[id] = state
         self.localChunks[id] = localChunks
@@ -268,47 +268,8 @@ public actor InMemoryVaultService: VaultService {
 
     public func status(of id: FileID) throws -> ItemStatus {
         _ = try item(id)
-        return ItemStatus(state: states[id] ?? .onDevice, pin: pinState(of: id))
-    }
-
-    /// Turned on, it downloads the content at once.
-    public func setKeptOnDevice(_ isKept: Bool, _ id: FileID) throws -> Int {
-        try failIfAsked(.change)
-        let isFolder = try item(id).kind == .folder
-        let files = contents.keys.filter { file in file == id || ancestors(of: file).contains { $0.id == id } }
-        guard !isKept else {
-            pins.insert(id)
-            for file in files {
-                switch states[file] {
-                case .inCloudOnly, .partial: states[file] = .onDevice
-                default: break
-                }
-            }
-            return 0
-        }
-        if !pins.contains(id), case .byFolder(let folder) = pinState(of: id) { throw VaultError.pinnedByFolder(folder) }
-        let isPinned = pins.remove(id) != nil
-        var stayingCount = 0
-        for file in files where pinState(of: file) == .none {
-            switch states[file] ?? .onDevice {
-            case .onDevice, .partial, .downloading: states[file] = .inCloudOnly
-            case .inCloudOnly, .notUploadedYet: break
-            case .missing where localChunkCount(of: file) == 0: break
-            case .missing, .uploading, .waitingForUpload, .onlyOnThisDevice:
-                guard isFolder else {
-                    if isPinned { pins.insert(id) }
-                    throw VaultError.notInCloudYet(files: 1)
-                }
-                if !isInTrash(file) { stayingCount += 1 }
-            }
-        }
-        return stayingCount
-    }
-
-    private func pinState(of id: FileID) -> PinState {
-        guard !isInTrash(id) else { return .none }
-        if let folder = ancestors(of: id).first(where: { pins.contains($0.id) }) { return .byFolder(folder.id) }
-        return pins.contains(id) ? .own : .none
+        let (mode, source) = mode(of: id)
+        return ItemStatus(state: states[id] ?? .onDevice, mode: mode, source: source)
     }
 
     public func usage() throws -> StorageUsage {
@@ -552,9 +513,60 @@ extension InMemoryVaultService {
             contents[key] = nil
             states[key] = nil
             localChunks[key] = nil
-            pins.remove(key)
+            modes[key] = nil
             thumbnails[key] = nil
             damagedChunks[key] = nil
         }
+    }
+}
+
+// MARK: Modes
+
+extension InMemoryVaultService {
+    /// Always offline downloads the content at once and always online removes it at once.
+    public func setMode(_ mode: StorageMode, of id: FileID) throws {
+        try failIfAsked(.change)
+        _ = try item(id)
+        modes[id] = nil
+        if mode != self.mode(of: id).mode || mode != .automatic { modes[id] = mode }
+        for file in files(in: id) {
+            switch (self.mode(of: file).mode, states[file] ?? .onDevice) {
+            case (.alwaysOffline, .inCloudOnly), (.alwaysOffline, .partial): states[file] = .onDevice
+            case (.alwaysOnline, .onDevice), (.alwaysOnline, .partial), (.alwaysOnline, .downloading):
+                states[file] = .inCloudOnly
+            default: break
+            }
+        }
+    }
+
+    public func removeFromDevice(_ id: FileID) throws -> Int {
+        try failIfAsked(.change)
+        let isFolder = try item(id).kind == .folder
+        var stayingCount = 0
+        for file in files(in: id) where mode(of: file).mode != .alwaysOffline {
+            switch states[file] ?? .onDevice {
+            case .onDevice, .partial, .downloading: states[file] = .inCloudOnly
+            case .inCloudOnly, .notUploadedYet: break
+            case .missing where localChunkCount(of: file) == 0: break
+            case .missing, .uploading, .waitingForUpload, .onlyOnThisDevice:
+                guard isFolder else { throw VaultError.notInCloudYet(files: 1) }
+                if !isInTrash(file) { stayingCount += 1 }
+            }
+        }
+        return stayingCount
+    }
+
+    /// The file itself, or all files in the folder.
+    private func files(in id: FileID) -> [FileID] {
+        contents.keys.filter { file in file == id || ancestors(of: file).contains { $0.id == id } }
+    }
+
+    private func mode(of id: FileID) -> (mode: StorageMode, source: ModeSource) {
+        for candidate in [id] + ancestors(of: id).map(\.id) {
+            guard let mode = modes[candidate] else { continue }
+            if mode == .alwaysOffline, isInTrash(id) { break }
+            return (mode, candidate == id ? .own : .folder(candidate))
+        }
+        return (.automatic, .device)
     }
 }

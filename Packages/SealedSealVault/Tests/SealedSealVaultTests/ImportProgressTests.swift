@@ -229,9 +229,8 @@ private struct PacedVault: VaultService {
     func path(to id: FileID) async throws -> [CatalogEntry] { try await vault.path(to: id) }
     func status(of id: FileID) async throws -> ItemStatus { try await vault.status(of: id) }
     func isSynchronized() async throws -> Bool { try await vault.isSynchronized() }
-    func setKeptOnDevice(_ isKept: Bool, _ id: FileID) async throws -> Int {
-        try await vault.setKeptOnDevice(isKept, id)
-    }
+    func setMode(_ mode: StorageMode, of id: FileID) async throws { try await vault.setMode(mode, of: id) }
+    func removeFromDevice(_ id: FileID) async throws -> Int { try await vault.removeFromDevice(id) }
     func usage() async throws -> StorageUsage { try await vault.usage() }
     func thumbnail(of id: FileID) async throws -> Data? { try await vault.thumbnail(of: id) }
     func createFolder(named name: String, in parent: FileID?) async throws -> CatalogEntry {

@@ -120,16 +120,16 @@ import Testing
         _ = try await mac.service.createVault(password: password)
         try await mac.service.startSync()
         let video = try await importFile(named: "video.mov", on: mac)
-        #expect(try await mac.service.setKeptOnDevice(true, video) == 0)
-        #expect(try await mac.service.status(of: video) == .init(state: .onDevice, pin: .own))
+        try await mac.service.setMode(.alwaysOffline, of: video)
+        #expect(try await mac.service.status(of: video) == .init(state: .onDevice, mode: .alwaysOffline, source: .own))
 
-        #expect(try await mac.service.setKeptOnDevice(false, video) == 0)
-        #expect(try await mac.service.status(of: video) == .init(state: .onDevice, pin: .none))
+        try await mac.service.setMode(.automatic, of: video)
+        #expect(try await mac.service.status(of: video) == .init(state: .onDevice))
         #expect(try await read(video, 0..<Self.content.count, on: mac) == Self.content)
         #expect(await loadCount() == 0)
-        // The other action of the menu, for a file that is not kept, still removes it.
-        #expect(try await mac.service.setKeptOnDevice(false, video) == 0)
-        #expect(try await mac.service.status(of: video) == .init(state: .inCloudOnly, pin: .none))
+        // The other action of the menu still removes it.
+        #expect(try await mac.service.removeFromDevice(video) == 0)
+        #expect(try await mac.service.status(of: video) == .init(state: .inCloudOnly))
     }
 
     /// A Mac keeps everything, a phone only what was opened there.

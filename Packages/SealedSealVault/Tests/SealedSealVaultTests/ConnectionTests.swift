@@ -31,10 +31,10 @@ import Testing
         let new = try await importFile("b.mov", on: mac)
         await mac.sync()
         await #expect(throws: VaultError.cloudNotChecked) {
-            _ = try await mac.service.setKeptOnDevice(false, confirmed)
+            _ = try await mac.service.removeFromDevice(confirmed)
         }
         await #expect(throws: VaultError.notInCloudYet(files: 1)) {
-            _ = try await mac.service.setKeptOnDevice(false, new)
+            _ = try await mac.service.removeFromDevice(new)
         }
         for id in [confirmed, new] {
             let reader = try await mac.service.openContent(id)
@@ -66,7 +66,7 @@ import Testing
             while call.operation == .loadChunk, !isOpen.withLock({ $0 }), !Task.isCancelled { await Task.yield() }
         }
         // Nothing else starts the download.
-        _ = try await phone.service.setKeptOnDevice(true, file)
+        try await phone.service.setMode(.alwaysOffline, of: file)
         // The interface asks for the status when the state changes.
         await phone.waitForState { $0.downloadProgress[file] == 0 }
         #expect(try await phone.service.status(of: file).state == .downloading(percent: 0))

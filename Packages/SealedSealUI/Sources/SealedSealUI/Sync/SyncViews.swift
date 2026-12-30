@@ -125,7 +125,7 @@ struct SyncSection: View {
         .disabled(sync.isWorking)
         SettingsNote(
             text: .sync(
-                "When this is off and the files take more than \(limit, format: .vaultSize), those used longest ago stay only in iCloud."
+                "When this is off and automatic items exceed \(limit, format: .vaultSize), those used longest ago stay only in iCloud."
             ))
     }
 

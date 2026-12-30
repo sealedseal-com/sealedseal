@@ -97,12 +97,19 @@ extension SealedSealUI.ItemStatus {
             case .partial(let percent): .partial(percent: percent)
             case .inCloudOnly: .inCloudOnly
             }
-        let pin: SealedSealUI.PinState =
-            switch (status.mode, status.source) {
-            case (.alwaysOffline, .own): .own
-            case (.alwaysOffline, .folder(let folder)): .byFolder(folder)
-            default: status.isKept ? .everything : .none
+        let mode: SealedSealUI.StorageMode =
+            switch status.mode {
+            case .automatic: .automatic
+            case .alwaysOffline: .alwaysOffline
+            case .alwaysOnline: .alwaysOnline
             }
-        self.init(state: state, pin: pin)
+        let source: SealedSealUI.ModeSource =
+            switch status.source {
+            case .device: .device
+            case .own: .own
+            case .folder(let folder): .folder(folder)
+            }
+        self.init(
+            state: state, mode: mode, source: source, isKeptBySettings: status.isKept && status.mode == .automatic)
     }
 }
