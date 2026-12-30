@@ -163,12 +163,13 @@ import Testing
             "SELECT kind, count(*) FROM outbox WHERE operation = 'delete' GROUP BY kind ORDER BY kind")
         #expect(
             deletes == [
-                [.text("content"), .int(2)], [.text("entry"), .int(4)], [.text("thumbnail"), .int(2)],
+                [.text("entry"), .int(4)]
             ])
         for table in ["contents", "chunks", "thumbnails", "pins"] {
             #expect(try vault.query("SELECT DISTINCT file_id FROM \(table)") == [[.text(kept.id.hex)]])
         }
-        #expect(try vault.query("SELECT count(*) FROM entries") == [[.int(1)]])
+        // The tombstones stay.
+        #expect(try vault.query("SELECT count(*) FROM entries") == [[.int(5)]])
         #expect(try vault.names(in: "chunks") == [kept.id.hex])
     }
 
@@ -216,7 +217,7 @@ import Testing
         try await store.moveToTrash(folder.id)
         clock.advance(by: 30 * Self.day)
         #expect(try await store.removeExpiredTrash() == 5001)
-        #expect(try vault.query("SELECT count(*) FROM entries") == [[.int(0)]])
+        #expect(try await store.children(of: nil).isEmpty)
     }
 
     // MARK: Interruption
@@ -253,7 +254,7 @@ import Testing
         let folder = try await makeFolderWithFiles(in: store)
         _ = try vault.query(
             """
-            CREATE TRIGGER fail BEFORE INSERT ON outbox WHEN NEW.kind = 'content' AND NEW.operation = 'delete'
+            CREATE TRIGGER fail BEFORE INSERT ON outbox WHEN NEW.kind = 'entry' AND NEW.operation = 'delete'
             BEGIN SELECT RAISE(ABORT, 'test'); END
             """)
         let before = try vault.snapshot()
@@ -306,7 +307,12 @@ extension TrashTests {
     }
 
     private func expectNoContent(sourceLocation: SourceLocation = #_sourceLocation) throws {
-        for table in ["entries", "contents", "chunks"] {
+        #expect(
+            try vault.query("SELECT 1 FROM entries WHERE record_name NOT IN (SELECT key FROM outbox)").isEmpty,
+            sourceLocation: sourceLocation)
+        #expect(
+            try vault.query("SELECT 1 FROM outbox WHERE operation = 'save'").isEmpty, sourceLocation: sourceLocation)
+        for table in ["contents", "chunks", "thumbnails"] {
             #expect(try vault.query("SELECT * FROM \(table)").isEmpty, sourceLocation: sourceLocation)
         }
         #expect(try vault.names(in: "chunks").isEmpty, sourceLocation: sourceLocation)
