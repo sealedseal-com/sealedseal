@@ -1,5 +1,6 @@
 import Foundation
 import SealedSealCore
+import SealedSealKeychain
 import SealedSealVault
 import Synchronization
 

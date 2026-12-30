@@ -7,13 +7,15 @@ extension SyncStore {
     /// The name of the record with the header of the vault.
     public static let headerName = "vault"
 
-    /// Stores the zones of a vault that has not been synchronized yet, and queues its header.
-    public func startSync(in ids: [CloudZone: Data]) throws {
-        try database.run(
-            """
-            INSERT INTO outbox (kind, key, operation) VALUES ('header', 'vault', 'save')
-            ON CONFLICT (kind, key) DO NOTHING
-            """)
+    /// Stores the zones of a vault that has not been synchronized yet, and queues its header unless iCloud has it.
+    public func startSync(in ids: [CloudZone: Data], sendsHeader: Bool = true) throws {
+        if sendsHeader {
+            try database.run(
+                """
+                INSERT INTO outbox (kind, key, operation) VALUES ('header', 'vault', 'save')
+                ON CONFLICT (kind, key) DO NOTHING
+                """)
+        }
         // The last step, because it is what tells that the sync has started.
         try storeZoneIDs(ids)
     }
@@ -22,16 +24,6 @@ extension SyncStore {
 // MARK: - The outbox
 
 extension SyncStore {
-    /// The header as JSON, when it waits to be sent.
-    public func nextHeader() throws -> OutgoingRecord? {
-        try outgoing(
-            """
-            SELECT 'vault', sequence, value, NULL, NULL FROM outbox JOIN meta ON meta.key = 'header'
-            WHERE kind = 'header' AND operation = 'save'
-            """, [], maxBytes: .max
-        ).first
-    }
-
     /// Waiting thumbnails, named by their files, within the limits of `nextEntries`.
     public func nextThumbnails(after sequence: Int64 = 0, limit: Int, maxBytes: Int) throws -> [OutgoingRecord] {
         try outgoing(
@@ -70,14 +62,14 @@ extension SyncStore {
     /// `confirm` for the records of one request that are in `systemFields`. With the files in `contents`, by the name of
     /// the record, it does what `confirmContent` does; a file deleted meanwhile is left out.
     ///
-    /// Returns `false` and changes nothing when the confirmations of `contents` were suspended since `suspensions` was
-    /// read: the response may then come from a zone that no longer exists. It counts as a lost one.
-    @discardableResult public func confirm(
+    /// Throws `CancellationError` and changes nothing when `suspensions` is not `expected` any more: the response may then
+    /// come from a zone that no longer exists. It counts as a lost one.
+    public func confirm(
         _ sent: [OutgoingRecord], systemFields: [String: Data], contents: [String: FileID] = [:],
         ifSuspensionsAre expected: Int? = nil
-    ) throws -> Bool {
-        guard contents.isEmpty || expected == nil || expected == suspensions else { return false }
+    ) throws {
         try database.transaction {
+            try Suspensions.check(expected, in: database)
             for record in sent {
                 guard let fields = systemFields[record.name] else { continue }
                 do {
@@ -91,7 +83,6 @@ extension SyncStore {
                 }
             }
         }
-        return true
     }
 
     /// The version the server returned instead of saving ours waits in the inbox. The token does not change.
@@ -105,7 +96,7 @@ extension SyncStore {
             """
             SELECT (SELECT COUNT(*) FROM outbox WHERE kind IN ('header', 'entry')),
                 (SELECT COALESCE(SUM(size), 0) FROM chunks JOIN contents USING (file_id)
-                WHERE contents.uploaded = 0 AND chunks.uploaded = 0)
+                WHERE contents.uploaded = 0 AND chunks.uploaded = 0 AND \(Self.canBeCompleted))
             """
         ).first
         guard case .int(let changes)? = row?[0], case .int(let bytes)? = row?[1] else { return (0, 0) }

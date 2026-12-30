@@ -15,11 +15,14 @@ public struct RetryPolicy: Sendable {
     /// `sleep` can be replaced in tests; it must end when its task is cancelled.
     public init(
         network: NetworkReturn = NetworkReturn(),
-        sleep: @escaping @Sendable (Double) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
+        sleep: (@Sendable (Double) async throws -> Void)? = nil
     ) {
         self.network = network
-        self.sleep = sleep
+        self.sleep = sleep ?? { try await Task.sleep(for: .seconds($0)) }
     }
+
+    /// Ends all waits for the network, because the user needs it now.
+    func tryNow() { network.signal() }
 
     /// `onWait` gets the reason and the length of each wait, so that the state can be shown.
     public func run<Value: Sendable>(

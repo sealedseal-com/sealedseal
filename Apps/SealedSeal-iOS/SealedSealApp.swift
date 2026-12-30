@@ -1,3 +1,5 @@
+import SealedSealCloudKit
+import SealedSealStorage
 import SealedSealUI
 import SealedSealVault
 import SwiftUI
@@ -10,7 +12,11 @@ struct SealedSealApp: App {
     @State private var lockMonitor: PhoneLockMonitor
 
     init() {
-        let service = StoredVaultService(biometrics: BiometricKeys(store: KeychainKeyStore()))
+        // Only in a build with the entitlements for iCloud.
+        let cloud = CloudKitDatabase(bundle: .main)
+        let service = StoredVaultService(
+            biometrics: BiometricKeys(store: KeychainKeyStore()), cloud: cloud,
+            handoff: HandoffDescriptor.container(for: .main))
         let model = AppModel(service: service, sharingSource: PhoneSharingSource())
         let backgroundLock = BackgroundLock(model: model)
         let lockMonitor = PhoneLockMonitor(model: model, backgroundLock: backgroundLock)
@@ -19,6 +25,9 @@ struct SealedSealApp: App {
         _model = State(initialValue: model)
         _backgroundLock = State(initialValue: backgroundLock)
         _lockMonitor = State(initialValue: lockMonitor)
+        if cloud != nil { Self.startSync(of: service) }
+        // On iPad the app can stay active next to the one that shares.
+        Task { for await _ in HandoffSignal().arrivals() { await model.takeOverSharedFiles() } }
     }
 
     var body: some Scene {
@@ -27,12 +36,47 @@ struct SealedSealApp: App {
                 .environment(backgroundLock)
         }
     }
+
+    /// Runs until the app ends, also when the system starts the app only for a notification.
+    private static func startSync(of service: StoredVaultService) {
+        let triggers = SyncTriggers(target: service)
+        AppDelegate.syncTriggers = triggers
+        let activations = SyncTriggers.activations(UIApplication.didBecomeActiveNotification)
+        Task { await triggers.run(activations: activations, network: SyncTriggers.network()) }
+
+        let task = PhoneTransferTask(title: String(localized: UploadTaskText.title)) {
+            String(localized: UploadTaskText.subtitle(done: $0.done, total: $0.total))
+        }
+        let transfer = BackgroundTransfer(target: service, task: task) {
+            UIApplication.shared.applicationState != .background
+        }
+        Task { await transfer.run(service.transfers) }
+    }
 }
 
 private final class AppDelegate: NSObject, UIApplicationDelegate {
+    /// `nil` in a build without sync.
+    static var syncTriggers: SyncTriggers?
+
     /// A keyboard of another developer could read the password and the names.
     func application(
         _ application: UIApplication,
         shouldAllowExtensionPointIdentifier extensionPointIdentifier: UIApplication.ExtensionPointIdentifier
     ) -> Bool { extensionPointIdentifier != .keyboard }
+
+    func application(
+        _ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?
+    ) -> Bool {
+        // Silent notifications need no permission of the user.
+        if Self.syncTriggers != nil { application.registerForRemoteNotifications() }
+        return true
+    }
+
+    /// The only notifications are those of iCloud, and they only hint that something changed.
+    func application(
+        _ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any]
+    ) async -> UIBackgroundFetchResult {
+        guard let triggers = Self.syncTriggers else { return .noData }
+        return await triggers.notificationArrived() ? .newData : .failed
+    }
 }

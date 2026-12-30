@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>cs</string>
+	</array>
+	<!-- Empty in an unsigned build; the sheet then says that there is no vault. -->
+	<key>AppGroup</key>
+	<string>$(APP_GROUP)</string>
+	<!-- Localized in InfoPlist.xcstrings. -->
+	<key>NSFaceIDUsageDescription</key>
+	<string>Face ID confirms that shared files may be saved to the vault.</string>
+	<key>NSExtension</key>
+	<dict>
+		<key>NSExtensionPointIdentifier</key>
+		<string>com.apple.share-services</string>
+		<key>NSExtensionPrincipalClass</key>
+		<string>$(PRODUCT_MODULE_NAME).ShareViewController</string>
+		<key>NSExtensionAttributes</key>
+		<dict>
+			<!-- At least one file of a type in ProvidedItem.types; the others are refused in the sheet. -->
+			<key>NSExtensionActivationRule</key>
+			<string>SUBQUERY(extensionItems, $item, SUBQUERY($item.attachments, $file, ANY $file.registeredTypeIdentifiers UTI-CONFORMS-TO "public.jpeg" OR ANY $file.registeredTypeIdentifiers UTI-CONFORMS-TO "public.heic" OR ANY $file.registeredTypeIdentifiers UTI-CONFORMS-TO "public.mpeg-4" OR ANY $file.registeredTypeIdentifiers UTI-CONFORMS-TO "com.apple.quicktime-movie" OR ANY $file.registeredTypeIdentifiers UTI-CONFORMS-TO "com.adobe.pdf" OR ANY $file.registeredTypeIdentifiers UTI-CONFORMS-TO "public.plain-text").@count &gt; 0).@count &gt; 0</string>
+		</dict>
+	</dict>
+</dict>
+</plist>

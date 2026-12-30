@@ -1,6 +1,7 @@
 import Foundation
 import LocalAuthentication
 import SealedSealCore
+import SealedSealKeychain
 import Security
 import Testing
 
@@ -38,27 +39,27 @@ import Testing
 
     @Test func queriesAskForOneVault() {
         let context = LAContext()
-        let lookup = KeychainKeyStore.lookup(vaultID, context: context)
-        let reading = KeychainKeyStore.reading(vaultID, context: context)
-        for query in [KeychainKeyStore.item(vaultID), lookup, reading] {
+        let lookup = VaultKeyReader.lookup(vaultID, context: context)
+        let reading = VaultKeyReader.reading(vaultID, context: context)
+        for query in [VaultKeyReader.item(vaultID), lookup, reading] {
             expectItem(query)
             #expect(query[kSecAttrAccount] as? String == vaultID.uuidString)
         }
         #expect(lookup[kSecReturnData] == nil)
         #expect(reading[kSecReturnData] as? Bool == true)
         #expect(reading[kSecUseAuthenticationContext] as? LAContext === context)
-        expectItem(KeychainKeyStore.allItems)
-        #expect(KeychainKeyStore.allItems[kSecAttrAccount] == nil)
+        expectItem(VaultKeyReader.allItems)
+        #expect(VaultKeyReader.allItems[kSecAttrAccount] == nil)
     }
 
     @Test func answersOfKeychainAreUnderstood() throws {
-        try KeychainKeyStore.check(errSecSuccess)
+        try VaultKeyReader.check(errSecSuccess)
         let errors: [(OSStatus, KeyStoreError)] = [
             (errSecMissingEntitlement, .unsupported), (errSecItemNotFound, .notFound),
             (errSecUserCanceled, .cancelled), (errSecAuthFailed, .notRecognized),
             (errSecInteractionNotAllowed, .notAllowedNow), (errSecIO, .other(code: errSecIO)),
         ]
-        for (status, error) in errors { #expect(throws: error) { try KeychainKeyStore.check(status) } }
+        for (status, error) in errors { #expect(throws: error) { try VaultKeyReader.check(status) } }
 
         #expect(try KeychainKeyStore.isPresent(errSecSuccess))
         #expect(try KeychainKeyStore.isPresent(errSecInteractionNotAllowed))

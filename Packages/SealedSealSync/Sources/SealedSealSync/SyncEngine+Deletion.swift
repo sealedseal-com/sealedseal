@@ -22,7 +22,8 @@ extension SyncEngine {
                 // record is skipped, so it always ends.
                 while let request = try await vault.nextDeletion(limit: batchLimit(in: .catalog), skipping: refused) {
                     let confirmed = try await deliver(request.records)
-                    try await vault.confirmDeletion(request, systemFields: confirmed)
+                    try await vault.confirmDeletion(
+                        request, systemFields: confirmed, ifSuspensionsAre: suspensions)
                 }
             }
         } catch CloudError.storageFull {
@@ -56,7 +57,9 @@ extension SyncEngine {
                 publisher.update { $0.failure = .cloud(code: error.code) }
                 return rest.startIndex > files.startIndex + ids.count
             }
-            try await unlessLocked { try await vault.confirmContentRemoval(of: ids) }
+            try await unlessLocked {
+                try await vault.confirmContentRemoval(of: ids, ifSuspensionsAre: suspensions)
+            }
         }
         return !files.isEmpty
     }
@@ -74,6 +77,7 @@ extension SyncEngine {
                 batchLimits[zone] = batch.count / 2
             }
         }
+        if !names.isEmpty { try await checkAccountCounts() }
     }
 
     private func unlessLocked(_ work: () async throws -> Void) async throws {

@@ -22,6 +22,10 @@ extension LocalizedStringResource {
         LocalizedStringResource(key, table: "Sharing", bundle: .module)
     }
 
+    static func sync(_ key: String.LocalizationValue) -> LocalizedStringResource {
+        LocalizedStringResource(key, table: "Sync", bundle: .module)
+    }
+
     static func viewers(_ key: String.LocalizationValue) -> LocalizedStringResource {
         LocalizedStringResource(key, table: "Viewers", bundle: .module)
     }

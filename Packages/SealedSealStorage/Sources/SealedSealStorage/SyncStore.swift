@@ -19,9 +19,9 @@ public struct ReceivedEntry: Sendable, Equatable {
 
 /// Changes of one zone received together, and the token from which the next fetch continues.
 public struct ReceivedPage: Sendable, Equatable {
-    /// Chunks are never listed, so they have no pages.
+    /// Chunks are never listed, so they have no pages. The header is as it came, because it may be damaged.
     public enum Changes: Sendable, Equatable {
-        case catalog(entries: [ReceivedEntry], header: VaultHeader?)
+        case catalog(entries: [ReceivedEntry], header: Data?)
         case thumbnails([FileID: Data])
     }
 
@@ -56,8 +56,8 @@ public actor SyncStore {
     let database: Database
     let fileSystem: any FileSystem
     let chunks: ChunkStore
-    /// How many times confirmations were suspended or lost, for `confirm`.
-    public private(set) var suspensions = 0
+    /// How many times this header, as sealed data, was handed out to be sent. For `cancelPendingHeader`.
+    var headerSends: (header: Data, count: Int) = (Data(), 0)
 
     /// Throws `StorageError.vaultNotFound` when there is no vault.
     public init(root: URL) throws {
@@ -100,10 +100,22 @@ public actor SyncStore {
         try value(of: Self.tokenKey(zone))
     }
 
+    /// How many times confirmations were suspended or lost. To be read before iCloud is asked: whatever stores its answer
+    /// as confirmed takes this number and stores nothing when it is another one by then.
+    public var suspensions: Int { get throws { try Suspensions.count(in: database) } }
+
     /// Forgets that the confirmations hold now, for example after signing out. The confirmations themselves stay.
     public func suspendConfirmations() throws {
-        suspensions += 1
-        try database.transaction { try database.run("UPDATE contents SET checked = 0") }
+        try database.transaction {
+            try Suspensions.add(in: database)
+            // What iCloud has of these is known only from the check.
+            let isLosing = try !database.rows("SELECT 1 FROM contents WHERE uploaded = 0 AND checked = 1 LIMIT 1")
+                .isEmpty
+            if try isLosing && VaultStore.lossState(in: database) == nil {
+                try VaultStore.setLossState(.unchecked, in: database)
+            }
+            try database.run("UPDATE contents SET checked = 0")
+        }
     }
 
     /// Drops what was confirmed in a zone that no longer exists and queues what it held to be sent again.
@@ -111,39 +123,49 @@ public actor SyncStore {
     /// The identifier of the zone stays, so it is not taken for a zone that never existed and created again without a
     /// decision of the user.
     public func zoneLost(_ zone: CloudZone) throws {
-        suspensions += 1
         try database.transaction {
-            try database.run("DELETE FROM meta WHERE key = ?", [.text(Self.tokenKey(zone))])
-            // What already waits, also a deletion, stays as it is. SQLite needs the `WHERE` before `ON CONFLICT`.
-            switch zone {
-            case .catalog:
-                try database.run("UPDATE entries SET base_sealed = NULL, system_fields = NULL, cloud_content = NULL")
-                // The changes are kept, they may exist nowhere else now.
-                try database.run("UPDATE inbox SET system_fields = NULL")
-                try database.run("DELETE FROM sent")
-                try database.run("UPDATE contents SET uploaded = 0, checked = 0")
-                try database.run(
-                    """
-                    INSERT INTO outbox (kind, key, operation) VALUES ('header', 'vault', 'save')
-                    ON CONFLICT (kind, key) DO NOTHING
-                    """)
-                try database.run(
-                    """
-                    INSERT INTO outbox (kind, key, operation)
-                    SELECT 'entry', record_name, 'save' FROM entries WHERE true
-                    ON CONFLICT (kind, key) DO NOTHING
-                    """)
-            case .thumbnails:
-                try database.run(
-                    """
-                    INSERT INTO outbox (kind, key, operation)
-                    SELECT 'thumbnail', file_id, 'save' FROM thumbnails WHERE true
-                    ON CONFLICT (kind, key) DO NOTHING
-                    """)
-            case .chunks:
-                try database.run("UPDATE contents SET uploaded = 0, checked = 0")
-                try database.run("UPDATE chunks SET uploaded = 0")
-            }
+            try Suspensions.add(in: database)
+            try drop(zone)
+            if zone != .thumbnails { try VaultStore.setLossState(.lost, in: database) }
+        }
+    }
+
+    /// To be called in a transaction.
+    func drop(_ zone: CloudZone) throws {
+        try database.run("DELETE FROM meta WHERE key = ?", [.text(Self.tokenKey(zone))])
+        // What already waits, also a deletion, stays as it is. SQLite needs the `WHERE` before `ON CONFLICT`.
+        switch zone {
+        case .catalog:
+            try database.run("UPDATE entries SET base_sealed = NULL, system_fields = NULL, cloud_content = NULL")
+            // The changes are kept, they may exist nowhere else now.
+            try database.run("UPDATE inbox SET system_fields = NULL")
+            try database.run("DELETE FROM sent")
+            try database.run("UPDATE contents SET uploaded = 0, checked = 0")
+            try database.run(
+                """
+                INSERT INTO outbox (kind, key, operation) VALUES ('header', 'vault', 'save')
+                ON CONFLICT (kind, key) DO NOTHING
+                """)
+            try database.run(
+                """
+                INSERT INTO outbox (kind, key, operation)
+                SELECT 'entry', record_name, 'save' FROM entries WHERE true
+                ON CONFLICT (kind, key) DO NOTHING
+                """)
+        case .thumbnails:
+            try database.run(
+                """
+                INSERT INTO outbox (kind, key, operation)
+                SELECT 'thumbnail', file_id, 'save' FROM thumbnails WHERE true
+                ON CONFLICT (kind, key) DO NOTHING
+                """)
+        case .chunks:
+            try database.run("UPDATE contents SET uploaded = 0, checked = 0")
+            try database.run("UPDATE chunks SET uploaded = 0")
+            // Of all entries, so that it does not tell files from folders.
+            try database.run("UPDATE entries SET cloud_content = NULL WHERE cloud_content = 1")
+            // Queued again when it is known what the new zone has.
+            try database.run("DELETE FROM downloads")
         }
     }
 
@@ -157,12 +179,7 @@ public actor SyncStore {
         try database.transaction {
             switch page.changes {
             case .catalog(let entries, let header):
-                if let header {
-                    guard try VaultStore.header(in: database)?.vaultID == header.vaultID else {
-                        throw StorageError.wrongVaultKey
-                    }
-                    try VaultStore.store(header, in: database)
-                }
+                if let header { try noteReceivedHeader(header) }
                 for entry in entries { try storeInInbox(entry) }
                 try setValue(page.token, of: Self.tokenKey(.catalog))
             case .thumbnails(let thumbnails):
@@ -259,17 +276,17 @@ public actor SyncStore {
 
 extension SyncStore {
     private static func tokenKey(_ zone: CloudZone) -> String { "token." + zone.rawValue }
-    private static func idKey(_ zone: CloudZone) -> String { "zone." + zone.rawValue }
+    static func idKey(_ zone: CloudZone) -> String { "zone." + zone.rawValue }
 
     static func data(_ value: SQLValue?) -> Data? {
         if case .blob(let data)? = value { data } else { nil }
     }
 
-    private func value(of key: String) throws -> Data? {
+    func value(of key: String) throws -> Data? {
         Self.data(try database.rows("SELECT value FROM meta WHERE key = ?", [.text(key)]).first?.first)
     }
 
-    private func setValue(_ value: Data, of key: String) throws {
+    func setValue(_ value: Data, of key: String) throws {
         try database.run("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", [.text(key), .blob(value)])
     }
 }

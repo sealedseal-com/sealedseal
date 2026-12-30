@@ -16,7 +16,7 @@ public struct UploadItem: Sendable, Equatable {
     public let chunkCount: Int
     /// The chunks iCloud has not confirmed yet, in order.
     public let chunks: [Int]
-    /// Sizes of all sealed chunks in order.
+    /// Sizes of all sealed chunks in order, 0 for one that is only in iCloud.
     public let sizes: [Int64]
     /// Among the files to upload, for `nextUpload(after:)`.
     public let position: Int64
@@ -27,6 +27,8 @@ public struct DownloadItem: Sendable, Equatable {
     public let id: FileID
     /// Of the whole file.
     public let chunkCount: Int
+    /// Of the readable content of a chunk. Only the last one may be shorter.
+    public let chunkSize: Int
     public let priority: TransferPriority
     /// The chunks that are not on this device, in order.
     public let chunks: [Int]
@@ -35,8 +37,8 @@ public struct DownloadItem: Sendable, Equatable {
 // MARK: - Uploads
 
 extension SyncStore {
-    /// The file imported first of those with chunks to send. Without files that lost a chunk on this device, which
-    /// cannot be completed and must not block the others. `position` skips the files up to that one.
+    /// The file imported first of those with chunks to send. Without files with a chunk that is neither on this device
+    /// nor in iCloud, which cannot be completed and must not block the others. `position` skips the files up to that one.
     ///
     /// The queue is made of `contents`, not of the outbox, where the order would tell which entry belongs to which file.
     public func nextUpload(after position: Int64 = 0) throws -> UploadItem? {
@@ -46,20 +48,20 @@ extension SyncStore {
             SELECT file_id, chunk_count, contents.rowid, idx, size, chunks.uploaded
             FROM contents JOIN chunks USING (file_id)
             WHERE contents.rowid = (
-                SELECT rowid FROM contents AS waiting
-                WHERE uploaded = 0 AND rowid > ?
-                    AND EXISTS (SELECT 1 FROM chunks WHERE chunks.file_id = waiting.file_id AND chunks.uploaded = 0)
-                    AND (SELECT COUNT(*) FROM chunks WHERE chunks.file_id = waiting.file_id) = chunk_count
+                SELECT rowid FROM contents
+                WHERE uploaded = 0 AND rowid > ? AND \(Self.canBeCompleted)
+                    AND EXISTS (SELECT 1 FROM chunks WHERE chunks.file_id = contents.file_id AND chunks.uploaded = 0)
                 ORDER BY rowid LIMIT 1)
             ORDER BY idx
             """, [.int(position)])
         guard let first = rows.first, case .text(let hex) = first[0], let id = FileID(hex: hex),
             case .int(let count) = first[1], case .int(let found) = first[2]
         else { return nil }
-        var (chunks, sizes): ([Int], [Int64]) = ([], [])
+        var chunks: [Int] = []
+        var sizes = [Int64](repeating: 0, count: Int(count))
         for row in rows {
             guard case .int(let index) = row[3], case .int(let size) = row[4] else { continue }
-            sizes.append(size)
+            if sizes.indices.contains(Int(index)) { sizes[Int(index)] = size }
             if row[5] == .int(0) { chunks.append(Int(index)) }
         }
         return UploadItem(id: id, chunkCount: Int(count), chunks: chunks, sizes: sizes, position: found)
@@ -73,6 +75,7 @@ extension SyncStore {
         try database.transaction {
             guard try !chunks.isLocal(index, of: id) else { return }
             try database.run("DELETE FROM chunks WHERE file_id = ? AND idx = ?", Self.key(index, of: id))
+            try Self.forgetCheck(of: .text(id.hex), in: database)
         }
         guard try chunks.isLocal(index, of: id) else { throw StorageError.contentNotLocal(chunks: [index]) }
         return chunks.url(of: id, index: index)
@@ -80,24 +83,60 @@ extension SyncStore {
 
     /// To be called when the server has confirmed the chunk. The content is safe only after `confirmContent`.
     ///
-    /// Throws `StorageError.itemNotFound` for a chunk that is no longer known, for example of a deleted file.
-    public func confirmChunk(_ index: Int, of id: FileID) throws {
+    /// Throws `StorageError.itemNotFound` for a chunk that is no longer known, for example of a deleted file, and
+    /// `CancellationError` when `suspensions` is not `expected` any more.
+    public func confirmChunk(_ index: Int, of id: FileID, ifSuspensionsAre expected: Int? = nil) throws {
         try database.transaction {
+            try Suspensions.check(expected, in: database)
             guard try Self.isRecorded(index, of: id, in: database) else { throw StorageError.itemNotFound }
             try database.run(
                 "UPDATE chunks SET uploaded = 1 WHERE file_id = ? AND idx = ?", Self.key(index, of: id))
         }
     }
 
-    /// Files with all chunks confirmed whose entry has yet to say so. Together, so that one request can finish several
-    /// of them and does not tell the server which entry belongs to the chunk sent last.
+    /// To be called when the server does not have these chunks of a file that is not complete there, although it had
+    /// confirmed them. Those on this device wait to be sent again. Without the others this device cannot complete the file,
+    /// so everything is checked once more, and that decides whether the content is missing.
+    public func chunksNotFound(_ indexes: [Int], of id: FileID) throws {
+        let file = SQLValue.text(id.hex)
+        try database.transaction {
+            guard try !database.rows("SELECT 1 FROM contents WHERE file_id = ? AND uploaded = 0", [file]).isEmpty else {
+                return
+            }
+            for index in indexes {
+                let isHere = try !database.rows(
+                    "SELECT 1 FROM chunks WHERE file_id = ? AND idx = ?", Self.key(index, of: id)
+                )
+                .isEmpty
+                if isHere {
+                    try database.run(
+                        "UPDATE chunks SET uploaded = 0 WHERE file_id = ? AND idx = ?", Self.key(index, of: id))
+                } else {
+                    try Self.forgetCheck(of: file, in: database)
+                    if try VaultStore.lossState(in: database) == nil {
+                        try VaultStore.setLossState(.unchecked, in: database)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Of the whole files, without those that are not known any more.
+    public func chunkCounts(of ids: [FileID]) throws -> [FileID: Int] {
+        try ids.reduce(into: [:]) { counts, id in
+            let row = try database.rows("SELECT chunk_count FROM contents WHERE file_id = ?", [.text(id.hex)]).first
+            if case .int(let count)? = row?.first { counts[id] = Int(count) }
+        }
+    }
+
+    /// Files with all chunks confirmed whose entry has yet to say so, after a loss only those already checked. Together,
+    /// so that one request can finish several of them and does not tell the server which entry belongs to the chunk sent
+    /// last.
     public func contentsToComplete() throws -> [FileID] {
         try database.rows(
             """
-            SELECT file_id FROM contents
-            WHERE uploaded = 0
-                AND (SELECT COUNT(*) FROM chunks WHERE chunks.file_id = contents.file_id AND chunks.uploaded = 1)
-                    = chunk_count
+            SELECT file_id FROM contents WHERE uploaded = 0 AND \(Self.isCompleteInCloud)
+                \(try isCheckDue() ? "AND checked = 1" : "")
             ORDER BY contents.rowid
             """
         ).compactMap { row in
@@ -148,35 +187,35 @@ extension SyncStore {
 
     private func checkChunksAreConfirmed(of id: FileID) throws {
         let row = try database.rows(
-            """
-            SELECT chunk_count, (SELECT COUNT(*) FROM chunks WHERE chunks.file_id = contents.file_id AND uploaded = 1)
-            FROM contents WHERE file_id = ?
-            """, [.text(id.hex)]
+            "SELECT \(Self.isCompleteInCloud) FROM contents WHERE file_id = ?", [.text(id.hex)]
         ).first
         guard let row else { throw StorageError.itemNotFound }
-        guard row[0] == row[1] else { throw StorageError.chunksNotConfirmed }
+        guard row == [.int(1)] else { throw StorageError.chunksNotConfirmed }
     }
 }
 
 // MARK: - Downloads
 
 extension SyncStore {
-    /// The file to download next: by priority, then the one waiting longest.
-    public func nextDownload() throws -> DownloadItem? {
+    /// The file to download next: by priority, then the one waiting longest. `excluded` are files to skip.
+    public func nextDownload(excluding excluded: Set<FileID> = []) throws -> DownloadItem? {
+        let skipped = "[" + excluded.map { "\"\($0.hex)\"" }.joined(separator: ",") + "]"
         let row = try database.rows(
             """
-            SELECT file_id, downloads.chunk_count, priority FROM downloads LEFT JOIN contents USING (file_id)
-            WHERE COALESCE(contents.uploaded, 1) = 1
+            SELECT file_id, downloads.chunk_count, priority, chunk_size
+            FROM downloads LEFT JOIN contents USING (file_id)
+            WHERE COALESCE(contents.uploaded, 1) = 1 AND file_id NOT IN (SELECT value FROM json_each(?))
                 AND (SELECT COUNT(*) FROM chunks WHERE chunks.file_id = downloads.file_id) < downloads.chunk_count
             ORDER BY priority DESC, downloads.sequence LIMIT 1
-            """
+            """, [.text(skipped)]
         ).first
         guard let row, case .text(let hex) = row[0], let id = FileID(hex: hex), case .int(let count) = row[1],
-            case .int(let priority) = row[2], let priority = TransferPriority(rawValue: Int(priority))
+            case .int(let priority) = row[2], let priority = TransferPriority(rawValue: Int(priority)),
+            case .int(let chunkSize) = row[3]
         else { return nil }
         let local = Set(try indexes("SELECT idx FROM chunks WHERE file_id = ?", of: id))
         return DownloadItem(
-            id: id, chunkCount: Int(count), priority: priority,
+            id: id, chunkCount: Int(count), chunkSize: Int(chunkSize), priority: priority,
             chunks: (0..<Int(count)).filter { !local.contains($0) })
     }
 
@@ -185,33 +224,74 @@ extension SyncStore {
     /// already present is left alone and the file is removed.
     ///
     /// Throws `StorageError.itemNotFound` when the file does not wait for a download any more, and
-    /// `StorageError.contentDamaged` when this cannot be its chunk. Nothing is then stored.
-    public func storeDownloaded(_ file: URL, index: Int, of id: FileID) throws {
-        let key = Self.key(index, of: id)
+    /// `StorageError.contentDamaged` when this cannot be its chunk, and `CancellationError` when `suspensions` is not
+    /// `expected` any more: it would count as safely in iCloud, which nobody knows then. Nothing is then stored.
+    public func storeDownloaded(
+        _ file: URL, index: Int, of id: FileID, ifSuspensionsAre expected: Int? = nil
+    ) throws {
+        try chunks.store(file, index: index, of: id, in: database) {
+            try Suspensions.check(expected, in: database)
+            let row = try database.rows(
+                "SELECT chunk_count, chunk_size FROM downloads WHERE file_id = ?", [.text(id.hex)]
+            ).first
+            guard let row, case .int(let chunkCount) = row[0], case .int(let chunkSize) = row[1] else {
+                throw StorageError.itemNotFound
+            }
+            return (chunkCount, chunkSize)
+        }
+    }
+
+    /// Whether the chunk is on this device. Works without the key.
+    public func isLocal(_ index: Int, of id: FileID) throws -> Bool {
+        try Self.isRecorded(index, of: id, in: database) && chunks.isLocal(index, of: id)
+    }
+
+    /// The free space for the vault as the system tells it to an app that works for the user, `nil` if not known.
+    public func freeBytes() -> Int64? {
+        // Without cached values, which a URL keeps.
+        let root = URL(filePath: chunks.root.path)
+        let keys: Set<URLResourceKey> = [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey]
+        guard let values = try? root.resourceValues(forKeys: keys) else { return nil }
+        // Volumes that cannot tell the first one say 0.
+        if let bytes = values.volumeAvailableCapacityForImportantUsage, bytes > 0 { return bytes }
+        return values.volumeAvailableCapacity.map(Int64.init)
+    }
+
+    fileprivate static func size(of file: URL) throws -> Int64 {
+        var info = stat()
+        guard lstat(file.path, &info) == 0 else { throw StorageError(errno: errno) }
+        guard info.st_mode & S_IFMT == S_IFREG else { throw StorageError.notARegularFile }
+        return Int64(info.st_size)
+    }
+}
+
+extension ChunkStore {
+    /// Moves a sealed chunk from the server into the vault, unless it is there already. `layout` returns the number of
+    /// chunks of the file and their size, or throws when the chunk must not be stored; it runs in the transaction.
+    func store(
+        _ file: URL, index: Int, of id: FileID, in database: Database,
+        layout: () throws -> (chunkCount: Int64, chunkSize: Int64)
+    ) throws {
+        let key = SyncStore.key(index, of: id)
         var isAdopted = false
         do {
             try database.transaction {
-                if try Self.isRecorded(index, of: id, in: database), try chunks.isLocal(index, of: id) {
+                if try SyncStore.isRecorded(index, of: id, in: database), try isLocal(index, of: id) {
                     try? fileSystem.remove(file)
                     return
                 }
-                let row = try database.rows(
-                    "SELECT chunk_count, chunk_size FROM downloads WHERE file_id = ?", [key[0]]
-                ).first
-                guard let row, case .int(let chunkCount) = row[0], case .int(let chunkSize) = row[1] else {
-                    throw StorageError.itemNotFound
-                }
-                let size = try Self.size(of: file)
+                let (chunkCount, chunkSize) = try layout()
+                let size = try SyncStore.size(of: file)
                 guard (0..<chunkCount).contains(Int64(index)),
                     (0...chunkSize).contains(size - Int64(ChunkCipher.overhead))
                 else { throw StorageError.contentDamaged(chunk: index) }
 
                 // A leftover of an interrupted change.
-                try chunks.remove(index, of: id)
-                let staging = try chunks.makeStaging()
-                defer { chunks.discard(staging) }
-                try chunks.moveIn(file, index: index, to: staging)
-                try chunks.adoptChunk(index, from: staging, into: id)
+                try remove(index, of: id)
+                let staging = try makeStaging()
+                defer { discard(staging) }
+                try moveIn(file, index: index, to: staging)
+                try adoptChunk(index, from: staging, into: id)
                 isAdopted = true
                 // A file is downloaded only when it is complete in iCloud. Content of this device, which was not
                 // confirmed yet, stays so.
@@ -232,16 +312,9 @@ extension SyncStore {
             }
         } catch {
             // What cannot be removed now is removed when the vault is opened again.
-            if isAdopted { try? Self.removeUnrecordedChunk(index, of: id, in: database, chunks: chunks) }
+            if isAdopted { try? SyncStore.removeUnrecordedChunk(index, of: id, in: database, chunks: self) }
             throw error
         }
-    }
-
-    private static func size(of file: URL) throws -> Int64 {
-        var info = stat()
-        guard lstat(file.path, &info) == 0 else { throw StorageError(errno: errno) }
-        guard info.st_mode & S_IFMT == S_IFREG else { throw StorageError.notARegularFile }
-        return Int64(info.st_size)
     }
 }
 
@@ -274,11 +347,11 @@ extension SyncStore {
         }
     }
 
-    private static func isRecorded(_ index: Int, of id: FileID, in database: Database) throws -> Bool {
+    fileprivate static func isRecorded(_ index: Int, of id: FileID, in database: Database) throws -> Bool {
         try !database.rows("SELECT 1 FROM chunks WHERE file_id = ? AND idx = ?", key(index, of: id)).isEmpty
     }
 
-    private static func key(_ index: Int, of id: FileID) -> [SQLValue] { [.text(id.hex), .int(Int64(index))] }
+    fileprivate static func key(_ index: Int, of id: FileID) -> [SQLValue] { [.text(id.hex), .int(Int64(index))] }
 
     private func indexes(_ sql: String, of id: FileID) throws -> [Int] {
         try database.rows(sql, [.text(id.hex)]).compactMap { row in

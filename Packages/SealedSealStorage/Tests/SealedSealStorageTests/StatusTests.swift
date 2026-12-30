@@ -33,4 +33,188 @@ import Testing
         await #expect(throws: StorageError.closed) { _ = try await store.usage() }
         await #expect(throws: StorageError.closed) { _ = try await store.chunkCounts(of: empty.id) }
     }
+
+    // MARK: Table of states
+
+    @Test(arguments: StatusRow.all) func statusFollowsTable(_ row: StatusRow) async throws {
+        for isInFolder in [false, true] {
+            let device = try StatusDevice()
+            if row.isSynchronized { try await device.sync.bindAccount("account") }
+            let folder = try await device.store.createFolder(named: "A", in: nil)
+            let file = try await row.make(device, folder.id)
+            let transfers = row.running.map { [file: $0] } ?? [:]
+            #expect(try await device.store.status(of: file, transfers: transfers) == row.status)
+            guard isInFolder else { continue }
+            if row.isShownByFolder { try await device.store.markUploaded(device.importFile("z.jpg", into: folder.id)) }
+            #expect(try await device.store.status(of: folder.id, transfers: transfers).state == row.status.state)
+        }
+    }
+
+    @Test func trashedFilesDoNotCount() async throws {
+        let device = try StatusDevice()
+        let folder = try await device.store.createFolder(named: "A", in: nil)
+        let inner = try await device.store.createFolder(named: "B", in: folder.id)
+        #expect(try await device.store.status(of: folder.id).state == .onDevice)
+        try await device.store.markUploaded(device.importFile("a.jpg", into: folder.id))
+        let waiting = try await device.importFile("b.jpg", into: folder.id)
+        _ = try await device.importFile("c.jpg", into: inner.id)
+        try await device.store.moveToTrash(waiting)
+        #expect(try await device.store.status(of: folder.id).state == .onlyOnThisDevice)
+        try await device.store.moveToTrash(inner.id)
+        #expect(try await device.store.status(of: folder.id).state == .onDevice)
+        #expect(try await device.store.status(of: inner.id).state == .onlyOnThisDevice)
+    }
+
+    /// The percentage of a folder is over all files that wait, not only over the running one.
+    @Test func folderAddsUpTransfers() async throws {
+        let device = try StatusDevice()
+        let folder = try await device.store.createFolder(named: "A", in: nil)
+        let first = try await device.importFile("a.jpg", into: folder.id)
+        _ = try await device.importFile("b.jpg", into: folder.id)
+        for index in 0..<5 { try await device.sync.confirmChunk(index, of: first) }
+        // Everything is sent, only the confirmation is missing.
+        #expect(try await device.store.status(of: first, transfers: [first: 0]).state == .uploading(percent: 99))
+        #expect(try await device.store.status(of: folder.id, transfers: [first: 0]).state == .uploading(percent: 50))
+    }
+
+    @Test func statusOfLargeFolderIsFast() async throws {
+        let device = try StatusDevice()
+        let folder = try await device.store.createFolder(named: "A", in: nil)
+        try await device.store.addDownloadedFiles(count: 10_000, chunksEach: 5, chunkBytes: 1000, into: folder.id)
+        let clock = ContinuousClock()
+        var times: [Duration] = []
+        for _ in 0..<5 {
+            let start = clock.now
+            #expect(try await device.store.status(of: folder.id).state == .onDevice)
+            times.append(clock.now - start)
+        }
+        let best = try #require(times.min())
+        print("Status of a folder with 10,000 files: \(best)")
+        // The goal is 100 ms, which a debug build meets when nothing else runs. Next to other tests it takes longer.
+        #expect(best < .seconds(1))
+    }
+}
+
+/// One row of the table in the plan of the sync, made from a real state of the storage.
+struct StatusRow: Sendable, CustomTestStringConvertible {
+    let testDescription: String
+    var isSynchronized = true
+    let status: ItemStatus
+    var running: Double?
+    /// Whether a folder shows it also next to a file that is on the device.
+    var isShownByFolder = true
+    let make: @Sendable (StatusDevice, _ folder: FileID) async throws -> FileID
+
+    /// The files have 5 chunks: 4 with 1052 sealed bytes and one with 932, together 5140.
+    static let all = [
+        StatusRow(testDescription: "1 missing", status: .init(state: .missing, pin: .none), running: 0.5) {
+            let file = try await $0.importFile("a.jpg", into: $1)
+            for index in 0..<3 { try await $0.sync.confirmChunk(index, of: file) }
+            try await $0.loseChunk(4, of: file)
+            return file
+        },
+        StatusRow(
+            testDescription: "2 uploading", status: .init(state: .uploading(percent: 45), pin: .none), running: 0.2
+        ) {
+            let file = try await $0.importFile("a.jpg", into: $1)
+            for index in 0..<2 { try await $0.sync.confirmChunk(index, of: file) }
+            return file
+        },
+        StatusRow(testDescription: "3 waiting", status: .init(state: .waitingForUpload, pin: .none)) {
+            try await $0.importFile("a.jpg", into: $1)
+        },
+        StatusRow(
+            testDescription: "4 only here", isSynchronized: false, status: .init(state: .onlyOnThisDevice, pin: .none)
+        ) { try await $0.importFile("a.jpg", into: $1) },
+        StatusRow(testDescription: "5 not uploaded yet", status: .init(state: .notUploadedYet, pin: .none)) {
+            try await $0.receiveFile(content: 0, into: $1)
+        },
+        StatusRow(
+            testDescription: "5 without sync", isSynchronized: false,
+            status: .init(state: .notUploadedYet, pin: .none)
+        ) { try await $0.receiveFile(content: 0, into: $1) },
+        StatusRow(
+            testDescription: "6 downloading", status: .init(state: .downloading(percent: 51), pin: .none), running: 0.5
+        ) {
+            let file = try await $0.receiveFile(content: 1, into: $1)
+            try await $0.download(0..<2, of: file)
+            return file
+        },
+        StatusRow(
+            testDescription: "6 waiting for download", status: .init(state: .downloading(percent: 0), pin: .own)
+        ) {
+            let file = try await $0.receiveFile(content: 1, into: $1)
+            try await $0.store.pin(file)
+            return file
+        },
+        StatusRow(testDescription: "7 pinned", status: .init(state: .onDevice, pin: .own), isShownByFolder: false) {
+            let file = try await $0.importFile("a.jpg", into: $1)
+            try await $0.store.markUploaded(file)
+            try await $0.store.pin(file)
+            return file
+        },
+        StatusRow(testDescription: "8 on device", status: .init(state: .onDevice, pin: .none), isShownByFolder: false) {
+            let file = try await $0.receiveFile(content: 1, into: $1)
+            try await $0.download(0..<5, of: file)
+            return file
+        },
+        StatusRow(testDescription: "9 partial", status: .init(state: .partial, pin: .none)) {
+            let file = try await $0.importFile("a.jpg", into: $1)
+            try await $0.store.markUploaded(file)
+            try await $0.loseChunk(3, of: file)
+            return file
+        },
+        StatusRow(
+            testDescription: "10 in iCloud only", status: .init(state: .inCloudOnly, pin: .none), isShownByFolder: false
+        ) { try await $0.receiveFile(content: 1, into: $1) },
+    ]
+}
+
+struct StatusDevice: Sendable {
+    private static let length = 5000
+
+    let vault: TestVault
+    let store: VaultStore
+    let sync: SyncStore
+
+    init() throws {
+        vault = try TestVault()
+        store = try vault.create()
+        sync = try SyncStore(root: vault.root)
+    }
+
+    func importFile(_ name: String, into folder: FileID) async throws -> FileID {
+        try await store.importFile(at: vault.makeSource(name, length: Self.length), into: folder).id
+    }
+
+    /// An entry made on another device.
+    func receiveFile(content: Int, into folder: FileID) async throws -> FileID {
+        let entry = CatalogEntry(
+            id: FileID(), parentID: folder, name: "received.jpg", kind: .photo,
+            layout: ChunkLayout(chunkSize: TestVault.chunkSize, plaintextLength: Int64(Self.length)),
+            createdAt: Date(), modifiedAt: Date())
+        let name = VaultStore.newRecordName()
+        let sealed = try CatalogCipher(vaultKey: vault.vaultKey).seal(entry, recordName: name)
+        let received = ReceivedEntry(name: name, sealed: sealed, content: content, systemFields: Data([1]))
+        try await sync.receive(ReceivedPage(changes: .catalog(entries: [received], header: nil), token: Data([1])))
+        #expect(try await store.applyInbox().added == [entry.id])
+        return entry.id
+    }
+
+    /// Chunks that were not checked yet, so their content does not matter.
+    func download(_ indexes: Range<Int>, of file: FileID) async throws {
+        #expect(try await store.requestDownload(of: file, priority: .opened))
+        for index in indexes {
+            let size = (index == 4 ? 904 : 1024) + ChunkCipher.overhead
+            try await sync.storeDownloaded(vault.makeDownload(Data(count: size)), index: index, of: file)
+        }
+    }
+
+    /// The status of the file must show it at once, that of the folder after the file was opened.
+    func loseChunk(_ index: Int, of file: FileID) async throws {
+        try FileManager.default.removeItem(at: vault.root.appending(path: "chunks/\(file.hex)/\(index)"))
+        let state = try await store.status(of: file).state
+        #expect(state == .missing || state == .partial)
+        _ = try await store.openContent(file)
+    }
 }

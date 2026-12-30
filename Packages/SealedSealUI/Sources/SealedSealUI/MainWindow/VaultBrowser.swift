@@ -25,6 +25,12 @@ public enum BrowserProblem: Equatable, Sendable {
     case vault(VaultError)
     /// These original files stayed where they were after an import.
     case originalsKept(count: Int)
+    /// These files are not safely in iCloud, so they were not removed from this device.
+    case filesStay(count: Int)
+    /// Another device has deleted the file that was open in the viewer.
+    case openFileDeleted
+    /// These files from the share extension could not be added. They wait outside of the vault.
+    case sharedFilesWait([SharedFileProblem])
 }
 
 /// The state of the main window: the folder tree, the open folder or the trash, the selection and the actions.
@@ -41,12 +47,18 @@ public final class VaultBrowser {
     public private(set) var folders: [FolderNode] = []
     public private(set) var items: [CatalogEntry] = []
     public private(set) var usage: StorageUsage?
+    /// Whether the vault synchronizes. Until then nothing in the window speaks of iCloud.
+    public private(set) var isSynchronized = false
+    /// The status of items and folders that were on the screen or selected. After a load the old one stays until the new one is known.
+    var statuses: [FileID: ItemStatus] = [:]
     /// The items belong to `location`. Until then nothing is known about them, not even that there are none.
     public private(set) var isLoaded = false
     /// The last load failed and there is nothing to show.
     public private(set) var loadFailed = false
     /// Grows with every finished load, so that rows know when to ask for their status again.
     public private(set) var revision = 0
+    /// Changes when thumbnails have arrived, so that rows without one ask again.
+    var thumbnailVersion = 0
     public private(set) var selection: Set<FileID> = []
     /// The item the keyboard moves from.
     public private(set) var cursor: FileID?
@@ -68,6 +80,10 @@ public final class VaultBrowser {
     @ObservationIgnored private let onLocked: () -> Void
     @ObservationIgnored private var anchor: FileID?
     @ObservationIgnored private var loadNumber = 0
+    /// The items whose status is from after the last load.
+    @ObservationIgnored var currentStatuses: Set<FileID> = []
+    /// How many times each item is on the screen with its status. More than once while the list changes to the grid.
+    @ObservationIgnored var shownRows: [FileID: Int] = [:]
     @ObservationIgnored var importQueue: [ImportJob] = []
     @ObservationIgnored var currentImport: Task<CatalogEntry, any Error>?
     /// The user has cancelled the current file, so it is not reported.
@@ -177,28 +193,26 @@ public final class VaultBrowser {
                 case .trash: try await service.trash()
                 }
             let newUsage = try await service.usage()
+            let newIsSynchronized = try await service.isSynchronized()
             // A newer load, or a lock, has replaced this one.
             guard number == loadNumber else { return }
             folders = newFolders
             location = newLocation
             items = newItems
             usage = newUsage
+            isSynchronized = newIsSynchronized
             isLoaded = true
             loadFailed = false
             revision += 1
-            keepSelection(of: Set(newItems.map(\.id)))
+            let ids = Set(newItems.map(\.id))
+            let shown = ids.union(newFolders.map(\.id))
+            statuses = statuses.filter { shown.contains($0.key) }
+            currentStatuses = []
+            keepSelection(of: ids)
         } catch {
             guard number == loadNumber else { return }
             loadFailed = !isLoaded
             report(error)
-        }
-    }
-
-    /// `nil` when it is not known, for example because the item has just been removed.
-    public func status(of id: FileID) async -> ItemStatus? {
-        do { return try await service.status(of: id) } catch {
-            if error as? VaultError == .locked { report(error) }
-            return nil
         }
     }
 
@@ -320,6 +334,8 @@ public final class VaultBrowser {
         folders = []
         items = []
         usage = nil
+        isSynchronized = false
+        statuses = [:]
         isLoaded = false
         loadFailed = false
         location = .folder(nil)

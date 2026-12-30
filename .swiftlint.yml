@@ -55,6 +55,16 @@ custom_rules:
     regex: "\\.temporaryDirectory\\b|\\bNSTemporaryDirectory\\b|guard.*return temporaryDirectory\\b"
     message: "Use FileManager.default.testDirectory, which is removed also after a crash."
     severity: error
+  # The compiler puts a copy of such a closure into every module that uses the default, with another size of its async
+  # context in debug builds. The linker may join the body of one copy with the size of another, and the app then ends with
+  # "freed pointer was not the last allocation" (https://github.com/swiftlang/swift/issues/92017).
+  async_default_argument:
+    name: "Async closure as a default argument"
+    regex: '\basync\s+(throws\s*(\([^)]*\)\s*)?)?->\s*[^={}\n]+=\s*\{\s*[^}\s]'
+    match_kinds: [keyword, identifier, typeidentifier, attribute.builtin, number]
+    excluded: "Spikes/" # finished prototypes
+    message: "Make the parameter optional with the default nil and create the closure in the body."
+    severity: error
   # Every real suite leaves a file in the Preferences folder, even when the test removes its content.
   real_settings_in_tests:
     included: "Packages/.*/Tests/.*\\.swift"

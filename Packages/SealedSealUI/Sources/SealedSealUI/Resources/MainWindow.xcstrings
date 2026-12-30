@@ -1,6 +1,52 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%lld files stay until they are uploaded" : {
+      "localizations" : {
+        "cs" : {
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld soubory zůstanou, dokud se nenahrají"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld soubor zůstane, dokud se nenahraje"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld souborů zůstane, dokud se nenahrají"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld file stays until it is uploaded"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files stay until they are uploaded"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld files were not imported. Import them again." : {
       "localizations" : {
         "cs" : {
@@ -251,6 +297,16 @@
         }
       }
     },
+    "Also in iCloud" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Také v iCloudu"
+          }
+        }
+      }
+    },
     "Content is missing" : {
       "localizations" : {
         "cs" : {
@@ -357,12 +413,32 @@
         }
       }
     },
+    "Downloading · %@" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stahuje se · %@"
+          }
+        }
+      }
+    },
     "Drop files here or choose Import. You can add photos, videos, PDF and text files." : {
       "localizations" : {
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Přetáhněte sem soubory nebo zvolte Vložit. Přidat můžete fotky, videa, PDF a textové soubory."
+          }
+        }
+      }
+    },
+    "Everything is kept on this device." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "V tomto zařízení se uchovává vše."
           }
         }
       }
@@ -437,12 +513,42 @@
         }
       }
     },
+    "In iCloud only" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jen v iCloudu"
+          }
+        }
+      }
+    },
+    "Keep on This Device" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uchovávat v tomto zařízení"
+          }
+        }
+      }
+    },
     "Keep Originals" : {
       "localizations" : {
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ponechat originály"
+          }
+        }
+      }
+    },
+    "Kept on this device by the folder “%@”." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "V tomto zařízení ho uchovává složka „%@“."
           }
         }
       }
@@ -583,12 +689,32 @@
         }
       }
     },
-    "Not on device" : {
+    "Not uploaded yet from another device" : {
       "localizations" : {
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Není v zařízení"
+            "value" : "Ještě nenahráno z jiného zařízení"
+          }
+        }
+      }
+    },
+    "Off" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vypnuto"
+          }
+        }
+      }
+    },
+    "On" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zapnuto"
           }
         }
       }
@@ -659,6 +785,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Fotka"
+          }
+        }
+      }
+    },
+    "Pinned on device" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Připnuto v zařízení"
+          }
+        }
+      }
+    },
+    "Remove from This Device" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odebrat z tohoto zařízení"
           }
         }
       }
@@ -753,6 +899,16 @@
         }
       }
     },
+    "The file was deleted on another device." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soubor byl smazán v jiném zařízení."
+          }
+        }
+      }
+    },
     "The file will leave the vault" : {
       "localizations" : {
         "cs" : {
@@ -823,6 +979,16 @@
         }
       }
     },
+    "Uploading · %@" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nahrává se · %@"
+          }
+        }
+      }
+    },
     "Vault" : {
       "localizations" : {
         "cs" : {
@@ -849,6 +1015,82 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zobrazení"
+          }
+        }
+      }
+    },
+    "Waiting for upload" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Čeká na nahrání"
+          }
+        }
+      }
+    },
+    "%lld shared files are not in the vault" : {
+      "localizations" : {
+        "cs" : {
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld sdílené soubory nejsou v trezoru"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld sdílený soubor není v trezoru"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld sdílených souborů není v trezoru"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld shared file is not in the vault"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld shared files are not in the vault"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "A newer version of SealedSeal is needed. Update the app." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je potřeba novější verze SealedSeal. Aktualizujte aplikaci."
+          }
+        }
+      }
+    },
+    "The saved data is damaged. Share the originals again." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uložená data jsou poškozená. Nasdílejte originály znovu."
           }
         }
       }

@@ -23,6 +23,15 @@ public struct ViewerView: View {
         .foregroundStyle(Theme.Colors.textPrimary)
         .background(Theme.Colors.player)
         .task { await model.load() }
+        .alert(
+            Text(.mainWindow("Something went wrong")),
+            isPresented: Binding(get: { model.refusal != nil }, set: { if !$0 { model.refusal = nil } }),
+            presenting: model.refusal
+        ) { _ in
+            Button(.common("OK")) { model.refusal = nil }
+        } message: { refusal in
+            Text(refusal.message)
+        }
         // Also when the window closes: a closed viewer would stay blank in the next one.
         .onDisappear { model.leave() }
     }
@@ -30,7 +39,10 @@ public struct ViewerView: View {
     @ViewBuilder private var header: some View {
         VStack(alignment: .leading, spacing: 4) {
             headerRow
-            if isNarrow { MemoryLabel() }
+            if isNarrow {
+                MemoryLabel()
+                statusLabel.padding(.horizontal, 10)
+            }
         }
         .padding(.horizontal, isNarrow ? 8 : 20)
         .padding(.vertical, 12)
@@ -59,9 +71,35 @@ public struct ViewerView: View {
                 .truncationMode(.middle)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
-            // At its full width, so that a long name is shortened first.
-            if !isNarrow { MemoryLabel().fixedSize() }
+            // At their full width, so that a long name is shortened first.
+            if !isNarrow {
+                statusLabel.fixedSize()
+                MemoryLabel().fixedSize()
+            }
+            if let keepSwitch = model.keepSwitch { keepMenu(keepSwitch) }
         }
+    }
+
+    @ViewBuilder private var statusLabel: some View {
+        if let status = model.status {
+            StatusLabel(status: StatusText(status, isSynchronized: true)).font(Theme.Fonts.caption)
+        }
+    }
+
+    /// A menu, because it also has room for the reason why the switch cannot be changed.
+    private func keepMenu(_ keepSwitch: KeepSwitch) -> some View {
+        Menu {
+            KeepSwitchItems(keepSwitch: keepSwitch) { isKept in Task { await model.setKeptOnDevice(isKept) } }
+        } label: {
+            HeaderIcon(name: keepSwitch.isOn ? "pin.fill" : "pin")
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .buttonStyle(.themeSecondary)
+        .fixedSize()
+        .accessibilityLabel(Text(.mainWindow("Keep on This Device")))
+        .accessibilityValue(Text(keepSwitch.isOn ? .mainWindow("On") : .mainWindow("Off")))
+        .help(Text(.mainWindow("Keep on This Device")))
     }
 
     private var backTitle: Text {
@@ -76,6 +114,9 @@ public struct ViewerView: View {
             VStack(spacing: 12) {
                 Image(systemName: "exclamationmark.triangle").font(.system(size: 28))
                 Text(problem.message).multilineTextAlignment(.center)
+                if problem.canTryAgain {
+                    Button(.common("Try Again")) { Task { await model.load() } }.buttonStyle(.themeSecondary)
+                }
             }
             .foregroundStyle(Theme.Colors.textSecondary)
             .padding(40)

@@ -20,7 +20,7 @@ public actor FakeCloud {
 
     public struct Call: Equatable, Sendable {
         public enum Operation: Sendable {
-            case accountID, zoneIDs, createZones, changes, save, saveChunk, loadChunk, existing, delete
+            case accountID, zoneIDs, createZones, changes, save, saveChunk, loadChunk, record, existing, delete
         }
 
         /// The order of the call among those of all devices, from 1.
@@ -101,6 +101,11 @@ public actor FakeCloud {
     public func records(in zone: CloudZone, account: String = FakeCloud.defaultAccount) -> [String: CloudRecord] {
         guard let stored = accounts[account]?.zones[zone]?.records else { return [:] }
         return Dictionary(uniqueKeysWithValues: stored.map { ($0, $1.record(named: $0)) })
+    }
+
+    /// Quicker than `records` when only the names matter.
+    public func names(in zone: CloudZone, account: String = FakeCloud.defaultAccount) -> Set<String> {
+        Set(accounts[account]?.zones[zone]?.records.keys ?? [:].keys)
     }
 
     public func usedBytes(account: String = FakeCloud.defaultAccount) -> Int { accounts[account]?.usedBytes ?? 0 }
@@ -210,6 +215,13 @@ public actor FakeCloud {
             let file = try staging.store(chunk.sealed)
             progress(1)
             return file
+        }
+    }
+
+    func record(_ name: String, in zone: CloudZone, for device: FakeDevice) async throws -> CloudRecord? {
+        try await perform(.record, by: device, zone: zone, names: [name]) { account, _ in
+            guard zone != .chunks else { throw CloudError.invalidArguments }
+            return try account.existingZone(zone).records[name]?.record(named: name)
         }
     }
 

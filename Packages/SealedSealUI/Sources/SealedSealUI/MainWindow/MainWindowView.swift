@@ -36,7 +36,7 @@ struct MainWindowView: View {
                 ItemsView(model: model, layout: layout, onPrompt: show)
                     .dropsIntoFolder(currentFolder, of: model, isEnabled: model.canImport)
                 Theme.Colors.border.frame(height: 1)
-                StatusBar(model: model)
+                StatusBar(model: model, onSettings: onSettings)
             }
         }
         .font(Theme.Fonts.body)
@@ -92,7 +92,7 @@ struct MainWindowView: View {
             Text(.mainWindow("\(count) files were not imported. Import them again."))
         }
         .alert(
-            Text(.mainWindow("Something went wrong")),
+            Text(model.problem?.title ?? .mainWindow("Something went wrong")),
             isPresented: Binding(
                 get: {
                     prompt == nil && model.importOutcome == nil && model.notImportedCount == 0 && model.problem != nil
@@ -102,7 +102,7 @@ struct MainWindowView: View {
         ) { _ in
             Button(.common("OK")) { model.problem = nil }
         } message: { problem in
-            Text(problem.message)
+            if let message = problem.message { Text(message) }
         }
         #if os(macOS)
         // The panel shows the name of a file, so it must not outlive the window content after a lock.
@@ -189,11 +189,31 @@ enum Prompt {
 }
 
 extension BrowserProblem {
-    var message: LocalizedStringResource {
+    var title: LocalizedStringResource {
         switch self {
+        case .vault, .originalsKept: .mainWindow("Something went wrong")
+        case .filesStay(let count): .mainWindow("\(count) files stay until they are uploaded")
+        case .openFileDeleted: .mainWindow("The file was deleted on another device.")
+        case .sharedFilesWait(let problems): .mainWindow("\(problems.count) shared files are not in the vault")
+        }
+    }
+
+    /// `nil` when the title says everything.
+    var message: LocalizedStringResource? {
+        switch self {
+        case .filesStay, .openFileDeleted: nil
         case .vault(let error): error.message
+        case .sharedFilesWait(let problems): Self.message(of: problems)
         case .originalsKept(let count):
             .mainWindow("\(count) originals were not moved to the Trash. They changed or cannot be deleted.")
         }
+    }
+
+    /// One message is enough: first what the user can do something about.
+    private static func message(of problems: [SharedFileProblem]) -> LocalizedStringResource {
+        for case .failed(let error) in problems { return error.message }
+        return problems.contains(.newerVersion)
+            ? .mainWindow("A newer version of SealedSeal is needed. Update the app.")
+            : .mainWindow("The saved data is damaged. Share the originals again.")
     }
 }

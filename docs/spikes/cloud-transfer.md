@@ -247,7 +247,7 @@ Use chunks of 4 MiB and 3 at once. **Upload** on one device, **Download the last
 | T8 | **5 GB** without intended interruptions, Mac to iPhone or iPad | Both finish; note throttling | | | |
 | T9 | 5 GB in the other direction, with one interruption of your choice | Both finish | | | |
 
-For T7 also write down how long after freeing the space CloudKit accepts data again. The free account has 5 GB in total, so T8 and T9 need an account with more space. iCloud holds one upload at a time, at most 5 GB. Clean up as above.
+For T7 also write down how long after freeing the space CloudKit accepts data again, and before freeing it, while the storage is still full: whether **a small record can be saved** and whether **a record can be deleted**. The prototype has no buttons for these two; they are steps 19 to 21 of the [manual test of the sync](../sync-manual-test.md) with the app itself. The free account has 5 GB in total, so T8 and T9 need an account with more space. iCloud holds one upload at a time, at most 5 GB. Clean up as above.
 
 ## Conclusion
 

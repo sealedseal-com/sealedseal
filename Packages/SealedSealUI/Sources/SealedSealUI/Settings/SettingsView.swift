@@ -30,7 +30,7 @@ public struct SettingsView: View {
         if model.sharing.isSharing, case .recoveryKey = model.keys.screen {
             SharingWarningView(model: model)
         } else {
-            KeySettingsScreen(keys: model.keys) { overview }
+            KeySettingsScreen(model: model) { overview }
         }
     }
 
@@ -48,7 +48,10 @@ public struct SettingsView: View {
                     text: .settings("The vault also locks when the screen locks and when the Mac goes to sleep."))
             }
             BiometricSection(keys: model.keys)
-            SettingsSection(title: .settings("Password and recovery key")) { KeySettingsActions(keys: model.keys) }
+            SettingsSection(title: .settings("Password and recovery key")) {
+                KeySettingsActions(keys: model.keys, sync: model.sync)
+            }
+            SyncSection(sync: model.sync)
             SettingsSection(title: .settings("Language")) {
                 SettingsNote(
                     text: .settings(
@@ -59,6 +62,7 @@ public struct SettingsView: View {
                 }
             }
         }
+        .task(id: model.syncSettingsID) { await model.sync.refresh() }
         .font(Theme.Fonts.body)
         .foregroundStyle(Theme.Colors.textPrimary)
         .padding(28)

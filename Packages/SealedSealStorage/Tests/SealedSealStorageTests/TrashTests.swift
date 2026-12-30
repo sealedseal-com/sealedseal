@@ -101,7 +101,7 @@ import Testing
         try await store.moveToTrash(file.id)
         #expect(
             try await store.status(of: file.id)
-                == ItemStatus(state: .inCloudOnly, isPinned: false, isWaitingForUpload: false))
+                == ItemStatus(state: .inCloudOnly, pin: .none))
         #expect(try await store.status(of: nested.id).state == .onDevice)
         #expect(try await store.contentToDownload().isEmpty)
         _ = try await store.restore(file.id)

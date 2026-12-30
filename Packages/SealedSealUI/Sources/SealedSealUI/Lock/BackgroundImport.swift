@@ -43,11 +43,11 @@ public final class BackgroundImport {
     /// `expirationLimit` is how long the main thread may wait for the files when the system says that the time is over.
     init(
         time: any BackgroundTime, expirationLimit: DispatchTimeInterval = .seconds(2),
-        wait: @escaping @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0, clock: .continuous) }
+        wait: (@MainActor (Duration) async -> Void)? = nil
     ) {
         self.time = time
         self.expirationLimit = expirationLimit
-        self.wait = wait
+        self.wait = wait ?? { try? await Task.sleep(for: $0, clock: .continuous) }
     }
 
     /// `stop` may be called more than once. `filesInUse` must become empty after it without the help of the main thread,

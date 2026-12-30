@@ -768,11 +768,11 @@ To settle in later phases: on iOS a process suspended while it holds a file lock
 
 ## Questions for the owner
 
-The specification does not determine these points. The tasks are written according to the recommendations so that work can be planned; only questions 9 and 11 are decided. The last column says what a different answer changes.
+The specification does not determine these points. The tasks are written according to the recommendations so that work can be planned; only questions 1, 9 and 11 are decided. The last column says what a different answer changes.
 
 | # | Question | Recommendation | Affects |
 | --- | --- | --- | --- |
-| 1 | What is the default cache limit? | 5 GB on iPhone and iPad, 20 GB on Mac. The package takes the value from the app and has no default. | Phase 7 |
+| 1 | What is the default cache limit? | **Decided by the owner on 30 December 2026: 5 GB on iPhone and iPad. On the Mac everything stays on the device by default; with that switched off the limit is 20 GB.** The package takes the value from the app and has no default. A vault that does not synchronize keeps everything on every device (issue #132). | Phase 7 |
 | 2 | What does "release" do: free the space at once, or only remove the pin and leave the file to the cache? | Free the space at once. The specification uses the same word for removing old cache items. A file not uploaded yet stays until it is uploaded. | Task 7 |
 | 3 | Can one file be released inside a pinned folder? | No; the app says which folder it is pinned by. Exceptions would be hard to understand later. | Task 7 |
 | 4 | Where does a restored item go when its folder is in the trash or gone? | To the root of the vault. | Task 8 |

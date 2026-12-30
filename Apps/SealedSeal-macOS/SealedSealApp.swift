@@ -1,21 +1,32 @@
+import SealedSealCloudKit
 import SealedSealUI
 import SealedSealVault
 import SwiftUI
 
 @main
 struct SealedSealApp: App {
+    @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
     @State private var model: AppModel
     @State private var autoLock: AutoLock
     @State private var lockMonitor: MacLockMonitor
 
     init() {
-        let service = StoredVaultService(biometrics: BiometricKeys(store: KeychainKeyStore()))
+        // Only in a build with the entitlements for iCloud.
+        let cloud = CloudKitDatabase(bundle: .main)
+        let service = StoredVaultService(biometrics: BiometricKeys(store: KeychainKeyStore()), cloud: cloud)
         let model = AppModel(service: service, sharingSource: MacSharingSource())
         let autoLock = AutoLock { [weak model] in model?.beginLocking() }
         model.autoLock = autoLock
         _model = State(initialValue: model)
         _autoLock = State(initialValue: autoLock)
         _lockMonitor = State(initialValue: MacLockMonitor(model: model, autoLock: autoLock))
+        if cloud != nil {
+            let triggers = SyncTriggers(target: service)
+            AppDelegate.syncTriggers = triggers
+            let activations = SyncTriggers.activations(NSApplication.didBecomeActiveNotification)
+            // Until the app ends, also with the vault locked.
+            Task { await triggers.run(activations: activations, network: SyncTriggers.network()) }
+        }
     }
 
     var body: some Scene {
@@ -32,5 +43,21 @@ struct SealedSealApp: App {
                 // A typed password must not wait in a closed window.
                 .onDisappear { model.keys.cancel() }
         }
+    }
+}
+
+@MainActor private final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// `nil` in a build without sync.
+    static var syncTriggers: SyncTriggers?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // Silent notifications need no permission of the user.
+        if Self.syncTriggers != nil { NSApplication.shared.registerForRemoteNotifications() }
+    }
+
+    /// The only notifications are those of iCloud, and they only hint that something changed.
+    func application(_ application: NSApplication, didReceiveRemoteNotification userInfo: [String: Any]) {
+        guard let triggers = Self.syncTriggers else { return }
+        Task { await triggers.notificationArrived() }
     }
 }

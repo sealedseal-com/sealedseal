@@ -140,10 +140,16 @@ struct ImportStatus: View {
 /// The number of items and the work in progress.
 struct StatusBar: View {
     let model: VaultBrowser
+    var onSettings: (() -> Void)?
     @Environment(AutoLock.self) private var autoLock: AutoLock?
+    @Environment(SyncModel.self) private var sync: SyncModel?
+    @Environment(\.isNarrow) private var isNarrow
 
     var body: some View {
-        HStack(spacing: 20) {
+        let layout =
+            isNarrow
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 20))
+        layout {
             Text(.mainWindow("\(model.items.count) items")).opacity(model.isLoaded ? 1 : 0)
             if let progress = model.importProgress {
                 ImportStatus(progress: progress)
@@ -152,7 +158,9 @@ struct StatusBar: View {
                     .foregroundStyle(Theme.Colors.accent)
             }
             if model.isExporting { Text(.mainWindow("Exporting…")) }
-            Spacer(minLength: 0)
+            // There is no room for both; the import ends soon.
+            if let sync, model.importProgress == nil { SyncStatusLabel(sync: sync, onSettings: onSettings) }
+            if !isNarrow { Spacer(minLength: 0) }
             if let autoLock {
                 HStack(spacing: 6) {
                     Image(systemName: "lock").accessibilityHidden(true)
@@ -163,7 +171,8 @@ struct StatusBar: View {
         }
         .font(Theme.Fonts.caption)
         .foregroundStyle(Theme.Colors.textSecondary)
-        .padding(.horizontal, 28)
-        .frame(minHeight: 41)
+        .padding(.horizontal, isNarrow ? 16 : 28)
+        .padding(.vertical, isNarrow ? 10 : 0)
+        .frame(maxWidth: .infinity, minHeight: 41, alignment: .leading)
     }
 }

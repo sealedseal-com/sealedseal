@@ -1,6 +1,7 @@
 import Foundation
 import SealedSealCore
 import SealedSealStorage
+import SealedSealSync
 import SealedSealUI
 
 /// Runs the work and turns the errors of the lower packages into `VaultError`. A cancelled work stays cancelled.
@@ -26,6 +27,7 @@ extension VaultError {
             case let error as VaultError: error
             case let error as StorageError: Self.mapped(error)
             case let error as CoreError: Self.mapped(error)
+            case let error as CloudError: Self.mapped(error)
             default: .storage(code: -1)
             }
     }
@@ -51,10 +53,22 @@ extension VaultError {
         case .notAFolder: .notAFolder
         case .invalidName: .invalidName
         case .wouldCreateCycle: .wouldCreateCycle
+        case .catalogIncomplete: .catalogIncomplete
         case .contentNotLocal: .contentNotLocal
         case .contentDamaged(let chunk): .contentDamaged(chunk: chunk)
-        // The interface cannot pin anything yet, and only the sync confirms chunks.
-        case .pinnedByFolder, .chunksNotConfirmed: .storage(code: -1)
+        case .notInCloudYet(let files): .notInCloudYet(files: files)
+        case .cloudNotChecked: .cloudNotChecked
+        case .pinnedByFolder(let folder): .pinnedByFolder(folder)
+        // Only the sync confirms chunks, and the service knows a header in iCloud.
+        case .chunksNotConfirmed, .headerIsSynchronized: .storage(code: -1)
+        }
+    }
+
+    private static func mapped(_ error: CloudError) -> VaultError {
+        switch error {
+        case .offline, .throttled: .cloudUnavailable
+        case .notSignedIn: .noCloudAccount
+        default: .cloud(code: error.code)
         }
     }
 
@@ -67,5 +81,30 @@ extension VaultError {
         case .kdfFailed: .storage(code: ENOMEM)
         case .invalidKeyLength, .invalidFileID, .malformed: .storage(code: -1)
         }
+    }
+}
+
+extension SealedSealUI.ItemStatus {
+    init(_ status: SealedSealStorage.ItemStatus) {
+        let state: SealedSealUI.ItemState =
+            switch status.state {
+            case .missing: .missing
+            case .uploading(let percent): .uploading(percent: percent)
+            case .waitingForUpload: .waitingForUpload
+            case .onlyOnThisDevice: .onlyOnThisDevice
+            case .notUploadedYet: .notUploadedYet
+            case .downloading(let percent): .downloading(percent: percent)
+            case .onDevice: .onDevice
+            case .partial: .partial
+            case .inCloudOnly: .inCloudOnly
+            }
+        let pin: SealedSealUI.PinState =
+            switch status.pin {
+            case .none: .none
+            case .own: .own
+            case .byFolder(let folder): .byFolder(folder)
+            case .everything: .everything
+            }
+        self.init(state: state, pin: pin)
     }
 }

@@ -8,6 +8,7 @@ public final class FakeDevice: CloudDatabase {
     private struct State {
         var account: String?
         var isOffline = false
+        var subscriptions = 0
     }
 
     private let cloud: FakeCloud
@@ -18,14 +19,24 @@ public final class FakeDevice: CloudDatabase {
         state = Mutex(State(account: account))
     }
 
-    var account: String? { state.withLock { $0.account } }
-    var isOffline: Bool { state.withLock { $0.isOffline } }
+    public var account: String? { state.withLock { $0.account } }
+    public var isOffline: Bool { state.withLock { $0.isOffline } }
 
     /// Every call fails with `offline` until the network returns.
     public func setOffline(_ isOffline: Bool) { state.withLock { $0.isOffline = isOffline } }
 
     /// Each account has its own zones and records; `nil` signs out.
     public func signIn(to account: String?) { state.withLock { $0.account = account } }
+
+    /// Successful calls of `subscribe`, which are not among the calls of the cloud.
+    public var subscriptions: Int { state.withLock { $0.subscriptions } }
+
+    public func subscribe() async throws {
+        try state.withLock {
+            if $0.isOffline { throw CloudError.offline }
+            $0.subscriptions += 1
+        }
+    }
 
     public func accountID() async throws -> String { try await cloud.accountID(for: self) }
 
@@ -51,6 +62,10 @@ public final class FakeDevice: CloudDatabase {
 
     public func loadChunk(_ name: String, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
         try await cloud.loadChunk(name, progress: progress, for: self)
+    }
+
+    public func record(_ name: String, in zone: CloudZone) async throws -> CloudRecord? {
+        try await cloud.record(name, in: zone, for: self)
     }
 
     public func existing(_ names: [String], in zone: CloudZone) async throws -> Set<String> {
