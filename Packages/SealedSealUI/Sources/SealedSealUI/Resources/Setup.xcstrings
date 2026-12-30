@@ -41,6 +41,16 @@
         }
       }
     },
+    "Copy" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zkopírovat"
+          }
+        }
+      }
+    },
     "Create a vault" : {
       "localizations" : {
         "cs" : {
@@ -81,12 +91,12 @@
         }
       }
     },
-    "I have written down the recovery key" : {
+    "I have saved the recovery key" : {
       "localizations" : {
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Obnovovací klíč mám opsaný"
+            "value" : "Obnovovací klíč mám uložený"
           }
         }
       }
@@ -151,12 +161,32 @@
         }
       }
     },
+    "Save the key somewhere safe. It opens the vault if you forget the password. It will not be shown again." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klíč si uložte na bezpečné místo. Otevře trezor, když zapomenete heslo. Znovu se už nezobrazí."
+          }
+        }
+      }
+    },
     "Set password and unlock" : {
       "localizations" : {
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nastavit heslo a odemknout"
+          }
+        }
+      }
+    },
+    "The key is copied. The clipboard will be cleared in 60 seconds." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klíč je zkopírovaný. Schránka se za 60 sekund vymaže."
           }
         }
       }
@@ -277,16 +307,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Použijte alespoň %lld znaků."
-          }
-        }
-      }
-    },
-    "Write the key down and keep it safe. It opens the vault if you forget the password. It will not be shown again." : {
-      "localizations" : {
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Klíč si opište a bezpečně uložte. Otevře trezor, když zapomenete heslo. Znovu se už nezobrazí."
           }
         }
       }
