@@ -9,6 +9,7 @@
 # Environment (all of them can also be set in the ignored Config/Local.xcconfig):
 #   DEVELOPER_ID_IDENTITY  name (or its beginning) or SHA-1 hash of a Developer ID Application identity
 #   PROVISIONING_PROFILE   file with a Developer ID profile of the app; without it Touch ID is not offered in the app
+#   SYNC_ENABLED           YES for a build with sync through iCloud; the profile must allow it. Never in an ad hoc build
 #   NOTARY_PROFILE         keychain profile of notarytool; without it the app is not notarized
 #
 # The output never contains the name, the hash or the team of the identity, nor the profile or its path.
@@ -18,6 +19,8 @@ export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Develope
 
 NAME=SealedSeal
 BUNDLE_ID=com.sealedseal.app
+# As in Config/App.xcconfig.
+CONTAINER=iCloud.com.sealedseal.app
 MINIMUM_SYSTEM=26.0
 OUT=build/package
 DERIVED="$OUT/DerivedData"
@@ -25,8 +28,11 @@ STAGE="$OUT/stage"
 APP="$STAGE/$NAME.app"
 ENTITLEMENTS=Apps/SealedSeal-macOS/SealedSeal.entitlements
 # Everything the signed app may have; a new entitlement must be added here on purpose.
-# With a provisioning profile also the two that are added below.
+# With a provisioning profile also the two that are added below, and with sync those in SYNC_ENTITLEMENTS.
 EXPECTED_ENTITLEMENTS='{"com.apple.security.app-sandbox":true,"com.apple.security.files.user-selected.read-write":true}'
+SYNC_ENTITLEMENTS=$(jq -nc --arg container "$CONTAINER" '{"com.apple.security.network.client": true,
+  "com.apple.developer.icloud-container-identifiers": [$container], "com.apple.developer.icloud-services": ["CloudKit"],
+  "com.apple.developer.icloud-container-environment": "Production", "com.apple.developer.aps-environment": "production"}')
 
 fail() { echo "error: $*" >&2; exit 1; }
 ok() { echo "ok: $*"; }
@@ -93,6 +99,15 @@ PRIVATE=$(mktemp -d)
 trap 'rm -rf "$PRIVATE"' EXIT
 TEAM=
 
+# Reads the entitlements of a profile. Each value may be a single one or a list, and * allows all.
+profile_allows_sync() {
+  jq -e --arg container "$CONTAINER" 'def allows($key; $value): [.[$key]] | flatten | any(. == $value or . == "*");
+    allows("com.apple.developer.icloud-container-identifiers"; $container) and
+    allows("com.apple.developer.icloud-services"; "CloudKit") and
+    allows("com.apple.developer.icloud-container-environment"; "Production") and
+    allows("com.apple.developer.aps-environment"; "production")' >/dev/null
+}
+
 # The Keychain accepts only an app whose identifier is confirmed by an embedded profile. A mistake here would show only
 # as an app that macOS refuses to start, so everything is checked before the build.
 read_profile() {
@@ -109,6 +124,11 @@ read_profile() {
     '."com.apple.application-identifier" == $app and
       (."keychain-access-groups" // [] | any(. == $app or . == $team + ".*"))' >/dev/null ||
     fail "the provisioning profile does not allow the identifier or the Keychain group of $BUNDLE_ID"
+  if [ "$SYNC" = YES ]; then
+    plutil -extract Entitlements json -o - "$plist" | profile_allows_sync ||
+      fail "the provisioning profile does not allow iCloud with the container of the app and push notifications; \
+use a new profile or set SYNC_ENABLED=NO"
+  fi
   for ((index = 0; index < $(plutil -extract DeveloperCertificates raw "$plist"); index++)); do
     hash=$(plutil -extract "DeveloperCertificates.$index" raw "$plist" | base64 -d | shasum -a 1)
     [ "$(echo "${hash:0:40}" | tr a-f A-F)" != "$IDENTITY" ] || found=yes
@@ -117,10 +137,19 @@ read_profile() {
 }
 
 PROFILE=$(setting PROVISIONING_PROFILE)
+SYNC=$(setting SYNC_ENABLED)
+SYNC=${SYNC:-NO}
+[[ "$SYNC" =~ ^(YES|NO)$ ]] || fail "SYNC_ENABLED must be YES or NO"
 if [ "$AD_HOC" = yes ]; then
   PROFILE=
+  SYNC=NO
 elif [ -n "$PROFILE" ]; then
   read_profile
+fi
+[ "$SYNC" = NO ] || [ -n "$PROFILE" ] || fail "a build with sync needs PROVISIONING_PROFILE"
+if [ "$SYNC" = NO ]; then
+  CONTAINER=
+  echo "note: without sync through iCloud"
 fi
 [ -n "$PROFILE" ] || echo "note: without a provisioning profile; the app will not offer Touch ID"
 
@@ -148,7 +177,8 @@ mkdir -p "$STAGE"
 # Built unsigned and signed below, so that Xcode adds neither a debugging entitlement nor a profile.
 scripts/safetest.sh xcodebuild build -quiet -project "$NAME.xcodeproj" -scheme SealedSeal-macOS \
   -configuration Release -destination "generic/platform=macOS" -derivedDataPath "$DERIVED" \
-  -onlyUsePackageVersionsFromResolvedFile -jobs 3 CODE_SIGNING_ALLOWED=NO
+  -onlyUsePackageVersionsFromResolvedFile -jobs 3 CODE_SIGNING_ALLOWED=NO \
+  CLOUD_CONTAINER="$CONTAINER"
 ditto --norsrc --noextattr "$DERIVED/Build/Products/Release/$NAME.app" "$APP"
 
 # --- Sign ---
@@ -164,12 +194,20 @@ if [ -n "$PROFILE" ]; then
   [ "$(plutil -extract CFBundleIdentifier raw "$APP/Contents/Info.plist")" = "$BUNDLE_ID" ] || fail "wrong bundle identifier"
   cp -X "$PROFILE" "$APP/Contents/embedded.provisionprofile"
   chmod 644 "$APP/Contents/embedded.provisionprofile"
+  [ "$SYNC" = NO ] || ENTITLEMENTS=Apps/SealedSeal-macOS/SealedSealSync.entitlements
   cp "$ENTITLEMENTS" "$PRIVATE/app.entitlements"
   ENTITLEMENTS="$PRIVATE/app.entitlements"
   /usr/libexec/PlistBuddy -c "Add :com.apple.application-identifier string $TEAM.$BUNDLE_ID" \
     -c "Add :keychain-access-groups array" -c "Add :keychain-access-groups:0 string $TEAM.$BUNDLE_ID" "$ENTITLEMENTS"
   EXPECTED_ENTITLEMENTS=$(jq -cS --arg app "$TEAM.$BUNDLE_ID" \
     '. + {"com.apple.application-identifier": $app, "keychain-access-groups": [$app]}' <(echo "$EXPECTED_ENTITLEMENTS"))
+  if [ "$SYNC" = YES ]; then
+    EXPECTED_ENTITLEMENTS=$(jq -cS --argjson sync "$SYNC_ENTITLEMENTS" '. + $sync' <(echo "$EXPECTED_ENTITLEMENTS"))
+    # The container is a build setting in the file, and Xcode is not here to fill it in.
+    /usr/libexec/PlistBuddy -c "Set :com.apple.developer.icloud-container-identifiers:0 $CONTAINER" \
+      -c "Set :com.apple.developer.aps-environment production" \
+      -c "Add :com.apple.developer.icloud-container-environment string Production" "$ENTITLEMENTS"
+  fi
 fi
 
 sign --options runtime --entitlements "$ENTITLEMENTS" "$APP"
@@ -257,7 +295,12 @@ ok "hardened runtime"
 
 ACTUAL=$(codesign -d --entitlements - --xml "$PACKED" 2>/dev/null | plutil -convert json -o - - | jq -cS .)
 [ "$ACTUAL" = "$EXPECTED_ENTITLEMENTS" ] || fail "unexpected entitlements: ${ACTUAL//${TEAM:-no team}/TEAM}"
-ok "entitlements are only the sandbox and user-selected files${PROFILE:+, the identifier and the Keychain group}, none for debugging"
+ok "entitlements are only the sandbox and user-selected files${PROFILE:+, the identifier and the Keychain group}\
+${CONTAINER:+, the network, iCloud and push notifications}, none for debugging"
+
+# CloudKit ends an app that has the container without the entitlement.
+[ "$(plutil -extract CloudContainer raw "$PLIST")" = "$CONTAINER" ] || fail "wrong iCloud container in Info.plist"
+ok "the iCloud container in Info.plist agrees with the entitlements"
 
 EMBEDDED="$PACKED/Contents/embedded.provisionprofile"
 if [ -n "$PROFILE" ]; then
