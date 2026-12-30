@@ -23,7 +23,7 @@ struct StorageEnvironment: Sendable {
 
 /// What is sent to iCloud. The raw values are stored in the database.
 enum OutboxKind: String {
-    case entry, thumbnail, content
+    case header, entry, thumbnail, content
 }
 
 enum OutboxOperation: String {
@@ -126,8 +126,12 @@ public actor VaultStore {
         let sealed = try entries.map { try cipher.seal($0.entry, recordName: $0.recordName) }
         try database.transaction {
             for (stored, sealed) in zip(entries, sealed) {
+                // Not `INSERT OR REPLACE`, which would forget the version confirmed by iCloud.
                 try database.run(
-                    "INSERT OR REPLACE INTO entries (record_name, sealed) VALUES (?, ?)",
+                    """
+                    INSERT INTO entries (record_name, sealed) VALUES (?, ?)
+                    ON CONFLICT (record_name) DO UPDATE SET sealed = excluded.sealed
+                    """,
                     [.text(stored.recordName), .blob(sealed)])
                 try enqueue(.entry, key: stored.recordName, .save, in: database)
             }
@@ -202,10 +206,7 @@ extension VaultStore {
         at root: URL, vaultKey: VaultKey, configuration: StorageConfiguration,
         environment: StorageEnvironment
     ) throws -> VaultStore {
-        guard try exists(databaseURL(root)) else { throw StorageError.vaultNotFound }
-        let database = try Database(url: databaseURL(root), create: false)
-        guard try headerData(in: database) != nil else { throw StorageError.vaultNotFound }
-        try Schema.migrate(database)
+        let database = try openDatabase(at: root)
         let chunks = ChunkStore(root: root, fileSystem: environment.fileSystem)
         let session = try database.transaction { () -> Session in
             let session = Session(handleLock: chunks.lockHandle())
@@ -238,6 +239,15 @@ extension VaultStore {
         let database = try Database(url: databaseURL(root), create: false)
         defer { database.close() }
         return try header(in: database)
+    }
+
+    /// Opens the database of an existing vault and brings it to the current version. Needs no key.
+    static func openDatabase(at root: URL) throws -> Database {
+        guard try exists(databaseURL(root)) else { throw StorageError.vaultNotFound }
+        let database = try Database(url: databaseURL(root), create: false)
+        guard try headerData(in: database) != nil else { throw StorageError.vaultNotFound }
+        try Schema.migrate(database)
+        return database
     }
 
     private static func databaseURL(_ root: URL) -> URL { root.appending(path: "catalog.sqlite") }
@@ -280,7 +290,7 @@ extension VaultStore {
 // MARK: - Header
 
 extension VaultStore {
-    private static func header(in database: Database) throws -> VaultHeader? {
+    static func header(in database: Database) throws -> VaultHeader? {
         guard let data = try headerData(in: database) else { return nil }
         do {
             return try JSONDecoder().decode(VaultHeader.self, from: data)
@@ -302,7 +312,7 @@ extension VaultStore {
         return data
     }
 
-    private static func store(_ header: VaultHeader, in database: Database) throws {
+    static func store(_ header: VaultHeader, in database: Database) throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         try database.run(

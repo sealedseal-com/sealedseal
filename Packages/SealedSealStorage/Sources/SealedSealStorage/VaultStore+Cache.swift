@@ -197,7 +197,7 @@ extension VaultStore {
         guard !configuration.keepEverythingLocal, let handleLock = session.handleLock else { return }
         // Usually everything fits, which can be told without the write lock and the pins.
         let uploaded = try database.rows(
-            "SELECT COALESCE(SUM(size), 0) FROM chunks JOIN contents USING (file_id) WHERE uploaded = 1")
+            "SELECT COALESCE(SUM(size), 0) FROM chunks JOIN contents USING (file_id) WHERE contents.uploaded = 1")
         guard case .int(let bytes)? = uploaded.first?.first, bytes > configuration.cacheLimitBytes else { return }
 
         // The files are removed after the exclusive lock ends. A handle opened in between does not know these chunks any
@@ -273,7 +273,7 @@ extension VaultStore {
     private static func localContents(in database: Database, of id: FileID? = nil) throws -> [LocalContent] {
         let rows = try database.rows(
             """
-            SELECT contents.file_id, uploaded, COUNT(idx), COALESCE(SUM(size), 0)
+            SELECT contents.file_id, contents.uploaded, COUNT(idx), COALESCE(SUM(size), 0)
             FROM contents LEFT JOIN chunks ON chunks.file_id = contents.file_id
             \(id == nil ? "" : "WHERE contents.file_id = ?")
             GROUP BY contents.file_id ORDER BY last_use
