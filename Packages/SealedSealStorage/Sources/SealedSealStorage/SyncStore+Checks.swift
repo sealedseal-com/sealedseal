@@ -44,7 +44,9 @@ extension SyncStore {
     public func finishCheck(_ results: [CheckResult], ifSuspensionsAre expected: Int) throws -> Bool {
         guard expected == suspensions else { throw CancellationError() }
         return try database.transaction {
-            try results.reduce(false) { try store($1) || $0 }
+            var needsSending = false
+            for result in results where try store(result) { needsSending = true }
+            return needsSending
         }
     }
 
@@ -212,10 +214,16 @@ extension VaultStore {
             """)
         guard isAll || !isNeeded.isEmpty else { return [] }
 
-        var contents: [String: (isUploaded: Bool, isChecked: Bool, isWaiting: Bool)] = [:]
+        struct Marks {
+            let isUploaded: Bool
+            let isChecked: Bool
+            let isWaiting: Bool
+        }
+        var contents: [String: Marks] = [:]
         for row in try database.rows("SELECT file_id, uploaded, checked, release_when_uploaded FROM contents") {
             guard case .text(let hex) = row[0] else { continue }
-            contents[hex] = (row[1] == .int(1), row[2] == .int(1), row[3] == .int(1))
+            contents[hex] = Marks(
+                isUploaded: row[1] == .int(1), isChecked: row[2] == .int(1), isWaiting: row[3] == .int(1))
         }
         var cloudContents: [String: SQLValue] = [:]
         for row in try database.rows("SELECT record_name, cloud_content FROM entries") {

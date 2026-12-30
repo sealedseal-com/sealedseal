@@ -35,9 +35,8 @@ extension SyncEngine {
     private func nextBatch(of items: inout ArraySlice<CheckItem>) -> [CheckItem] {
         var batch: [CheckItem] = []
         var chunkCount = 0
-        while let item = items.first,
-            batch.isEmpty || chunkCount + item.chunkCount <= configuration.maxBatchRecords
-        {
+        while let item = items.first {
+            guard batch.isEmpty || chunkCount + item.chunkCount <= batchLimit(in: .chunks) else { break }
             chunkCount += item.chunkCount
             batch.append(items.removeFirst())
         }
@@ -60,14 +59,13 @@ extension SyncEngine {
         let cloud = cloud
         var found: Set<String> = []
         var rest = names[...]
-        var limit = configuration.maxBatchRecords
         while !rest.isEmpty {
-            let batch = Array(rest.prefix(limit))
+            let batch = Array(rest.prefix(batchLimit(in: zone)))
             do {
                 found.formUnion(try await request { try await cloud.existing(batch, in: zone) })
                 rest = rest.dropFirst(batch.count)
             } catch CloudError.tooLarge where batch.count > 1 {
-                limit = batch.count / 2
+                batchLimits[zone] = batch.count / 2
             }
         }
         return found
@@ -105,12 +103,17 @@ extension SyncEngine {
         return true
     }
 
-    /// After `SyncState.Pause.removedFromCloud`: the vault stays only on this device. The engine must not be used after
-    /// it. Returns `false` and changes nothing in another state.
+    /// After `SyncState.Pause.removedFromCloud`: the vault stays only on this device and this engine does nothing more.
+    /// Returns `false` and changes nothing in another state.
     public func leaveCloud() async throws -> Bool {
-        guard publisher.stop == .removedFromCloud else { return false }
+        guard publisher.stop == .removedFromCloud, !hasLeft else { return false }
+        // First, because a cycle started meanwhile would bind the vault to the account again.
+        hasLeft = true
         await stop()
-        try await store.leaveCloud(for: nil)
+        do { try await store.leaveCloud(for: nil) } catch {
+            hasLeft = false
+            throw error
+        }
         return true
     }
 }

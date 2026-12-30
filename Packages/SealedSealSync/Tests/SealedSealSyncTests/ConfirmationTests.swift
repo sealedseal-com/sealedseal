@@ -390,6 +390,11 @@ import Testing
         #expect(try await states(of: files, on: mac) == [.onlyOnThisDevice, .missing, .missing])
         await #expect(throws: StorageError.self) { try await mac.vault.release(files.whole.id) }
         #expect(try await mac.vault.itemsWithMissingContent() == [files.part, files.released])
-        #expect(await cloud.records(in: .catalog).isEmpty)
+        // Nothing may bind it again, not even an engine that is still used by mistake.
+        let calls = await cloud.calls.count
+        await mac.engine.vaultChanged()
+        await mac.sync()
+        #expect(await cloud.calls.count == calls)
+        #expect(try await mac.store.account() == nil)
     }
 }

@@ -341,6 +341,16 @@
         }
       }
     },
+    "There already is another vault in iCloud." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "V iCloudu už je jiný trezor."
+          }
+        }
+      }
+    },
     "Could not synchronize (code %lld)." : {
       "localizations" : {
         "cs" : {

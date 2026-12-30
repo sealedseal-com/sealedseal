@@ -11,6 +11,32 @@ import Testing
         return vault
     }
 
+    @Test func decisionsAboutRemovedVault() async throws {
+        let vault = try await unlockedVault()
+        let file = try await vault.addFile(named: "a.jpg", content: Data([1]))
+        var state = SyncState()
+        (state.phase, state.pause) = (.idle, .removedFromCloud)
+        vault.setSyncState(state)
+        await vault.setState(.missing, of: file.id)
+        #expect(try await vault.itemsWithMissingContent() == [file])
+        // It belongs to another state.
+        try await vault.useCurrentAccount()
+        var states = vault.syncStates.makeAsyncIterator()
+        #expect(await states.next() == state)
+        try await vault.resolveRemovedVault(uploadAgain: true)
+        state.pause = nil
+        #expect(await states.next() == state)
+
+        state.pause = .otherAccount
+        vault.setSyncState(state)
+        await vault.setCloudVault(.found)
+        await #expect(throws: VaultError.cloudVaultExists) { try await vault.useCurrentAccount() }
+        state.pause = .removedFromCloud
+        vault.setSyncState(state)
+        try await vault.resolveRemovedVault(uploadAgain: false)
+        #expect(await states.next() == SyncState())
+    }
+
     @Test func createsLocksAndUnlocks() async throws {
         let vault = InMemoryVaultService()
         #expect(try await !vault.vaultExists())

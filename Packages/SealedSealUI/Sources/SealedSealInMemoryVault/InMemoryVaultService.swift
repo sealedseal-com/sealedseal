@@ -15,17 +15,17 @@ public actor InMemoryVaultService: VaultService {
 
     private let chunkSize: Int
     private let now: @Sendable () -> Date
-    private var password: String?
-    private var recoveryKey: RecoveryKeyCode?
+    var password: String?
+    var recoveryKey: RecoveryKeyCode?
     private var isRecoveryPartDamaged = false
-    private var isUnlocked = false
+    var isUnlocked = false
     /// Grows with every lock, so that readers and imports from before it stay closed.
     private var session = 0
-    private var entries: [FileID: CatalogEntry] = [:]
+    var entries: [FileID: CatalogEntry] = [:]
     private var contents: [FileID: Data] = [:]
     private var thumbnails: [FileID: Data] = [:]
     private var damagedChunks: [FileID: Set<Int>] = [:]
-    private var states: [FileID: ItemState] = [:]
+    var states: [FileID: ItemState] = [:]
     /// How many first chunks of a file that is not whole are on the device.
     private var localChunks: [FileID: Int] = [:]
     private var pins: Set<FileID> = []
@@ -36,9 +36,9 @@ public actor InMemoryVaultService: VaultService {
     /// How many prompts have appeared.
     public private(set) var promptCount = 0
 
-    private var cloudState = CloudVaultState.noAccount
-    private var cloudKeys: (password: String?, recoveryKey: RecoveryKeyCode?)
-    private let syncing = Mutex((state: SyncState(), watchers: [AsyncStream<SyncState>.Continuation]()))
+    var cloudState = CloudVaultState.noAccount
+    var cloudKeys: (password: String?, recoveryKey: RecoveryKeyCode?)
+    let syncing = Mutex((state: SyncState(), watchers: [AsyncStream<SyncState>.Continuation]()))
 
     /// With `password` the vault already exists and is locked.
     public init(
@@ -414,11 +414,11 @@ public actor InMemoryVaultService: VaultService {
         }
     }
 
-    private func failIfAsked(_ operation: Operation) throws {
+    func failIfAsked(_ operation: Operation) throws {
         if let error = failures[operation] { throw error }
     }
 
-    private func checkUnlocked() throws {
+    func checkUnlocked() throws {
         guard isUnlocked else { throw VaultError.locked }
     }
 
@@ -428,7 +428,7 @@ public actor InMemoryVaultService: VaultService {
         guard !isInTrash(id) else { throw VaultError.itemNotFound }
     }
 
-    private func isInTrash(_ id: FileID) -> Bool {
+    func isInTrash(_ id: FileID) -> Bool {
         guard let entry = entries[id] else { return true }
         return entry.trashedAt != nil || ancestors(of: id).contains { $0.trashedAt != nil }
     }
@@ -483,67 +483,6 @@ private struct InMemoryContentReader: ContentReader {
 
     func read(_ range: Range<Int64>) async throws -> Data {
         try await service.read(range, of: entry, session: session)
-    }
-}
-
-// MARK: - iCloud
-
-extension InMemoryVaultService {
-    public func cloudVault() throws -> CloudVaultState {
-        try failIfAsked(.cloud)
-        return cloudState
-    }
-
-    public func joinVault(password: String) throws {
-        try checkCanJoin()
-        guard password == cloudKeys.password else { throw VaultError.wrongPassword }
-        finishJoining(password: password)
-    }
-
-    public func joinVault(recoveryKey: RecoveryKeyCode, newPassword: String) throws {
-        try checkCanJoin()
-        guard recoveryKey == cloudKeys.recoveryKey else { throw VaultError.wrongRecoveryKey }
-        finishJoining(password: newPassword)
-    }
-
-    public func startSync() throws {
-        try checkUnlocked()
-        try failIfAsked(.cloud)
-        guard cloudState != .noAccount else { throw VaultError.noCloudAccount }
-        startSyncing()
-    }
-
-    public nonisolated var syncStates: AsyncStream<SyncState> {
-        let (stream, continuation) = AsyncStream<SyncState>.makeStream(bufferingPolicy: .bufferingNewest(1))
-        syncing.withLock {
-            continuation.yield($0.state)
-            $0.watchers.append(continuation)
-        }
-        return stream
-    }
-
-    private func checkCanJoin() throws {
-        try failIfAsked(.cloud)
-        guard password == nil else { throw VaultError.vaultAlreadyExists }
-        switch cloudState {
-        case .none: throw VaultError.cloudVaultNotFound
-        case .unknown: throw VaultError.cloudUnavailable
-        case .noAccount: throw VaultError.noCloudAccount
-        case .found: break
-        }
-    }
-
-    private func finishJoining(password: String) {
-        self.password = password
-        recoveryKey = cloudKeys.recoveryKey
-        isUnlocked = true
-        startSyncing()
-    }
-
-    private func startSyncing() {
-        var state = syncing.withLock { $0.state }
-        state.phase = .idle
-        setSyncState(state)
     }
 }
 

@@ -21,8 +21,14 @@ import Testing
         return file
     }
 
+    private struct Phone {
+        var device: TestDevice
+        let whole: CatalogEntry
+        let released: CatalogEntry
+    }
+
     /// A phone with one file whole and the other one only in iCloud.
-    private func phone() async throws -> (device: TestDevice, whole: CatalogEntry, released: CatalogEntry) {
+    private func makePhone() async throws -> Phone {
         let phone = await TestDevice(cloud, isMac: false)
         _ = try await phone.service.createVault(password: password)
         try await phone.service.startSync()
@@ -30,7 +36,7 @@ import Testing
         let released = try await importFile("released.mov", on: phone)
         #expect(try await phone.service.setKeptOnDevice(false, released.id) == 0)
         #expect(try await phone.service.itemsWithMissingContent().isEmpty)
-        return (phone, whole, released)
+        return Phone(device: phone, whole: whole, released: released)
     }
 
     private func states(_ files: [CatalogEntry], on device: TestDevice) async throws -> [SealedSealUI.ItemState] {
@@ -40,7 +46,8 @@ import Testing
     }
 
     @Test func vaultIsUploadedAgain() async throws {
-        let (phone, whole, released) = try await phone()
+        let made = try await makePhone()
+        let (phone, whole, released) = (made.device, made.whole, made.released)
         await cloud.removeAllData()
         await phone.sync()
         await phone.waitForState { $0.pause == .removedFromCloud }
@@ -61,7 +68,9 @@ import Testing
     }
 
     @Test func vaultStaysOnlyOnThisDevice() async throws {
-        var (phone, whole, released) = try await phone()
+        let made = try await makePhone()
+        var phone = made.device
+        let (whole, released) = (made.whole, made.released)
         // Only after a removal.
         try await phone.service.resolveRemovedVault(uploadAgain: false)
         #expect(await phone.service.engine != nil)
@@ -95,7 +104,8 @@ import Testing
     }
 
     @Test func currentAccountIsUsedAfterDecision() async throws {
-        let (phone, whole, released) = try await phone()
+        let made = try await makePhone()
+        let (phone, whole, released) = (made.device, made.whole, made.released)
         let stranger = await TestDevice(cloud, account: "taken")
         _ = try await stranger.service.createVault(password: password)
         try await stranger.service.startSync()
@@ -117,7 +127,7 @@ import Testing
     }
 
     @Test func decisionsNeedOpenVault() async throws {
-        let (phone, _, _) = try await phone()
+        let phone = try await makePhone().device
         await phone.service.lock()
         await #expect(throws: VaultError.locked) { try await phone.service.resolveRemovedVault(uploadAgain: true) }
         await #expect(throws: VaultError.locked) { try await phone.service.useCurrentAccount() }
