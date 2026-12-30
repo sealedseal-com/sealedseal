@@ -243,7 +243,7 @@ extension CloudError {
 
 /// Temporary files with loaded chunks, removed together with the cloud.
 private final class StagingArea: Sendable {
-    private let directory = FileManager.default.temporaryDirectory.appending(path: "FakeCloud-\(UUID().uuidString)")
+    private let directory = FileManager.default.testDirectory.appending(path: "FakeCloud-\(UUID().uuidString)")
 
     func store(_ sealed: Data) throws -> URL {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

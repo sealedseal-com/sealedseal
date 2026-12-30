@@ -17,7 +17,7 @@ import VideoToolbox
     static func makeVideo(
         draw: ((_ context: CGContext, _ size: CGSize, _ frame: Int) -> Void)? = nil
     ) async throws -> Data {
-        let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).mov")
+        let url = FileManager.default.testDirectory.appending(path: "\(UUID().uuidString).mov")
         defer { try? FileManager.default.removeItem(at: url) }
         let (width, height, frames) = (1280, 720, 100)
         let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
@@ -153,7 +153,7 @@ import VideoToolbox
     @Test func loaderGivesTheSamePicturesAsTheFile() async throws {
         let content = try await Self.video.value
         #expect(content.count > 10 * Self.chunkSize)
-        let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).mov")
+        let url = FileManager.default.testDirectory.appending(path: "\(UUID().uuidString).mov")
         try content.write(to: url)
         defer { try? FileManager.default.removeItem(at: url) }
         let opened = try await openVideo(content)

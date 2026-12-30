@@ -9,7 +9,7 @@ import Testing
 
 /// A new place for a vault in the temporary directory, removed when the instance goes away.
 final class TemporaryPlace: Sendable {
-    let directory = FileManager.default.temporaryDirectory
+    let directory = FileManager.default.testDirectory
         .appending(path: "SealedSealVaultTests-\(UUID().uuidString)", directoryHint: .isDirectory)
     /// Two levels that do not exist yet, as in Application Support.
     var root: URL { directory.appending(path: "App/Vault", directoryHint: .isDirectory) }

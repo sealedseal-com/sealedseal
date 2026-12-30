@@ -40,7 +40,7 @@ enum TestMedia {
     static func movie(
         seconds: Double, transform: CGAffineTransform = .identity, isBlack: Bool = false
     ) async throws -> Data {
-        let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).mov")
+        let url = FileManager.default.testDirectory.appending(path: "\(UUID().uuidString).mov")
         defer { try? FileManager.default.removeItem(at: url) }
         let (width, height) = (640, 320)
         let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
