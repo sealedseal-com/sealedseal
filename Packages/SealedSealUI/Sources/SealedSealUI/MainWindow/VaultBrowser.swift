@@ -52,7 +52,7 @@ public final class VaultBrowser {
     public private(set) var cursor: FileID?
     public private(set) var isLocked = false
     public var problem: BrowserProblem?
-    /// Files of an import that stopped in the background before a lock hid their list. Not a `problem`, which another
+    /// Files of an import that a lock ended, or that stopped in the background before a lock hid their list. Not a `problem`, which another
     /// error may replace before the user has read it; only the user's confirmation sets it to zero.
     var notImportedCount = 0
 
@@ -70,8 +70,13 @@ public final class VaultBrowser {
     @ObservationIgnored private var loadNumber = 0
     @ObservationIgnored var importQueue: [ImportJob] = []
     @ObservationIgnored var currentImport: Task<CatalogEntry, any Error>?
-    /// The app ran out of time in the background, so the rest of the running import is only reported.
+    /// The user has cancelled the current file, so it is not reported.
+    @ObservationIgnored var isCurrentFileCancelled = false
+    /// The vault was locked or the app ran out of time in the background, so the rest of the running import is only
+    /// reported.
     @ObservationIgnored var isImportInterrupted = false
+    /// Called when a running import moves forward and when it ends, but not while it stands still.
+    @ObservationIgnored var onImportProgress: () -> Void = {}
     @ObservationIgnored var backgroundImport: BackgroundImport?
     /// Gets, after a lock, the number of files that were not imported and that the user has not been told about. It may
     /// be called more than once.
@@ -303,10 +308,10 @@ public final class VaultBrowser {
     /// Drops everything readable for good.
     func close() {
         isLocked = true
+        interruptImport()
         onUnreportedFiles(unreportedFileCount)
         loadNumber += 1
         thumbnails.close()
-        currentImport?.cancel()
         importQueue = []
         importProgress = nil
         importOutcome = nil

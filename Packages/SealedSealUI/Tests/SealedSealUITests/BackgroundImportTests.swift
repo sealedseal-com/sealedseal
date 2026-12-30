@@ -210,7 +210,6 @@ import Testing
         await model.beginLocking().value
         #expect(browser.isLocked && time.isHeld)
         await time.pass(seconds: 25)
-        #expect(!browser.isImportInterrupted)
         release.yield()
         await importing.value
         #expect(!time.isHeld && browser.importOutcome == nil && browser.importProgress == nil)
@@ -264,22 +263,6 @@ import Testing
         let last = try await unlock()
         #expect(last.notImportedCount == 2)
         last.notImportedCount = 0
-        await model.lock()
-        #expect(try await unlock().notImportedCount == 0)
-    }
-
-    /// Only an import that stopped in the background is reported; one that a lock ended is not, as before.
-    @Test func otherImportsAreNotReportedAfterLock() async throws {
-        let importing = await startImport(try browser())
-        await model.beginLocking().value
-        release.yield()
-        await importing.value
-        #expect(model.unreportedFileCount == 0)
-        let browser = try await unlock()
-        #expect(browser.notImportedCount == 0)
-        let missing = directory.appending(path: "missing.txt")
-        await browser.importFiles([missing], into: nil)
-        #expect(browser.importOutcome?.failures.count == 1)
         await model.lock()
         #expect(try await unlock().notImportedCount == 0)
     }

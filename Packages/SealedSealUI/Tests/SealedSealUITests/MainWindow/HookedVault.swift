@@ -9,6 +9,7 @@ actor HookedVault: VaultService {
     private let vault: InMemoryVaultService
     private var importCount = 0
     private var beforeImport: (@Sendable (_ number: Int) async -> Void)?
+    private var duringImport: (@Sendable (Int, @escaping @Sendable (ImportStep) -> Void) async -> Void)?
 
     private var madeUpItems: [CatalogEntry]?
     private var madeUpThumbnail: Data?
@@ -28,11 +29,19 @@ actor HookedVault: VaultService {
         madeUpThumbnail = thumbnail
     }
 
+    /// The action can report made-up progress of the import.
+    func setDuringImport(
+        _ action: @escaping @Sendable (_ number: Int, _ report: @escaping @Sendable (ImportStep) -> Void) async -> Void
+    ) {
+        duringImport = action
+    }
+
     func importFile(
         at source: URL, into parent: FileID?, progress: @escaping @Sendable (ImportStep) -> Void
     ) async throws -> CatalogEntry {
         importCount += 1
         await beforeImport?(importCount)
+        await duringImport?(importCount, progress)
         return try await vault.importFile(at: source, into: parent, progress: progress)
     }
 

@@ -61,19 +61,39 @@ import SwiftUI
         #expect(unlock.error == nil)
     }
 
-    @Test func linksSwitchFormsWithoutPrompt() async throws {
+    @Test func linksSwitchFormsAndLinkBackOpensOnePrompt() async throws {
         await setBiometrics()
-        let unlock = try unlockModel(try await lockedModel())
+        let model = try await lockedModel()
+        let unlock = try unlockModel(model)
         unlock.choosePassword()
         #expect(unlock.form == .password(alternative: .touchID))
         unlock.password = "wrong"
         await unlock.submit()
         #expect(unlock.error == .wrongPassword && unlock.form == .password(alternative: .touchID))
         unlock.password = "half typed"
-        unlock.chooseBiometrics()
-        #expect(unlock.form == .biometrics(.touchID))
-        #expect(unlock.password.isEmpty && unlock.error == nil)
         #expect(await service.promptCount == 1)
+        await service.holdPrompts()
+        let choosing = Task { await unlock.chooseBiometrics() }
+        try await wait { await service.promptCount == 2 }
+        #expect(unlock.form == .biometrics(.touchID) && unlock.isWorking)
+        #expect(unlock.password.isEmpty && unlock.error == nil)
+        // A double click, and the events that come with the prompt.
+        await unlock.chooseBiometrics()
+        await model.userDidReturn()?.value
+        #expect(await service.promptCount == 2)
+        await service.answerPrompts()
+        await choosing.value
+
+        // Cancelled, so only the button or the link asks again.
+        #expect(unlock.form == .biometrics(.touchID) && unlock.error == nil && !unlock.isWorking)
+        model.registerActivity()
+        await model.userDidReturn()?.value
+        #expect(await service.promptCount == 2)
+        unlock.choosePassword()
+        await service.setFailure(nil, for: .biometrics)
+        await unlock.chooseBiometrics()
+        #expect(await service.promptCount == 3)
+        guard case .unlocked = model.phase else { throw WrongScreen() }
     }
 
     @Test func everyLockStartsWithBiometrics() async throws {
@@ -176,15 +196,14 @@ import SwiftUI
         }
 
         // A lockout shows the field while the work still runs.
-        unlock.chooseBiometrics()
+        await service.setFailure(.biometricsNotRecognized, for: .biometrics)
+        await service.holdPrompts()
+        let attempt = Task { await unlock.chooseBiometrics() }
+        try await wait { await service.promptCount == 2 }
         try await wait {
             host.layoutSubtreeIfNeeded()
             return Self.field(in: host) == nil
         }
-        await service.setFailure(.biometricsNotRecognized, for: .biometrics)
-        await service.holdPrompts()
-        let attempt = Task { await unlock.unlockWithBiometrics() }
-        try await wait { await service.promptCount == 2 }
         await setBiometrics(isReady: false)
         await service.answerPrompts()
         await attempt.value
@@ -215,9 +234,8 @@ import SwiftUI
         try await render(model, "1-touch-id")
         unlock.choosePassword()
         try await render(model, "2-password")
-        unlock.chooseBiometrics()
         await service.setFailure(.biometricsNotRecognized, for: .biometrics)
-        await unlock.unlockWithBiometrics()
+        await unlock.chooseBiometrics()
         try await render(model, "3-not-recognized")
         await service.setFailure(.biometricKeyLost(.enrollmentChanged), for: .biometrics)
         await unlock.unlockWithBiometrics()

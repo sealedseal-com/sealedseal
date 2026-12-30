@@ -41,12 +41,13 @@ public final class UnlockModel {
         isPasswordChosen = true
     }
 
-    /// Only shows the form; the prompt waits for its button.
-    func chooseBiometrics() {
+    /// The link back to biometrics: shows their form and opens the prompt at once.
+    func chooseBiometrics() async {
         guard !isWorking else { return }
         error = nil
         password = ""
         isPasswordChosen = false
+        await unlockWithBiometrics()
     }
 
     public var canSubmit: Bool { !isWorking && !password.isEmpty }

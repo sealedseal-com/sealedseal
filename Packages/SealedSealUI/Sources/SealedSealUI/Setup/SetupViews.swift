@@ -136,7 +136,7 @@ struct UnlockView: View {
         .buttonStyle(.themeSecondary)
         .disabled(model.isWorking)
         if let alternative {
-            LinkButton(title: alternative.unlockTitle) { model.chooseBiometrics() }
+            LinkButton(title: alternative.unlockTitle) { Task { await model.chooseBiometrics() } }
                 .disabled(model.isWorking)
         }
     }
