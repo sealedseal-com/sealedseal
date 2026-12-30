@@ -366,7 +366,7 @@ extension SyncEngine {
         }
     }
 
-    private func applyInbox() async throws {
+    func applyInbox() async throws {
         guard let vault else { return }
         do {
             let changes = try await vault.applyInbox()
@@ -559,7 +559,7 @@ extension SyncEngine {
 
 extension ReceivedEntry {
     /// `nil` for a record that did not come from the server.
-    fileprivate init?(_ record: CloudRecord) {
+    init?(_ record: CloudRecord) {
         guard let systemFields = record.systemFields else { return nil }
         self.init(name: record.name, sealed: record.sealed, content: record.content ?? 0, systemFields: systemFields)
     }

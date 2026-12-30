@@ -180,10 +180,6 @@ extension VaultStore {
         try enqueue(.entry, key: stored.recordName, operation, in: database)
     }
 
-    private static func isSynchronized(_ database: Database) throws -> Bool {
-        try !database.rows("SELECT 1 FROM meta WHERE key = 'account'").isEmpty
-    }
-
     private static func forgetContent(of id: FileID, keepsThumbnail: Bool, in database: Database) throws {
         let id = SQLValue.text(id.hex)
         if !keepsThumbnail {

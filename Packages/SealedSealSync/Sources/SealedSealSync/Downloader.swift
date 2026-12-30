@@ -245,6 +245,9 @@ extension SyncEngine {
                     if downloadState.item?.id == chunk.file { downloadState.chunks = [] }
                     publisher.endDownload(chunk.file)
                 }
+            case StorageError.contentNotLocal:
+                // Gone from iCloud; the open vault will tell whether it was deleted or is damaged.
+                downloadState.failed.insert(chunk)
             case StorageError.contentDamaged:
                 downloadState.failed.insert(chunk)
                 await report(error)
@@ -264,9 +267,12 @@ extension SyncEngine {
         // Stored since somebody asked for it.
         if try await store.isLocal(chunk.index, of: chunk.file) { return }
         try await checkFreeSpace(for: load)
+        let suspensions = await store.suspensions
         let file = try await loadFile(load)
         // What was not moved into the vault.
         defer { try? FileManager.default.removeItem(at: file) }
+        // It would be stored as content that is safely in iCloud, which nobody knows now.
+        guard await store.suspensions == suspensions else { throw CancellationError() }
         if let vault, load.isRequested || downloadState.isRequested(chunk) {
             try await vault.storeRequested(file, index: chunk.index, of: chunk.file)
         } else {
@@ -290,8 +296,26 @@ extension SyncEngine {
                 throw CancellationError()
             }
             guard try await cloud.zoneIDs() == store.zoneIDs() else { throw CloudError.zoneMissing }
+            try await checkIsNotDeleted(load.chunk)
             throw StorageError.contentDamaged(chunk: load.chunk.index)
         }
+    }
+
+    /// The chunks of a file deleted on another device may be gone before this one fetches the deletion, which is always
+    /// in iCloud first. Throws `StorageError.itemNotFound` for a deleted file.
+    private func checkIsNotDeleted(_ chunk: ChunkID) async throws {
+        // Without the key nothing tells which entry belongs to the file.
+        guard let vault else { throw StorageError.contentNotLocal(chunks: [chunk.index]) }
+        guard let name = try await vault.recordNames(of: [chunk.file])[chunk.file] else {
+            throw StorageError.itemNotFound
+        }
+        let cloud = cloud
+        let record = try await request { try await cloud.record(name, in: .catalog) }
+        if let entry = record.flatMap(ReceivedEntry.init) {
+            try await store.receiveConflict(entry)
+            try await applyInbox()
+        }
+        _ = try await vault.item(chunk.file)
     }
 
     private func requestFile(_ load: Load) async throws -> URL {

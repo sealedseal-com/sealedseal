@@ -8,7 +8,7 @@ import Testing
 @testable import SealedSealSync
 
 /// Holds calls until it is opened.
-private final class Gate: Sendable {
+final class Gate: Sendable {
     private let isOpen = Mutex(false)
     func open() { isOpen.withLock { $0 = true } }
     func wait() async { while !isOpen.withLock({ $0 }), !Task.isCancelled { await Task.yield() } }

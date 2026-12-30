@@ -167,9 +167,4 @@ extension VaultStore {
         }
         return result
     }
-
-    /// Whether the vault belongs to an iCloud account.
-    private static func isSynchronized(_ database: Database) throws -> Bool {
-        try !database.rows("SELECT 1 FROM meta WHERE key = 'account'").isEmpty
-    }
 }
