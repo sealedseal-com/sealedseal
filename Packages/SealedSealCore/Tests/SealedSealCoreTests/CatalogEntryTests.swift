@@ -19,6 +19,7 @@ private func fileEntry(name: String = "Nájemní smlouva.pdf") throws -> Catalog
         layout: ChunkLayout(plaintextLength: 10_000_000),
         createdAt: Date(timeIntervalSince1970: 1_700_000_000),
         modifiedAt: Date(timeIntervalSince1970: 1_700_000_100.5),
+        originalDate: Date(timeIntervalSince1970: 1_600_000_000.25),
         trashedAt: Date(timeIntervalSince1970: 1_700_000_200))
 }
 
@@ -143,7 +144,11 @@ func unusualNamesRoundTrip(name: String) throws {
     file.layout = ChunkLayout(chunkSize: 0, plaintextLength: 1)
     var undated = try fileEntry()
     undated.createdAt = Date(timeIntervalSince1970: .nan)
-    for entry in [folder, file, undated] {
+    var datedFolder = folderEntry()
+    datedFolder.originalDate = Date(timeIntervalSince1970: 0)
+    var nonsensicallyDated = try fileEntry()
+    nonsensicallyDated.originalDate = Date(timeIntervalSince1970: .infinity)
+    for entry in [folder, file, undated, datedFolder, nonsensicallyDated] {
         #expect(throws: CoreError.malformed) { try c.seal(entry, recordName: record) }
     }
 }
@@ -155,10 +160,23 @@ func unusualNamesRoundTrip(name: String) throws {
     #"{"createdAt":0,"id":{"bytes":"AQEBAQEBAQEBAQEBAQEBAQ=="},"kind":"secret","modifiedAt":0,"name":"a"}"#,
     #"{"createdAt":0,"id":{"bytes":"AQEBAQEBAQEBAQEBAQEBAQ=="},"kind":"folder","#
         + #""layout":{"chunkSize":1,"plaintextLength":1},"modifiedAt":0,"name":"a"}"#,
+    #"{"createdAt":0,"id":{"bytes":"AQEBAQEBAQEBAQEBAQEBAQ=="},"kind":"folder","modifiedAt":0,"name":"a","#
+        + #""originalDate":0}"#,
 ])
 func unreadableContentIsMalformed(json: String) throws {
     let sealed = try sealRaw(json)
     #expect(throws: CoreError.malformed) { try catalogCipher().open(sealed, recordName: record) }
+}
+
+/// The JSON as it was sealed before `originalDate` was added.
+@Test func entryWithoutOriginalDateOpens() throws {
+    let sealed = try sealRaw(
+        #"{"createdAt":1700000000,"id":{"bytes":"AQEBAQEBAQEBAQEBAQEBAQ=="},"kind":"pdf","#
+            + #""layout":{"chunkSize":4194304,"plaintextLength":10000000},"modifiedAt":1700000100.5,"#
+            + #""name":"Nájemní smlouva.pdf","parentID":{"bytes":"AgICAgICAgICAgICAgICAg=="},"trashedAt":1700000200}"#)
+    var expected = try fileEntry()
+    expected.originalDate = nil
+    #expect(try catalogCipher().open(sealed, recordName: record) == expected)
 }
 
 /// Pins the byte layout and the JSON: decrypts an entry with plain AES-GCM according to the documented format.
@@ -173,7 +191,8 @@ func unreadableContentIsMalformed(json: String) throws {
     let expected =
         #"{"createdAt":1700000000,"id":{"bytes":"AQEBAQEBAQEBAQEBAQEBAQ=="},"kind":"pdf","#
         + #""layout":{"chunkSize":4194304,"plaintextLength":10000000},"modifiedAt":1700000100.5,"#
-        + #""name":"Nájemní smlouva.pdf","parentID":{"bytes":"AgICAgICAgICAgICAgICAg=="},"trashedAt":1700000200}"#
+        + #""name":"Nájemní smlouva.pdf","originalDate":1600000000.25,"#
+        + #""parentID":{"bytes":"AgICAgICAgICAgICAgICAg=="},"trashedAt":1700000200}"#
     #expect(String(bytes: json, encoding: .utf8) == expected)
 }
 

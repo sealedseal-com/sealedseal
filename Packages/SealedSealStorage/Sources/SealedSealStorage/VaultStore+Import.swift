@@ -7,6 +7,7 @@ struct PreparedImport: Sendable {
     let name: String
     let kind: EntryKind
     let layout: ChunkLayout
+    let originalDate: Date
     /// Sizes of the sealed chunks in order.
     let chunkSizes: [Int]
     let staging: StagingArea
@@ -27,6 +28,9 @@ extension VaultStore {
         try checkParent(parent)
         let state = try SourceState(of: source)
         try checkFreeSpace(for: state)
+        // Before sealing, after which the source is checked for changes.
+        let originalDate =
+            await OriginalDate.read(from: source, named: name, kind: kind, now: now()) ?? state.modificationDate
 
         let id = FileID()
         let cipher = ChunkCipher(key: try vaultKey().fileKey(for: id), fileID: id)
@@ -36,7 +40,8 @@ extension VaultStore {
                 source, expecting: state, with: cipher, into: staging, progress: progress)
             return try store(
                 PreparedImport(
-                    id: id, name: name, kind: kind, layout: layout, chunkSizes: chunkSizes, staging: staging),
+                    id: id, name: name, kind: kind, layout: layout, originalDate: originalDate,
+                    chunkSizes: chunkSizes, staging: staging),
                 into: parent)
         } catch {
             chunks.discard(staging)
@@ -96,7 +101,8 @@ extension VaultStore {
         let time = now()
         let entry = CatalogEntry(
             id: prepared.id, parentID: parent, name: try catalog().availableName(for: prepared.name, in: parent),
-            kind: prepared.kind, layout: prepared.layout, createdAt: time, modifiedAt: time)
+            kind: prepared.kind, layout: prepared.layout, createdAt: time, modifiedAt: time,
+            originalDate: prepared.originalDate)
         let file = SQLValue.text(prepared.id.hex)
         var isAdopted = false
         do {
@@ -131,6 +137,10 @@ private struct SourceState: Equatable {
     private let inode: ino_t
     private let modifiedSeconds: Int
     private let modifiedNanoseconds: Int
+
+    var modificationDate: Date {
+        Date(timeIntervalSince1970: TimeInterval(modifiedSeconds) + TimeInterval(modifiedNanoseconds) / 1_000_000_000)
+    }
 
     init(of url: URL) throws {
         var info = stat()
