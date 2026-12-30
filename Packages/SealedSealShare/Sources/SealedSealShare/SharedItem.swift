@@ -1,0 +1,156 @@
+import Foundation
+import SealedSealStorage
+import Synchronization
+import UniformTypeIdentifiers
+
+/// One file another app shares. The file itself comes only when it is asked for, and it may take long.
+public protocol SharedItem: Sendable {
+    /// What the other app calls it, before it is delivered.
+    var name: String? { get }
+    var isSupported: Bool { get }
+    /// Asks for the file and runs `body` with it. The file may be a copy that the system deletes when `body` ends, so it
+    /// must be read only there. `progress` gets the delivered part from 0 to 1, `nil` when it is not known, on any thread.
+    ///
+    /// A cancellation ends the waiting for the file at once. When `body` already runs, it is cancelled and awaited.
+    func withFile(
+        progress: @escaping @Sendable (Double?) -> Void, _ body: @escaping @Sendable (URL) async throws -> Void
+    ) async throws
+}
+
+/// A file from the share sheet.
+public struct ProvidedItem: SharedItem {
+    /// The types the vault accepts.
+    static let types: [UTType] = [.jpeg, .heic, .mpeg4Movie, .quickTimeMovie, .pdf, .plainText]
+
+    /// It may be used from any thread, but is not marked so.
+    private nonisolated(unsafe) let provider: NSItemProvider
+    /// The first one is the closest to the original.
+    private let type: UTType?
+
+    public init(_ provider: NSItemProvider) {
+        self.provider = provider
+        type = provider.registeredContentTypes.first { type in Self.types.contains { type.conforms(to: $0) } }
+    }
+
+    public var name: String? { provider.suggestedName }
+    public var isSupported: Bool { type != nil }
+
+    public func withFile(
+        progress: @escaping @Sendable (Double?) -> Void, _ body: @escaping @Sendable (URL) async throws -> Void
+    ) async throws {
+        guard let type else { throw StorageError.unsupportedType }
+        let delivery = Delivery(body)
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                guard delivery.begin(continuation) else { return }
+                // In place when the other app allows it. Otherwise the system makes a copy, which only it handles.
+                let loading = provider.loadInPlaceFileRepresentation(forTypeIdentifier: type.identifier) { url, _, _ in
+                    delivery.deliver(url)
+                }
+                delivery.follow(loading, progress)
+            }
+        } onCancel: {
+            delivery.cancel()
+        }
+    }
+}
+
+/// Connects the callback of the system, during which the file exists, with a task that reads it.
+private final class Delivery: Sendable {
+    private enum Phase {
+        case new
+        case waiting(CheckedContinuation<Void, any Error>)
+        case reading(Task<Void, any Error>)
+        case ended
+    }
+
+    private struct State {
+        var phase = Phase.new
+        var loading: Progress?
+        var observation: NSKeyValueObservation?
+    }
+
+    private let body: @Sendable (URL) async throws -> Void
+    private let state = Mutex(State())
+
+    init(_ body: @escaping @Sendable (URL) async throws -> Void) { self.body = body }
+
+    /// `false` when it was cancelled before.
+    func begin(_ continuation: CheckedContinuation<Void, any Error>) -> Bool {
+        let isNew = state.withLock {
+            guard case .new = $0.phase else { return false }
+            $0.phase = .waiting(continuation)
+            return true
+        }
+        if !isNew { continuation.resume(throwing: CancellationError()) }
+        return isNew
+    }
+
+    func follow(_ loading: Progress, _ report: @escaping @Sendable (Double?) -> Void) {
+        let observation = loading.observe(\.fractionCompleted, options: .initial) { loading, _ in
+            report(loading.isIndeterminate ? nil : loading.fractionCompleted)
+        }
+        let isWaiting = state.withLock {
+            guard case .waiting = $0.phase else { return false }
+            ($0.loading, $0.observation) = (loading, observation)
+            return true
+        }
+        // It was delivered or cancelled meanwhile; ending a finished loading changes nothing.
+        if !isWaiting { observation.invalidate() }
+        if isEnded { loading.cancel() }
+    }
+
+    private var isEnded: Bool { state.withLock { if case .ended = $0.phase { true } else { false } } }
+
+    /// Called by the system on its own thread. The file may disappear when this returns, so it waits for the reading.
+    func deliver(_ url: URL?) {
+        let started = state.withLock { state -> (CheckedContinuation<Void, any Error>, Task<Void, any Error>?)? in
+            // After a cancellation nobody wants the file any more.
+            guard case .waiting(let continuation) = state.phase else { return nil }
+            state.observation?.invalidate()
+            state.observation = nil
+            guard let url else {
+                state.phase = .ended
+                return (continuation, nil)
+            }
+            let reading = Task { [body] in try await body(url) }
+            state.phase = .reading(reading)
+            return (continuation, reading)
+        }
+        guard let (continuation, reading) = started else { return }
+        guard let reading, let url else { return continuation.resume(throwing: StorageError.sourceUnreadable) }
+        let isScoped = url.startAccessingSecurityScopedResource()
+        let end = DispatchSemaphore(value: 0)
+        Task {
+            _ = await reading.result
+            end.signal()
+        }
+        end.wait()
+        if isScoped { url.stopAccessingSecurityScopedResource() }
+        state.withLock { $0.phase = .ended }
+        // It has ended, so this does not wait.
+        Task { continuation.resume(with: await reading.result) }
+    }
+
+    func cancel() {
+        let (continuation, reading, loading) = state.withLock { state in
+            defer {
+                state.observation?.invalidate()
+                state.observation = nil
+            }
+            switch state.phase {
+            case .new:
+                state.phase = .ended
+                return (CheckedContinuation<Void, any Error>?.none, Task<Void, any Error>?.none, state.loading)
+            case .waiting(let continuation):
+                state.phase = .ended
+                return (continuation, nil, state.loading)
+            case .reading(let reading): return (nil, reading, nil)
+            case .ended: return (nil, nil, nil)
+            }
+        }
+        loading?.cancel()
+        reading?.cancel()
+        continuation?.resume(throwing: CancellationError())
+    }
+}

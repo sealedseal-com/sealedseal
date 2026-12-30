@@ -1,0 +1,147 @@
+import Foundation
+import SealedSealStorage
+import Testing
+import UniformTypeIdentifiers
+
+@testable import SealedSealShare
+
+/// The delivery through the real `NSItemProvider`.
+@Suite(.timeLimit(.minutes(5))) struct ProvidedItemTests {
+    private let place: TestPlace
+
+    init() throws { place = try TestPlace() }
+
+    typealias Completion = @Sendable (URL?, Bool, (any Error)?) -> Void
+
+    private func provider(
+        _ type: UTType = .plainText, isInPlace: Bool = false,
+        _ load: @escaping @Sendable (@escaping Completion) -> Progress?
+    ) -> NSItemProvider {
+        let provider = NSItemProvider()
+        provider.registerFileRepresentation(
+            forTypeIdentifier: type.identifier, fileOptions: isInPlace ? .openInPlace : [], visibility: .all,
+            loadHandler: load)
+        return provider
+    }
+
+    /// The system deletes the copy after its callback, so it must stay for the whole reading and must not outlive it.
+    @Test func copyIsReadInsideCallbackOnly() async throws {
+        let source = try place.makeSource("a.txt", "content")
+        let item = ProvidedItem(
+            provider {
+                $0(source, false, nil); return nil
+            })
+        let read = Box<(url: URL, text: String)?>(nil)
+        try await item.withFile { _ in
+        } _: { url in
+            // As the real reading, on other threads and with pauses.
+            for _ in 0..<20 { await Task.yield() }
+            try await Task.sleep(for: .milliseconds(50))
+            let text = try String(contentsOf: url, encoding: .utf8)
+            read.value = (url, text)
+        }
+        let (url, text) = try #require(read.value)
+        #expect(text == "content")
+        #expect(url.standardizedFileURL != source.standardizedFileURL)
+        // The system removes it after the callback has returned.
+        while FileManager.default.fileExists(atPath: url.path) { await Task.yield() }
+        #expect(FileManager.default.fileExists(atPath: source.path))
+    }
+
+    @Test func errorOfReadingIsPassedOn() async throws {
+        let source = try place.makeSource("a.txt")
+        let item = ProvidedItem(
+            provider {
+                $0(source, false, nil); return nil
+            })
+        await #expect(throws: StorageError.diskFull) {
+            try await item.withFile { _ in
+            } _: { _ in
+                throw StorageError.diskFull
+            }
+        }
+    }
+
+    @Test func failedDeliveryIsUnreadable() async throws {
+        let item = ProvidedItem(
+            provider {
+                $0(nil, false, CocoaError(.fileReadUnknown)); return nil
+            })
+        await #expect(throws: StorageError.sourceUnreadable) {
+            try await item.withFile { _ in
+            } _: { _ in
+                Issue.record("Nothing was delivered")
+            }
+        }
+    }
+
+    /// For example a video that Photos has to download first.
+    @Test func slowDeliveryReportsProgressAndEndsWhenCancelled() async throws {
+        let source = try place.makeSource("a.txt")
+        let completion = Box<Completion?>(nil)
+        let loading = Progress(totalUnitCount: 4)
+        let item = ProvidedItem(
+            provider {
+                completion.value = $0
+                return loading
+            })
+        let parts = Box<[Double]>([])
+        let waiting = Task {
+            try await item.withFile { part in
+                parts.change { $0.append(part ?? -1) }
+            } _: { _ in
+                Issue.record("Read after the cancellation")
+            }
+        }
+        while completion.value == nil { await Task.yield() }
+        loading.completedUnitCount = 2
+        while !parts.value.contains(where: { $0 > 0 }) { await Task.yield() }
+        waiting.cancel()
+        await #expect(throws: CancellationError.self) { try await waiting.value }
+        #expect(loading.isCancelled)
+        // The other app answers although nobody waits any more.
+        completion.value?(source, false, nil)
+    }
+
+    @Test func cancellationWaitsForReading() async throws {
+        let source = try place.makeSource("a.txt")
+        let item = ProvidedItem(
+            provider {
+                $0(source, false, nil); return nil
+            })
+        let started = Gate()
+        let hasEnded = Box(false)
+        let work = Task {
+            try await item.withFile { _ in
+            } _: { _ in
+                started.open()
+                while !Task.isCancelled { await Task.yield() }
+                hasEnded.value = true
+                throw CancellationError()
+            }
+        }
+        await started.wait()
+        work.cancel()
+        await #expect(throws: CancellationError.self) { try await work.value }
+        #expect(hasEnded.value)
+    }
+
+    @Test func onlySupportedTypesAreAskedFor() async throws {
+        for type in [UTType.jpeg, .heic, .mpeg4Movie, .quickTimeMovie, .pdf, .plainText] {
+            #expect(ProvidedItem(provider(type) { _ in nil }).isSupported)
+        }
+        for type in [UTType.zip, .png, .folder, .url] {
+            let item = ProvidedItem(
+                provider(type) { _ in
+                    Issue.record("Asked for \(type)")
+                    return nil
+                })
+            #expect(!item.isSupported)
+            await #expect(throws: StorageError.unsupportedType) {
+                try await item.withFile { _ in
+                } _: { _ in
+                }
+            }
+        }
+    }
+}
