@@ -225,6 +225,30 @@ import AppKit
         }
     }
 
+    @Test func runningVideoPostponesLock() async throws {
+        try await withDefaults { defaults in
+            let clock = Clock()
+            let lock = autoLock(defaults, clock)
+            lock.registerActivity()
+            clock.now += .seconds(200)
+            lock.videoChanged(isRunning: true)
+            clock.now += .seconds(7200)
+            #expect(!lock.expireIfIdle())
+            // Paused, stalled or at the end: the whole time runs from now.
+            lock.videoChanged(isRunning: false)
+            lock.videoChanged(isRunning: false)
+            clock.now += .seconds(299)
+            #expect(!lock.expireIfIdle())
+            clock.now += .seconds(1)
+            // Too late, as any other activity.
+            lock.videoChanged(isRunning: true)
+            #expect(clock.expiredCount == 1)
+            lock.videoChanged(isRunning: false)
+            #expect(clock.expiredCount == 1)
+            #expect(lock.isWaiting)
+        }
+    }
+
     @Test func timeIsStoredAndAppliesAtOnce() async throws {
         try await withDefaults { defaults in
             let clock = Clock()

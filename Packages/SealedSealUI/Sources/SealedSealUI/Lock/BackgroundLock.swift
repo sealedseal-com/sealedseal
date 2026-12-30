@@ -53,7 +53,6 @@ public final class BackgroundLock {
         case .background:
             model.isCovered = true
             guard minutes > 0 else { return lock() }
-            model.viewer?.pause()
             if leftAt == nil { leftAt = now() }
             return startWaiting()
         case .inactive:

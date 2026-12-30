@@ -21,8 +21,11 @@ public final class AppModel {
     public private(set) var viewer: ViewerModel?
     /// Whether the settings of iPhone and iPad take the place of the main window. The Mac has a window for them.
     private(set) var isShowingSettings = false
-    /// Whether the content of the window is hidden because the app is not active.
-    public internal(set) var isCovered = false
+    /// Whether the content of the window is hidden because the app is not active. A video stops then and stays paused
+    /// after the return.
+    public internal(set) var isCovered = false {
+        didSet { if isCovered { viewer?.pause() } }
+    }
     public let service: any VaultService
     /// The part of the settings about the password and the recovery key.
     public let keys: KeySettingsModel

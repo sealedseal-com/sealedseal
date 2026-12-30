@@ -1,7 +1,8 @@
 import Foundation
 import Observation
 
-/// Locks after a time without any activity of the user. The time is a setting of this device.
+/// Locks after a time without any activity of the user. A playing video is an activity too. The time is a setting of
+/// this device.
 @MainActor @Observable
 public final class AutoLock {
     static let choices = [1, 2, 5, 10, 15, 30, 60]
@@ -25,6 +26,7 @@ public final class AutoLock {
     @ObservationIgnored private let onExpire: () -> Void
     @ObservationIgnored private var lastActivity: ContinuousClock.Instant
     @ObservationIgnored private var waiting: Task<Void, Never>?
+    @ObservationIgnored private var isVideoRunning = false
 
     /// `onExpire` is called once; the next activity starts the time again.
     public convenience init(defaults: UserDefaults = .standard, onExpire: @escaping () -> Void) {
@@ -55,6 +57,20 @@ public final class AutoLock {
         if waiting == nil { startWaiting() }
     }
 
+    /// The time does not run while a video really plays, and starts again when it stops.
+    func videoChanged(isRunning: Bool) {
+        guard isRunning != isVideoRunning else { return }
+        if isRunning {
+            // Still with the old state: a video that starts too late does not postpone the lock.
+            registerActivity()
+            isVideoRunning = true
+        } else {
+            isVideoRunning = false
+            lastActivity = now()
+            startWaiting()
+        }
+    }
+
     /// Returns whether the time is over.
     @discardableResult func expireIfIdle() -> Bool {
         guard remaining <= .zero else { return false }
@@ -64,7 +80,9 @@ public final class AutoLock {
         return true
     }
 
-    private var remaining: Duration { minute * minutes - lastActivity.duration(to: now()) }
+    private var remaining: Duration {
+        isVideoRunning ? minute * minutes : minute * minutes - lastActivity.duration(to: now())
+    }
 
     private func startWaiting() {
         waiting?.cancel()
