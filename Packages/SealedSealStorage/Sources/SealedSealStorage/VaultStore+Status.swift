@@ -143,22 +143,33 @@ extension VaultStore {
 
     /// The files whose status is `missing`, by name. Without those in the trash.
     public func itemsWithMissingContent() throws -> [CatalogEntry] {
+        try incompleteFiles().filter(\.isMissing).map(\.entry).sorted { $0.name < $1.name }
+    }
+
+    /// The number of files that are not complete on this device, although iCloud or another device has or may yet
+    /// upload the rest. Without `itemsWithMissingContent` and those in the trash.
+    public func incompleteFileCount() throws -> Int {
+        try incompleteFiles().count { !$0.isMissing }
+    }
+
+    /// Only by the database, not by the disk.
+    private func incompleteFiles() throws -> [(entry: CatalogEntry, isMissing: Bool)] {
         let catalog = try catalog()
         let database = try openDatabase()
         let files = catalog.all.filter { $0.entry.kind != .folder && !catalog.isInTrash($0.entry.id) }
         let contents = try Self.localContents(in: database)
         let contentByID = Dictionary(uniqueKeysWithValues: contents.map { ($0.id, $0) })
         let unfinished = try Self.unfinishedInCloud(files, in: database)
-        let isMissing = { (file: StoredEntry) in
-            guard let layout = file.entry.layout else { return false }
+        return files.compactMap { file in
             let content = contentByID[file.entry.id]
+            let chunkCount = content?.chunkCount ?? 0
+            guard let layout = file.entry.layout, chunkCount < layout.chunkCount else { return nil }
             var summary = StatusSummary()
             summary.add(
-                content, chunkCount: content?.chunkCount ?? 0, layout: layout,
-                cloudContent: unfinished[file.recordName], transfer: (nil, false))
-            return summary.state(isSynchronized: true) == .missing
+                content, chunkCount: chunkCount, layout: layout, cloudContent: unfinished[file.recordName],
+                transfer: (nil, false))
+            return (file.entry, summary.state(isSynchronized: true) == .missing)
         }
-        return files.filter(isMissing).map(\.entry).sorted { $0.name < $1.name }
     }
 
     /// How many chunks of a file are on this device and how many it has. A folder is `StorageError.itemNotFound`.

@@ -70,6 +70,7 @@ actor HookedVault: VaultService {
     }
     func useCurrentAccount() async throws { try await vault.useCurrentAccount() }
     func itemsWithMissingContent() async throws -> [CatalogEntry] { try await vault.itemsWithMissingContent() }
+    func incompleteFileCount() async throws -> Int { try await vault.incompleteFileCount() }
     func syncNow() async throws { try await vault.syncNow() }
     func keepsEverythingOnDevice() async -> Bool { await vault.keepsEverythingOnDevice() }
     func setKeepsEverythingOnDevice(_ keeps: Bool) async throws { try await vault.setKeepsEverythingOnDevice(keeps) }

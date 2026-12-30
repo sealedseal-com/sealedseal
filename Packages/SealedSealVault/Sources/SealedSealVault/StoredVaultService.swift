@@ -535,6 +535,11 @@ extension StoredVaultService {
         return try await mappingErrors { try await store.itemsWithMissingContent() }
     }
 
+    public func incompleteFileCount() async throws -> Int {
+        let store = try openStore()
+        return try await mappingErrors { try await store.incompleteFileCount() }
+    }
+
     /// Hands the open vault to the engine, which is made at the first use, and starts a cycle. Does nothing for a vault
     /// that is not synchronized.
     private func connect() async {
