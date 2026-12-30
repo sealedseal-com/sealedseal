@@ -69,9 +69,14 @@ extension SyncStore {
 
     /// `confirm` for the records of one request that are in `systemFields`. With the files in `contents`, by the name of
     /// the record, it does what `confirmContent` does; a file deleted meanwhile is left out.
-    public func confirm(
-        _ sent: [OutgoingRecord], systemFields: [String: Data], contents: [String: FileID] = [:]
-    ) throws {
+    ///
+    /// Returns `false` and changes nothing when the confirmations of `contents` were suspended since `suspensions` was
+    /// read: the response may then come from a zone that no longer exists. It counts as a lost one.
+    @discardableResult public func confirm(
+        _ sent: [OutgoingRecord], systemFields: [String: Data], contents: [String: FileID] = [:],
+        ifSuspensionsAre expected: Int? = nil
+    ) throws -> Bool {
+        guard contents.isEmpty || expected == nil || expected == suspensions else { return false }
         try database.transaction {
             for record in sent {
                 guard let fields = systemFields[record.name] else { continue }
@@ -86,6 +91,7 @@ extension SyncStore {
                 }
             }
         }
+        return true
     }
 
     /// The version the server returned instead of saving ours waits in the inbox. The token does not change.
