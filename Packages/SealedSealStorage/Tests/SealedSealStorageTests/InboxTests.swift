@@ -220,6 +220,25 @@ import Testing
         try await expectSame()
     }
 
+    /// The other device moved the item into the folder too, so it moved it to the trash knowingly. The record of the
+    /// item arrives before the one of the folder, or after it.
+    @Test(arguments: [true, false]) func sameMoveThereGoesToTrashWithFolder(_ itemIsFirst: Bool) async throws {
+        let source = try await sharedFolder("source")
+        let folder = try await sharedFolder("F")
+        let item = try await sharedFolder("item", in: source.id)
+        _ = try await mac.store.move(item.id, into: folder.id)
+        try await mac.store.moveToTrash(folder.id)
+        if !itemIsFirst { _ = try await mac.store.rename(item.id, to: "renamed") }
+        phone.clock.advance(by: 10)
+        _ = try await phone.store.move(item.id, into: folder.id)
+        try await syncAll()
+        for device in [mac, phone] {
+            #expect(try await device.store.item(item.id).parentID == folder.id)
+            #expect(try await device.store.trash().map(\.id) == [folder.id])
+        }
+        try await expectSame()
+    }
+
     @Test func ownTrashedSubfolderStaysInTrash() async throws {
         let folder = try await sharedFolder("F")
         let inner = try await phone.store.createFolder(named: "inner", in: folder.id)

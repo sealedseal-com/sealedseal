@@ -172,6 +172,11 @@ extension VaultStore {
     private func moveUnsentItems(
         outOf folder: FileID, state: inout InboxState, in database: Database, cipher: CatalogCipher
     ) throws {
+        // Their own records first, so that the result does not depend on the order of arrival: an item the other device
+        // has in the folder too went to the trash knowingly. The caller then does not find these records any more.
+        for stored in state.index.descendants(of: folder) {
+            try apply(stored.recordName, to: &state, in: database, cipher: cipher)
+        }
         var candidates: [(stored: StoredEntry, depth: Int)] = []
         for stored in state.index.descendants(of: folder) where stored.entry.trashedAt == nil {
             let rows = try database.rows(
