@@ -275,7 +275,7 @@ import Testing
                 windowNumber: window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: clicks, pressure: 1))
     }
 
-    @Test(arguments: [3, 600, 1197]) func pictureIsNextToPointer(x: CGFloat) async throws {
+    @Test(arguments: [3, 600, 1197]) func pictureIsNextToPointer(start: CGFloat) async throws {
         let fixture = try await Fixture()
         let view = RecordingMouseView(frame: CGRect(x: 0, y: 0, width: 1200, height: 45))
         let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: true)
@@ -285,15 +285,15 @@ import Testing
         var clicks = 0
         view.onClick = { _ in clicks += 1 }
         view.onDrag = { fixture.browser.startDrag(of: fixture.files) }
-        let press = try event(.leftMouseDown, CGPoint(x: x, y: 20))
-        let moves = try [2, 5].map { try event(.leftMouseDragged, CGPoint(x: x + $0, y: 20)) }
-        press.send(to: view, followedBy: [moves[0], try event(.leftMouseUp, CGPoint(x: x + 2, y: 20))])
+        let press = try event(.leftMouseDown, CGPoint(x: start, y: 20))
+        let moves = try [2, 5].map { try event(.leftMouseDragged, CGPoint(x: start + $0, y: 20)) }
+        press.send(to: view, followedBy: [moves[0], try event(.leftMouseUp, CGPoint(x: start + 2, y: 20))])
         #expect(view.frames.isEmpty && clicks == 1)
         press.send(to: view, followedBy: moves)
         #expect(view.frames.count == 3 && clicks == 1)
         for frame in view.frames {
             // The view is flipped, so the pointer is 25 points below its top.
-            #expect(frame.origin == CGPoint(x: x + 10, y: 35))
+            #expect(frame.origin == CGPoint(x: start + 10, y: 35))
             #expect((10...100).contains(frame.width) && (10...100).contains(frame.height))
         }
     }
