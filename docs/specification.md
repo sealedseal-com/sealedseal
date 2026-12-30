@@ -156,6 +156,8 @@ Everything is displayed from memory; no readable form is ever written to disk.
 
 **Damaged video:** the healthy part plays and a message says that a part of the file is damaged. The player skips the time that depends on the damaged data, up to the next key frame. A chunk that fails authentication is never used. When the index of the video is damaged, nothing can be played and only a message is shown.
 
+**Video that does not play now:** the app says that a file is damaged only when a chunk failed authentication or the content cannot be decoded. When the player gives up for another reason, for example because the device plays no sound at the moment, the video stays open at its place, and a message asks to check the sound output and offers to try again. While content is on its way from iCloud, the app waits for it, however long it takes, and shows no such message.
+
 ### Importing into the vault
 
 - iPhone and iPad: pick from Photos, pick from Files, and a "Save to vault" item in other apps' share sheet.

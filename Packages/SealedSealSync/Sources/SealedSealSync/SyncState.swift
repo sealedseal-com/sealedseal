@@ -52,6 +52,9 @@ public struct SyncState: Sendable, Equatable {
     /// Files being downloaded to be kept on this device, in percent up to 99. What readers ask for is not here.
     public internal(set) var downloadProgress: [FileID: Int] = [:]
 
+    /// Grows with every chunk stored only for a reader. It changes where the content of the file is, and nothing else here
+    /// tells it.
+    public internal(set) var contentVersion = 0
     /// Grows with every page of thumbnails that arrived.
     public internal(set) var thumbnailVersion = 0
     /// About the password and the recovery key.
@@ -230,6 +233,7 @@ final class StatePublisher: Sendable {
     func setDownload(_ part: Double?, of index: Int, in id: FileID) { changeDownload(id) { $0.running[index] = part } }
 
     func finishDownload(of index: Int, in id: FileID) {
+        publish { if $0.downloads[id] == nil { $0.state.contentVersion += 1 } }
         changeDownload(id) {
             $0.running[index] = nil
             $0.confirmed.insert(index)

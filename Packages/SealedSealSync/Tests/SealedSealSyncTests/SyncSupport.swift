@@ -15,9 +15,25 @@ private struct FixedThumbnail: ThumbnailRendering {
 }
 
 final class TestClock: Sendable {
+    private struct Hold { var (isOn, stopsVault) = (false, false) }
+
     private let time = Mutex(Date(timeIntervalSince1970: 1_800_000_000))
-    var now: Date { time.withLock { $0 } }
+    private let hold = Mutex(Hold())
+
+    var now: Date {
+        while hold.withLock({
+            $0.stopsVault = $0.isOn
+            return $0.isOn
+        }) { usleep(1000) }
+        return time.withLock { $0 }
+    }
+
     func advance(by seconds: Double) { time.withLock { $0 += seconds } }
+
+    /// Until `release`, a vault that asks for the time stops there, as during other long work.
+    func holdVault() { hold.withLock { $0.isOn = true } }
+    func release() { hold.withLock { $0.isOn = false } }
+    var stopsVault: Bool { hold.withLock { $0.stopsVault } }
 }
 
 /// The temporary directory with the vault of each device, all with the same key.
@@ -123,12 +139,12 @@ struct Device: Sendable {
         }
     }
 
-    /// Nothing is left to do and nothing is wrong. How many thumbnails have arrived does not matter.
+    /// Nothing is left to do and nothing is wrong. How much has arrived does not matter.
     var isSettled: Bool {
         get async throws {
             var expected = SyncState()
             let state = try await state
-            expected.thumbnailVersion = state.thumbnailVersion
+            (expected.thumbnailVersion, expected.contentVersion) = (state.thumbnailVersion, state.contentVersion)
             return state == expected
         }
     }

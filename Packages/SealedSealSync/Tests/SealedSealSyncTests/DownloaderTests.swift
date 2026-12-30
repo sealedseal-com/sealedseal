@@ -88,6 +88,24 @@ final class Gate: Sendable {
         #expect(try await phone.state.downloadProgress.isEmpty)
     }
 
+    /// The viewer shows where the content is, and a video that is only played has no progress.
+    @Test func chunksForReaderAreAnnounced() async throws {
+        let (phone, files) = try await phone(files: [("a.mov", 3), ("b.mov", 2)])
+        let before = try await phone.state
+        #expect(before.contentVersion == 0)
+        for index in 0..<3 {
+            try await phone.engine.requestChunks([index], of: files[0].id, priority: .playback)
+            #expect(try await phone.state.contentVersion == index + 1)
+        }
+        await phone.engine.waitUntilIdle()
+        #expect(try await phone.vault.status(of: files[0].id).state == .onDevice)
+        #expect(try await phone.isSettled)
+        // Those have a progress.
+        try await phone.vault.pin(files[1].id)
+        await phone.sync()
+        #expect(try await phone.state.contentVersion == 3)
+    }
+
     @Test func downloadResumesAfterRestart() async throws {
         let (phone, files) = try await phone(files: [("a.txt", 8)], configuration: oneAtOnce())
         try await phone.vault.pin(files[0].id)

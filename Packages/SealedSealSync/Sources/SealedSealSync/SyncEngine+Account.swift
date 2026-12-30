@@ -60,7 +60,7 @@ extension SyncEngine {
             return false
         }
         try await store.adoptZones(found)
-        suspensions = await store.suspensions
+        suspensions = try await store.suspensions
         return true
     }
 }

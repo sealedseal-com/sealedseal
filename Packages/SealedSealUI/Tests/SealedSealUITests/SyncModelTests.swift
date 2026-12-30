@@ -139,6 +139,25 @@ import Testing
         #expect(browser.shownRows.isEmpty)
     }
 
+    /// Of a video that is only played, so there is no progress and the sync has nothing to do.
+    @Test func contentLoadedForReaderIsShown() async throws {
+        let service = InMemoryVaultService(password: password)
+        let fixture = try await makeFixture(service)
+        let (model, browser, file) = (fixture.model, fixture.browser, fixture.file)
+        await service.setState(.inCloudOnly, of: file)
+        service.setSyncState(state { _ in })
+        await browser.open(file)
+        let viewer = try #require(model.viewer)
+        await viewer.load()
+        browser.rowAppeared(file)
+        await wait { model.sync.status == .synchronized && viewer.status?.state == .inCloudOnly }
+        for (version, expected) in [ItemState.partial, .onDevice].enumerated() {
+            await service.setState(expected, of: file)
+            service.setSyncState(state { $0.contentVersion = version + 1 })
+            await wait { viewer.status?.state == expected && browser.statuses[file]?.state == expected }
+        }
+    }
+
     @Test func fileDeletedElsewhereClosesViewer() async throws {
         let service = InMemoryVaultService(password: password)
         let fixture = try await makeFixture(service)

@@ -1,7 +1,9 @@
 import AVFoundation
+import AudioToolbox
 import Combine
 import Observation
 import SealedSealCore
+import VideoToolbox
 
 /// The loader is made before the model that wants to know about the damage.
 @MainActor
@@ -20,6 +22,9 @@ final class VideoPlayerModel {
     /// Whether the video really moves on.
     private(set) var isRunning = false
     private(set) var isDamaged = false
+    /// The player gave up although nothing is wrong with the file, for example because the Mac plays no sound now.
+    /// The video stays open at its place and `togglePlayback()` tries again, also when it has never been ready.
+    private(set) var isStuck = false
     /// Seconds; during a seek already the target.
     private(set) var time = 0.0
     private(set) var duration = 0.0
@@ -32,6 +37,7 @@ final class VideoPlayerModel {
     @ObservationIgnored private let onFailure: @MainActor (any Error) -> Void
     @ObservationIgnored private let layout: ChunkLayout?
     @ObservationIgnored private var subscriptions: Set<AnyCancellable> = []
+    @ObservationIgnored private var itemSubscriptions: Set<AnyCancellable> = []
     @ObservationIgnored private var timeObserver: Any?
     /// Until the last of the requested seeks ends.
     @ObservationIgnored private(set) var isSeeking = false
@@ -41,17 +47,30 @@ final class VideoPlayerModel {
     /// Stopped before the damaged end; `time` is then the end, although the player may stand well before it.
     @ObservationIgnored private var isAtDamagedEnd = false
     @ObservationIgnored private var damagedChunks: Set<Int> = []
+    /// Those whose gap was looked for in the current item.
+    @ObservationIgnored private var examinedChunks: Set<Int> = []
     /// Times that cannot be shown because of the damage.
     @ObservationIgnored private(set) var gaps: [Range<Double>] = []
     @ObservationIgnored private var gapObservers: [Any] = []
     @ObservationIgnored private var stall: Task<Void, Never>?
+    /// Where playback was started or moved to by the last seek; `nil` when it should not run.
+    @ObservationIgnored private var startedAt: Double?
+    /// The player takes over a new item only after a while, and until then `currentItem` is another one.
+    @ObservationIgnored private var item: AVPlayerItem?
+    @ObservationIgnored private let makeItem: @MainActor (AVAsset) -> AVPlayerItem
+    /// Until the content that the player did not wait for arrives.
+    @ObservationIgnored private var lateContent: Task<Void, Never>?
 
-    /// `onFailure` gets an error of the vault, or `ViewerProblem.unreadable` when the player refuses the video.
-    /// It may be called more than once. Damage is a failure only when nothing of the video can be played.
+    /// `onFailure` gets an error of the vault, `ViewerProblem.unreadable` when the content cannot be decoded, or
+    /// `ViewerProblem.notPlayable` when the player refuses the video for another reason. It may be called more than
+    /// once. Damage is a failure only when nothing of the video can be played.
     init(
-        reader: any ContentReader, player: AVPlayer = AVPlayer(), onFailure: @escaping @MainActor (any Error) -> Void
+        reader: any ContentReader, player: AVPlayer = AVPlayer(),
+        makeItem: @escaping @MainActor (AVAsset) -> AVPlayerItem = { AVPlayerItem(asset: $0) },
+        onFailure: @escaping @MainActor (any Error) -> Void
     ) {
         self.player = player
+        self.makeItem = makeItem
         self.onFailure = onFailure
         layout = reader.entry.layout
         let damage = DamageReport()
@@ -60,25 +79,11 @@ final class VideoPlayerModel {
             onFailure: { error in DispatchQueue.main.async { onFailure(error) } })
         // The picture must not go to another device. There is no AirPlay button either.
         player.allowsExternalPlayback = false
-        let item = AVPlayerItem(asset: loader.makeAsset())
-        item.publisher(for: \.status).receive(on: DispatchQueue.main).sink { [weak self, weak item] status in
-            MainActor.assumeIsolated {
-                if status == .failed { self?.itemDidFail() }
-                guard status == .readyToPlay, let self, let seconds = item?.duration.seconds else { return }
-                self.duration = seconds.isFinite ? seconds : 0
-                self.isReady = true
-                if !self.gaps.isEmpty, self.healthyTime(from: 0) >= self.duration { return self.itemDidFail() }
-                self.leaveGap()
-            }
-        }.store(in: &subscriptions)
-        NotificationCenter.default.publisher(for: AVPlayerItem.failedToPlayToEndTimeNotification, object: item)
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in MainActor.assumeIsolated { self?.itemDidFail() } }
-            .store(in: &subscriptions)
         player.publisher(for: \.timeControlStatus).receive(on: DispatchQueue.main).sink { [weak self] status in
             MainActor.assumeIsolated {
                 self?.isPlaying = status != .paused
                 self?.isRunning = status == .playing
+                self?.checkGivenUp()
                 self?.watchStall()
             }
         }.store(in: &subscriptions)
@@ -86,20 +91,60 @@ final class VideoPlayerModel {
             forInterval: CMTime(value: 1, timescale: 4), queue: .main
         ) { [weak self] now in
             MainActor.assumeIsolated {
-                guard let self, !self.isSeeking, !self.isAtDamagedEnd else { return }
+                // An item opened again starts at zero, but the video continues at its place.
+                guard let self, self.isReady, !self.itemHasFailed, !self.isSeeking, !self.isAtDamagedEnd
+                else { return }
                 self.time = now.seconds
                 self.leaveGap()
             }
         }
-        player.replaceCurrentItem(with: item)
         damage.onChunk = { [weak self] in self?.chunkIsDamaged($0) }
+        openItem()
+    }
+
+    /// Such an item never plays again and may not even end a seek. Only a new one helps.
+    private var itemHasFailed: Bool { item?.status == .failed }
+
+    private func openItem() {
+        let item = makeItem(loader.makeAsset())
+        itemSubscriptions = []
+        // The search in the previous item may have ended without a result.
+        examinedChunks = []
+        self.item = item
+        item.publisher(for: \.status).receive(on: DispatchQueue.main).sink { [weak self, weak item] status in
+            MainActor.assumeIsolated {
+                guard let self, let item else { return }
+                if status == .failed { self.itemDidFail(item.error) }
+                if status == .readyToPlay { self.itemIsReady(item) }
+            }
+        }.store(in: &itemSubscriptions)
+        NotificationCenter.default.publisher(for: AVPlayerItem.failedToPlayToEndTimeNotification, object: item)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] notification in
+                let error = notification.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? any Error
+                MainActor.assumeIsolated { self?.itemDidFail(error) }
+            }
+            .store(in: &itemSubscriptions)
+        player.replaceCurrentItem(with: item)
+    }
+
+    private func itemIsReady(_ item: AVPlayerItem) {
+        duration = item.duration.seconds.isFinite ? item.duration.seconds : 0
+        isReady = true
+        if !gaps.isEmpty, healthyTime(from: 0) >= duration { return itemDidFail(nil) }
+        // Only an item opened again starts elsewhere than at the beginning, or plays at once.
+        if time > 0 || playsAfterSeek { seek(to: time) }
+        leaveGap()
     }
 
     /// Stops playback and releases everything the player holds in memory.
     func close() {
         loader.close()
         subscriptions = []
+        itemSubscriptions = []
         stall?.cancel()
+        lateContent?.cancel()
+        startedAt = nil
         for observer in gapObservers + [timeObserver].compactMap(\.self) { player.removeTimeObserver(observer) }
         gapObservers = []
         timeObserver = nil
@@ -107,22 +152,37 @@ final class VideoPlayerModel {
         playsAfterSeek = false
         player.pause()
         player.replaceCurrentItem(with: nil)
+        item = nil
         isReady = false
         isPlaying = false
         isRunning = false
+        isStuck = false
     }
 
     func pause() {
         playsAfterSeek = false
+        startedAt = nil
         player.pause()
     }
 
     func togglePlayback() {
-        guard isReady else { return }
+        guard isReady || isStuck else { return }
+        if isStuck, itemHasFailed {
+            if time >= end - 0.1 { seek(to: 0) }
+            return openAgain()
+        }
         if isPlaying || playsAfterSeek { return pause() }
         if time >= end - 0.1 { seek(to: 0) }
         // A player that is still at the end would stop again at once.
-        if isSeeking { playsAfterSeek = true } else { player.play() }
+        if isSeeking { playsAfterSeek = true } else { play() }
+    }
+
+    private func play() {
+        lateContent?.cancel()
+        lateContent = nil
+        isStuck = false
+        startedAt = player.currentTime().seconds
+        player.play()
     }
 
     func skip(by seconds: Double) { seek(to: time + seconds) }
@@ -130,12 +190,16 @@ final class VideoPlayerModel {
     /// While one seek runs, only the last of the newer ones is remembered. Otherwise dragging the slider would cancel
     /// every seek before it shows a picture.
     func seek(to seconds: Double) {
-        guard isReady else { return }
+        guard isReady || isStuck else { return }
         let target = healthyTime(from: min(max(seconds, 0), duration))
         time = target
         // The player would wait forever for the damaged end.
         isAtDamagedEnd = target >= duration && end < duration
         if isAtDamagedEnd { return pause() }
+        // The new item starts there.
+        if itemHasFailed { return }
+        // Playback that ended or was paused by the system does not go on after the seek.
+        if !isSeeking, lateContent == nil, player.timeControlStatus == .paused { startedAt = nil }
         // In a damaged video the running seek may never end.
         guard !isSeeking || isDamaged else {
             nextSeek = target
@@ -155,27 +219,110 @@ final class VideoPlayerModel {
                     self.seek(to: next)
                 } else if self.playsAfterSeek {
                     self.playsAfterSeek = false
-                    self.player.play()
+                    self.play()
+                } else if self.startedAt != nil {
+                    self.startedAt = self.player.currentTime().seconds
+                    // It may have given up during the seek.
+                    self.checkGivenUp()
                 }
                 self.watchStall()
             }
         }
     }
 
-    // MARK: Damage
+    // MARK: Failures
 
-    private func itemDidFail() {
-        if let chunk = damagedChunks.min() {
+    /// Only a chunk that was refused or content that cannot be decoded is a damage. The user could delete a healthy
+    /// file because of a wrong message.
+    private func itemDidFail(_ error: (any Error)?) {
+        if let error, VideoFailure.isTimeout(error) {
+            openAgain()
+        } else if let error, VideoFailure.isWithoutSound(error) {
+            if itemHasFailed { giveUpItem() } else { giveUp() }
+        } else if let chunk = damagedChunks.min() {
             onFailure(VaultError.contentDamaged(chunk: chunk))
-        } else {
+        } else if let error, VideoFailure.isUndecodable(error) {
             onFailure(ViewerProblem.unreadable)
+        } else if itemHasFailed {
+            onFailure(ViewerProblem.notPlayable)
+        } else {
+            giveUp()
         }
     }
 
-    private func chunkIsDamaged(_ chunk: Int) {
-        guard let layout, let asset = player.currentItem?.asset as? AVURLAsset, damagedChunks.insert(chunk).inserted
+    /// The player does not always report that it gave up; it may only pause. The system also pauses a running video,
+    /// for example during a call, so this holds only for one that has not moved since its start. A failed item reports
+    /// its reason itself.
+    private func checkGivenUp() {
+        let now = player.currentTime().seconds
+        guard let startedAt, !isSeeking, !itemHasFailed, player.timeControlStatus == .paused,
+            abs(now - startedAt) < 0.01, now < end - 0.1
         else { return }
+        giveUp()
+    }
+
+    private func giveUp() {
+        // The second report of the same.
+        guard startedAt != nil, lateContent == nil else { return }
+        guard loader.isReading else {
+            startedAt = nil
+            isStuck = true
+            return
+        }
+        // Not the fault of the player: the content is still on its way from iCloud.
+        afterReading { if $0.startedAt != nil { $0.play() } }
+    }
+
+    /// As `giveUp()`, but the item has failed, maybe before it was ready or playback started. The next try needs a new
+    /// one; it is not made before the user asks for it, because it could fail again and again.
+    private func giveUpItem() {
+        leaveItem()
+        playsAfterSeek = false
+        startedAt = nil
+        isStuck = true
+    }
+
+    /// Continues with a new item at the same place. The player waits only about 18 seconds for the index of the video,
+    /// and a slow connection may need more. What has arrived meanwhile is on this device.
+    private func openAgain() {
+        leaveItem()
+        isReady = false
+        playsAfterSeek = playsAfterSeek || startedAt != nil || isStuck
+        startedAt = nil
+        isStuck = false
+        // Otherwise the player could start the new item by itself.
+        player.pause()
+        afterReading { $0.openItem() }
+    }
+
+    /// Expects nothing more from the current item: no other report, no end of a seek.
+    private func leaveItem() {
+        itemSubscriptions = []
+        lateContent?.cancel()
+        lateContent = nil
+        stall?.cancel()
+        isSeeking = false
+        nextSeek = nil
+        seekNumber += 1
+    }
+
+    private func afterReading(_ body: @escaping @MainActor (VideoPlayerModel) -> Void) {
+        lateContent?.cancel()
+        lateContent = Task { [weak self, loader] in
+            await loader.finishReading()
+            guard !Task.isCancelled, let self else { return }
+            self.lateContent = nil
+            body(self)
+        }
+    }
+
+    // MARK: Damage
+
+    private func chunkIsDamaged(_ chunk: Int) {
+        damagedChunks.insert(chunk)
         isDamaged = true
+        guard let layout, let asset = item?.asset as? AVURLAsset, examinedChunks.insert(chunk).inserted
+        else { return }
         Task { [weak self] in
             // Does not finish before the player has the index of the video.
             if let gap = await VideoDamage.gap(from: layout.plaintextRange(ofChunk: chunk), in: asset) {
@@ -197,9 +344,9 @@ final class VideoPlayerModel {
     }
 
     private func add(_ gap: Range<Double>) {
-        guard timeObserver != nil else { return }
+        guard timeObserver != nil, !gaps.contains(gap) else { return }
         gaps.append(gap)
-        if isReady, healthyTime(from: 0) >= duration { return itemDidFail() }
+        if isReady, healthyTime(from: 0) >= duration { return itemDidFail(nil) }
         // The periodic observer alone would come late.
         let start = NSValue(time: CMTime(seconds: gap.lowerBound, preferredTimescale: 600))
         gapObservers.append(
@@ -232,4 +379,28 @@ final class VideoPlayerModel {
             }
         }
     }
+}
+
+/// What an error of the player says about the file.
+enum VideoFailure {
+    private static let undecodable: [AVError.Code] = [
+        .fileFormatNotRecognized, .fileFailedToParse, .failedToParse, .decodeFailed, .undecodableMediaData,
+    ]
+
+    static func isUndecodable(_ error: any Error) -> Bool {
+        guard let code = (error as? AVError)?.code, undecodable.contains(code) else { return false }
+        // The decoder of the system, which all apps share, gives up now and then on a busy device.
+        return cause(of: error) != kVTVideoDecoderMalfunctionErr
+    }
+
+    /// The device plays no sound at the moment, for example a Mac with a closed lid.
+    static func isWithoutSound(_ error: any Error) -> Bool { cause(of: error) == kAudioQueueErr_CannotStart }
+
+    private static func cause(of error: any Error) -> OSStatus? {
+        let cause = (error as NSError).userInfo[NSUnderlyingErrorKey] as? NSError
+        return cause?.domain == NSOSStatusErrorDomain ? cause.flatMap { OSStatus(exactly: $0.code) } : nil
+    }
+
+    /// The content did not come in time.
+    static func isTimeout(_ error: any Error) -> Bool { (error as? URLError)?.code == .timedOut }
 }

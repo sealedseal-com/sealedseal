@@ -56,8 +56,6 @@ public actor SyncStore {
     let database: Database
     let fileSystem: any FileSystem
     let chunks: ChunkStore
-    /// How many times confirmations were suspended or lost, for `confirm`.
-    public internal(set) var suspensions = 0
     /// How many times this header, as sealed data, was handed out to be sent. For `cancelPendingHeader`.
     var headerSends: (header: Data, count: Int) = (Data(), 0)
 
@@ -102,10 +100,14 @@ public actor SyncStore {
         try value(of: Self.tokenKey(zone))
     }
 
+    /// How many times confirmations were suspended or lost. To be read before iCloud is asked: whatever stores its answer
+    /// as confirmed takes this number and stores nothing when it is another one by then.
+    public var suspensions: Int { get throws { try Suspensions.count(in: database) } }
+
     /// Forgets that the confirmations hold now, for example after signing out. The confirmations themselves stay.
     public func suspendConfirmations() throws {
-        suspensions += 1
         try database.transaction {
+            try Suspensions.add(in: database)
             // What iCloud has of these is known only from the check.
             let isLosing = try !database.rows("SELECT 1 FROM contents WHERE uploaded = 0 AND checked = 1 LIMIT 1")
                 .isEmpty
@@ -121,8 +123,8 @@ public actor SyncStore {
     /// The identifier of the zone stays, so it is not taken for a zone that never existed and created again without a
     /// decision of the user.
     public func zoneLost(_ zone: CloudZone) throws {
-        suspensions += 1
         try database.transaction {
+            try Suspensions.add(in: database)
             try drop(zone)
             if zone != .thumbnails { try VaultStore.setLossState(.lost, in: database) }
         }

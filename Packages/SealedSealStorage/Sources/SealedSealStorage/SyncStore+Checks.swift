@@ -30,6 +30,31 @@ enum LossState: UInt8 {
     case unchecked
 }
 
+/// Counts the suspensions of the confirmations. In the database, because `VaultStore` stores chunks from iCloud over a
+/// connection of its own, and only one transaction makes the comparison and the write inseparable.
+///
+/// All to be called in a transaction.
+enum Suspensions {
+    private static let key = "suspensions"
+
+    static func count(in database: Database) throws -> Int {
+        let rows = try database.rows("SELECT value FROM meta WHERE key = ?", [.text(key)])
+        return SyncStore.data(rows.first?.first).flatMap { String(bytes: $0, encoding: .utf8) }.flatMap { Int($0) } ?? 0
+    }
+
+    static func add(in database: Database) throws {
+        let count = try count(in: database) + 1
+        try database.run(
+            "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", [.text(key), .blob(Data(String(count).utf8))])
+    }
+
+    /// Throws `CancellationError` when the answer to be stored may come from a zone or an account that no longer counts.
+    /// `nil` is for an answer that cannot be late.
+    static func check(_ expected: Int?, in database: Database) throws {
+        if let expected, try count(in: database) != expected { throw CancellationError() }
+    }
+}
+
 // `contents` with `uploaded = 0` and `checked = 1` means: iCloud has all chunks except those that are on this device with
 // `uploaded = 0`. So a file can be completed also by a device that does not have all of it.
 
@@ -42,8 +67,8 @@ extension SyncStore {
     ///
     /// Returns whether something has to be sent now.
     public func finishCheck(_ results: [CheckResult], ifSuspensionsAre expected: Int) throws -> Bool {
-        guard expected == suspensions else { throw CancellationError() }
-        return try database.transaction {
+        try database.transaction {
+            try Suspensions.check(expected, in: database)
             var needsSending = false
             for result in results where try store(result) { needsSending = true }
             return needsSending
@@ -52,8 +77,8 @@ extension SyncStore {
 
     /// To be called when `finishCheck` has got all of `VaultStore.contentsToCheck`.
     public func finishAllChecks(ifSuspensionsAre expected: Int) throws {
-        guard expected == suspensions else { throw CancellationError() }
         try database.transaction {
+            try Suspensions.check(expected, in: database)
             guard try VaultStore.lossState(in: database) == .unchecked else { return }
             try VaultStore.setLossState(nil, in: database)
             // All files have been checked, so these are folders and what was deleted.
@@ -75,8 +100,8 @@ extension SyncStore {
     /// Forgets the zones with all that was confirmed in them, by a decision of the user. With `account` the vault belongs
     /// to that one and its next cycle is a first one; without it the vault is only on this device.
     public func leaveCloud(for account: String?) throws {
-        suspensions += 1
         try database.transaction {
+            try Suspensions.add(in: database)
             for zone in CloudZone.allCases { try drop(zone) }
             try database.run("DELETE FROM meta WHERE key LIKE 'zone.%' OR key LIKE 'token.%' OR key = 'account'")
             try database.run("DELETE FROM outbox WHERE kind = 'header'")

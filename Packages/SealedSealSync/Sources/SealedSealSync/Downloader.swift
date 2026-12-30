@@ -271,16 +271,17 @@ extension SyncEngine {
         // Stored since somebody asked for it.
         if try await store.isLocal(chunk.index, of: chunk.file) { return }
         try await checkFreeSpace(for: load)
-        let suspensions = await store.suspensions
+        let suspensions = try await currentSuspensions()
         let file = try await loadFile(load)
         // What was not moved into the vault.
         defer { try? FileManager.default.removeItem(at: file) }
-        // It would be stored as content that is safely in iCloud, which nobody knows now.
-        guard await store.suspensions == suspensions else { throw CancellationError() }
+        // Not compared here: the vault may be busy, and until it stores the chunk everything may change.
         if let vault, load.isRequested || downloadState.isRequested(chunk) {
-            try await vault.storeRequested(file, index: chunk.index, of: chunk.file)
+            try await vault.storeRequested(
+                file, index: chunk.index, of: chunk.file, ifSuspensionsAre: suspensions)
         } else {
-            try await store.storeDownloaded(file, index: chunk.index, of: chunk.file)
+            try await store.storeDownloaded(
+                file, index: chunk.index, of: chunk.file, ifSuspensionsAre: suspensions)
         }
     }
 

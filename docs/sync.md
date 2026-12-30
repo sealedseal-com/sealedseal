@@ -52,6 +52,8 @@ A device that downloaded the file has each chunk from iCloud, so it needs no con
 
 Each answer of iCloud counts only when the account is still the one of the vault afterwards; when the device asks which chunks are there, also the zones must be the same. Otherwise nothing is stored and the next cycle finds out what changed. What was sent into another account in that moment is sent again after the return.
 
+An answer may also wait on this device, for example while the vault is busy, and the sync may stop or a zone may be lost meanwhile. So the vault counts how many times the confirmations were suspended or lost. The number is read before iCloud is asked and compared in the same transaction that stores the answer, for sent and downloaded chunks, entries, thumbnails and deletions. When it is another one, nothing is stored and the chunk or the record waits to be transferred again.
+
 When a chunk that is missing in iCloud is not on this device either, the device checks everything once more and marks the file as incomplete. Another device that has the file then completes it.
 
 The confirmation belongs to the account and the zones in which it arose:

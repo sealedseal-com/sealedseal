@@ -74,7 +74,7 @@ import Testing
     @Test func lateAnswerIsNotStored() async throws {
         let file = try await confirmedFile("a.pdf")
         try await sync.suspendConfirmations()
-        let before = await sync.suspensions
+        let before = try await sync.suspensions
         let results = try await store.contentsToCheck().map {
             CheckResult(item: $0, missingChunks: [], hasEntry: true)
         }

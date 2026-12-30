@@ -114,6 +114,9 @@ public struct ViewerView: View {
             VStack(spacing: 12) {
                 Image(systemName: "exclamationmark.triangle").font(.system(size: 28))
                 Text(problem.message).multilineTextAlignment(.center)
+                if problem.canTryAgain {
+                    Button(.common("Try Again")) { Task { await model.load() } }.buttonStyle(.themeSecondary)
+                }
             }
             .foregroundStyle(Theme.Colors.textSecondary)
             .padding(40)

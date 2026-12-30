@@ -185,7 +185,7 @@ public actor SyncEngine {
 
     private func runCycle() async throws {
         refused = []
-        suspensions = await store.suspensions
+        suspensions = try await store.suspensions
         publisher.update { ($0.phase, $0.failure) = (.fetching, nil) }
         // Otherwise it has stopped the transfers too.
         guard try await checkAccount(), try await checkZones() else { return }
@@ -239,7 +239,7 @@ public actor SyncEngine {
 
     /// An upload may find out during the cycle that the account or a zone is gone. The next cycle starts by checking them.
     private func checkNotSuspended() async throws {
-        if await store.suspensions != suspensions { throw CancellationError() }
+        if try await store.suspensions != suspensions { throw CancellationError() }
     }
 
     /// Repeats the request while waiting can help, and shows why it waits.
@@ -416,10 +416,7 @@ extension SyncEngine {
 
     func send(_ records: [OutgoingRecord], completing contents: [String: FileID] = [:]) async throws {
         let confirmed = try await deliver(records)
-        guard
-            try await store.confirm(
-                records, systemFields: confirmed, contents: contents, ifSuspensionsAre: suspensions)
-        else { throw CancellationError() }
+        try await store.confirm(records, systemFields: confirmed, contents: contents, ifSuspensionsAre: suspensions)
         let completed = contents.filter { confirmed[$0.key] != nil }.map(\.value)
         guard !completed.isEmpty else { return }
         publisher.end(completed)
@@ -438,7 +435,8 @@ extension SyncEngine {
             if records.isEmpty {
                 position = last.sequence
             } else {
-                try await store.confirm(records, systemFields: try await save(records, in: .thumbnails).saved)
+                let saved = try await save(records, in: .thumbnails).saved
+                try await store.confirm(records, systemFields: saved, ifSuspensionsAre: suspensions)
             }
         }
     }
@@ -449,7 +447,8 @@ extension SyncEngine {
             if names.isEmpty { return }
             try await delete(names.map(\.name), in: .thumbnails)
             try await store.confirm(
-                names, systemFields: Dictionary(uniqueKeysWithValues: names.map { ($0.name, Data()) }))
+                names, systemFields: Dictionary(uniqueKeysWithValues: names.map { ($0.name, Data()) }),
+                ifSuspensionsAre: suspensions)
         }
     }
 
