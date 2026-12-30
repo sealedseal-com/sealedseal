@@ -163,23 +163,12 @@ extension VaultBrowser {
 
     /// What a lock would hide from the user. A running import adds the rest when it ends.
     var unreportedFileCount: Int {
-        var count = 0
+        var count = notImportedCount
         if importProgress != nil, isImportInterrupted { count += importQueue.count }
         if let failures = importOutcome?.failures, failures.contains(where: { $0.error == .importInterrupted }) {
             count += failures.count
         }
-        if case .filesNotImported(let earlier) = problem { count += earlier }
         return count
-    }
-
-    /// Says after the unlock what the lock has hidden.
-    func reportFilesNotImported(count: Int) {
-        guard !isLocked, count > 0 else { return }
-        if case .filesNotImported(let earlier) = problem {
-            problem = .filesNotImported(count: earlier + count)
-        } else {
-            problem = .filesNotImported(count: count)
-        }
     }
 
     /// Ends the question after an import; the originals stay where they are.

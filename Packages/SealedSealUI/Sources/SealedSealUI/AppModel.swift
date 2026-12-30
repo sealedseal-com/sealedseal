@@ -186,7 +186,7 @@ public final class AppModel {
             onLocked: { [weak self] in self?.beginLocking(isByHand: true) })
         browser.backgroundImport = backgroundImport
         browser.onUnreportedFiles = { [weak self] in self?.addUnreportedFiles($0) }
-        browser.reportFilesNotImported(count: unreportedFileCount)
+        browser.notImportedCount = unreportedFileCount
         unreportedFileCount = 0
         phase = .unlocked(browser)
         keys.vaultDidOpen()
@@ -197,7 +197,7 @@ public final class AppModel {
     /// The import may end only after the next unlock.
     private func addUnreportedFiles(_ count: Int) {
         if case .unlocked(let browser) = phase, !browser.isLocked {
-            browser.reportFilesNotImported(count: count)
+            browser.notImportedCount += count
         } else {
             unreportedFileCount += count
         }

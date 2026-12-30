@@ -25,8 +25,6 @@ public enum BrowserProblem: Equatable, Sendable {
     case vault(VaultError)
     /// These original files stayed where they were after an import.
     case originalsKept(count: Int)
-    /// An import stopped in the background and the vault locked before the user saw the list of these files.
-    case filesNotImported(count: Int)
 }
 
 /// The state of the main window: the folder tree, the open folder or the trash, the selection and the actions.
@@ -54,6 +52,9 @@ public final class VaultBrowser {
     public private(set) var cursor: FileID?
     public private(set) var isLocked = false
     public var problem: BrowserProblem?
+    /// Files of an import that stopped in the background before a lock hid their list. Not a `problem`, which another
+    /// error may replace before the user has read it; only the user's confirmation sets it to zero.
+    var notImportedCount = 0
 
     public internal(set) var importProgress: ImportProgress?
     /// The finished import waiting for the user's decision about the originals.
@@ -307,6 +308,7 @@ public final class VaultBrowser {
         importProgress = nil
         importOutcome = nil
         problem = nil
+        notImportedCount = 0
         folders = []
         items = []
         usage = nil

@@ -252,15 +252,20 @@ import Testing
 
         backgroundImport.sceneChanged(to: .active)
         let next = try await unlock()
-        #expect(next.problem == .filesNotImported(count: 2) && next.importOutcome == nil)
+        #expect(next.notImportedCount == 2 && next.importOutcome == nil)
         #expect(model.unreportedFileCount == 0)
+        // Another error must not replace the message.
+        await service.setFailure(.storage(code: 5), for: .children)
+        await next.reload()
+        #expect(next.problem == .vault(.storage(code: 5)) && next.notImportedCount == 2)
+        await service.setFailure(nil, for: .children)
         // Another lock before the user has confirmed the message.
         await model.lock()
         let last = try await unlock()
-        #expect(last.problem == .filesNotImported(count: 2))
-        last.problem = nil
+        #expect(last.notImportedCount == 2)
+        last.notImportedCount = 0
         await model.lock()
-        #expect(try await unlock().problem == nil)
+        #expect(try await unlock().notImportedCount == 0)
     }
 
     /// Only an import that stopped in the background is reported; one that a lock ended is not, as before.
@@ -271,12 +276,12 @@ import Testing
         await importing.value
         #expect(model.unreportedFileCount == 0)
         let browser = try await unlock()
-        #expect(browser.problem == nil)
+        #expect(browser.notImportedCount == 0)
         let missing = directory.appending(path: "missing.txt")
         await browser.importFiles([missing], into: nil)
         #expect(browser.importOutcome?.failures.count == 1)
         await model.lock()
-        #expect(try await unlock().problem == nil)
+        #expect(try await unlock().notImportedCount == 0)
     }
 
     @Test(arguments: [false, true]) func importStartedInBackgroundNeedsTimeToo(isRefused: Bool) async throws {
