@@ -147,13 +147,17 @@ public actor VaultStore {
         for stored in entries { index.upsert(stored) }
     }
 
-    /// Must be called in the transaction of the change. A repeated change replaces the row and gets a new `sequence`,
-    /// so the uploader can tell that the record changed while it was being sent.
+    /// Must be called in the transaction of the change. A repeated change gets a new `sequence`, so the uploader
+    /// can tell that the record changed while it was being sent. It is random and says nothing about the order of changes.
     func enqueue(
         _ kind: OutboxKind, key: String, _ operation: OutboxOperation, in database: Database
     ) throws {
         try database.run(
-            "INSERT OR REPLACE INTO outbox (kind, key, operation) VALUES (?, ?, ?)",
+            """
+            INSERT INTO outbox (kind, key, operation) VALUES (?, ?, ?)
+            ON CONFLICT (kind, key) DO UPDATE SET sequence = excluded.sequence, operation = excluded.operation,
+                chunk_count = excluded.chunk_count
+            """,
             [.text(kind.rawValue), .text(key), .text(operation.rawValue)])
     }
 }
