@@ -103,6 +103,11 @@ public actor FakeCloud {
         return Dictionary(uniqueKeysWithValues: stored.map { ($0, $1.record(named: $0)) })
     }
 
+    /// Quicker than `records` when only the names matter.
+    public func names(in zone: CloudZone, account: String = FakeCloud.defaultAccount) -> Set<String> {
+        Set(accounts[account]?.zones[zone]?.records.keys ?? [:].keys)
+    }
+
     public func usedBytes(account: String = FakeCloud.defaultAccount) -> Int { accounts[account]?.usedBytes ?? 0 }
 
     // MARK: Calls of the devices

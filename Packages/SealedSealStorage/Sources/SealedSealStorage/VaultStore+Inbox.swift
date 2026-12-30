@@ -144,6 +144,7 @@ extension VaultStore {
         if isRemoved { needsSending = true }
 
         try store(sealed, for: record, content: isRemoved ? 2 : record.content, in: database)
+        try doubtConfirmation(of: entry, content: record.content, in: database)
         if needsSending, !isQueued || sealed != record.localSealed {
             try enqueue(.entry, key: name, .save, in: database)
         } else if !needsSending, isQueued {
@@ -167,6 +168,13 @@ extension VaultStore {
                 try moveUnsentItems(outOf: entry.id, state: &state, in: database, cipher: cipher)
             }
         }
+    }
+
+    /// Another device found out that iCloud does not have the whole content, so the confirmation here may not hold.
+    private func doubtConfirmation(of entry: CatalogEntry, content: Int64, in database: Database) throws {
+        guard content == 0, entry.kind != .folder else { return }
+        try database.run(
+            "UPDATE contents SET checked = 0 WHERE file_id = ? AND uploaded = 1", [.text(entry.id.hex)])
     }
 
     /// A record of an item deleted here before iCloud learned about it. The deletion stays, unless the item was restored

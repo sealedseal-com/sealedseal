@@ -126,6 +126,66 @@ private struct Devices {
         #expect(try await phone.vault.chunkCounts(of: file) == (0, 1))
     }
 
+    // MARK: Before the only copy may be released
+
+    /// The uploads go on for hours between two checks of the account, and the other one has zones of the same names.
+    @Test func chunkSentToOtherAccountIsNotConfirmed() async throws {
+        let mac = try await Device("Mac", vaults, cloud)
+        await mac.sync()
+        try await cloud.device(account: "other").createZones(Set(CloudZone.allCases))
+        let file = try await mac.importFile("a.mov", chunks: 12, vaults).id
+        await cloud.setBeforeCall { call in
+            if call.operation == .saveChunk, call.names[0].hasSuffix("-8") { mac.cloud.signIn(to: "other") }
+        }
+        await mac.sync()
+        #expect(try await mac.state.pause == .otherAccount)
+        #expect(await !cloud.records(in: .chunks, account: "other").isEmpty)
+        await cloud.setBeforeCall(nil)
+
+        mac.cloud.signIn(to: FakeCloud.defaultAccount)
+        await mac.sync()
+        #expect(await cloud.contents().values.first == 1)
+        #expect(await cloud.records(in: .chunks).count == 12)
+        try await mac.vault.release(file)
+        try await mac.engine.requestChunks(Array(0..<12), of: file, priority: .opened)
+    }
+
+    /// Whatever the reason: what the server does not have when the file is to be completed is sent again, but not in a
+    /// loop without an end when it says the same afterwards.
+    @Test func missingChunkIsFoundBeforeCompletion() async throws {
+        let mac = try await Device("Mac", vaults, cloud)
+        let file = try await mac.importFile("a.mov", chunks: 5, vaults).id
+        await cloud.setBeforeCall { [cloud] call in
+            guard call.operation == .existing else { return }
+            try? await cloud.device().delete(["\(file.hex)-3"], in: .chunks)
+        }
+        await mac.sync()
+        #expect(await cloud.contents().values.first == 0)
+        #expect(await cloud.sentChunks().count == 6)
+        await #expect(throws: StorageError.notInCloudYet(files: 1)) { try await mac.vault.release(file) }
+
+        await cloud.setBeforeCall(nil)
+        await mac.sync()
+        await mac.sync()
+        #expect(await cloud.contents().values.first == 1)
+        #expect(await cloud.records(in: .chunks).count == 5)
+        try await mac.vault.release(file)
+    }
+
+    /// Another device found out that iCloud does not have all of the content. This copy may be the only one.
+    @Test func contentMarkedIncompleteIsNotReleased() async throws {
+        let devices = try await devices(chunks: 2)
+        let (mac, phone, file) = (devices.mac, devices.phone, devices.file)
+        var entry = try #require(await cloud.records(in: .catalog).values.first { $0.content == 1 })
+        entry.content = 0
+        _ = try await phone.cloud.save([entry], in: .catalog, policy: .ifServerRecordUnchanged)
+        try await mac.vault.setConfiguration(StorageConfiguration(cacheLimitBytes: 5000, keepEverythingLocal: false))
+        await mac.sync()
+        await #expect(throws: StorageError.cloudNotChecked) { try await mac.vault.release(file) }
+        try await mac.vault.setConfiguration(StorageConfiguration(cacheLimitBytes: 0, keepEverythingLocal: false))
+        #expect(try await mac.vault.chunkCounts(of: file) == (2, 2))
+    }
+
     // MARK: The status of files
 
     private func state(of id: FileID, on device: Device) async throws -> ItemState {

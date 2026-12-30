@@ -51,6 +51,8 @@ public actor SyncEngine {
     /// How many chunks of each file are on their way, and the deleted files whose content waits for them.
     var sendingChunks: [FileID: Int] = [:]
     var awaitedChunks: Set<FileID> = []
+    /// Files with chunks sent again because iCloud did not have them, although it had confirmed them.
+    var sentAgain: Set<FileID> = []
     var downloads: Task<Void, Never>?
     var needsDownloads = false
     var downloadState = DownloadState()
@@ -391,7 +393,7 @@ extension SyncEngine {
 // MARK: - Sending
 
 extension SyncEngine {
-    private func limit(in zone: CloudZone) -> Int { isProbing ? 1 : batchLimit(in: zone) }
+    func limit(in zone: CloudZone) -> Int { isProbing ? 1 : batchLimit(in: zone) }
 
     func batchLimit(in zone: CloudZone) -> Int { min(batchLimits[zone] ?? .max, configuration.maxBatchRecords) }
 
@@ -425,29 +427,6 @@ extension SyncEngine {
         }
     }
 
-    /// The entries of files whose chunks are all confirmed. Several in one request and in random order, so that the server
-    /// does not learn which entry belongs to which chunks.
-    private func completeContents() async throws {
-        var skipped: Set<FileID> = []
-        while true {
-            let ids = try await store.contentsToComplete().filter { !skipped.contains($0) }.shuffled()
-            if ids.isEmpty { return }
-            var records: [OutgoingRecord] = []
-            var contents: [String: FileID] = [:]
-            for id in ids.prefix(limit(in: .catalog)) {
-                guard let name = recordNames[id], !refused.contains(name),
-                    let record = try await store.completedEntry(name, of: id)
-                else {
-                    skipped.insert(id)
-                    continue
-                }
-                records.append(record)
-                contents[name] = id
-            }
-            if !records.isEmpty { try await send(records, completing: contents) }
-        }
-    }
-
     /// Returns the new system fields of what iCloud has now. A newer version from there waits in the inbox.
     func deliver(_ records: [OutgoingRecord]) async throws -> [String: Data] {
         try await store.willSend(records)
@@ -466,7 +445,7 @@ extension SyncEngine {
         return confirmed
     }
 
-    private func send(_ records: [OutgoingRecord], completing contents: [String: FileID] = [:]) async throws {
+    func send(_ records: [OutgoingRecord], completing contents: [String: FileID] = [:]) async throws {
         let confirmed = try await deliver(records)
         guard
             try await store.confirm(

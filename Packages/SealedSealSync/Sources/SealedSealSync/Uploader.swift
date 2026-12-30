@@ -85,7 +85,7 @@ extension SyncEngine {
         do {
             let file = try await store.uploadFile(index, of: id)
             try await request {
-                try await cloud.saveChunk(file, name: "\(id.hex)-\(index)") {
+                try await cloud.saveChunk(file, name: Self.chunkName(index, of: id)) {
                     publisher.setProgress($0, of: index, in: id)
                 }
             }
