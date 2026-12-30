@@ -173,8 +173,15 @@ private struct Devices {
         let mac = try await Device("Mac", vaults, cloud, retry: retry)
         await mac.sync()
         let file = try await mac.importFile("a.mov", chunks: 10, vaults).id
+        let gate = Gate()
+        // The first six go together. None returns, and so no other one starts, before the connection is lost.
         await cloud.setAfterCall { [cloud] call in
-            if call.operation == .saveChunk, await cloud.sentChunks().count == 6 { mac.cloud.setOffline(true) }
+            guard call.operation == .saveChunk else { return }
+            if await cloud.sentChunks().count == 6 {
+                mac.cloud.setOffline(true)
+                gate.open()
+            }
+            await gate.wait()
         }
         await mac.engine.syncNow()
         while try await mac.state.pause != .offline { await Task.yield() }

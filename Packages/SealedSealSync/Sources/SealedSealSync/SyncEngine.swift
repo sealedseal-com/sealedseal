@@ -58,7 +58,7 @@ public actor SyncEngine {
     var downloadState = DownloadState()
     /// Set by `pauseTransfers`; the cycles go on.
     var isPaused = false
-    private var isSubscribed = false
+    var isSubscribed = false
 
     /// Of the confirmations in the store when this cycle began.
     var suspensions = 0
@@ -68,7 +68,7 @@ public actor SyncEngine {
     var batchLimits: [CloudZone: Int] = [:]
     private var fullSince: Date?
     /// The user or the app asked for the cycle, so a full storage is tried too.
-    private var triesFullStorage = false
+    var triesFullStorage = false
     /// A full storage is tried with one record.
     var isProbing = false
 

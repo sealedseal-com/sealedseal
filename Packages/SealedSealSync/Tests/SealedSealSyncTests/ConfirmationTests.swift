@@ -254,6 +254,47 @@ import Testing
         #expect(await cloud.contents().values.sorted() == [1, 1, 1])
     }
 
+    /// What was found out about the first account does not apply to the new one.
+    @Test func newAccountStartsWithoutStateOfTheOld() async throws {
+        let mac = try await Device("Mac", vaults, cloud)
+        await mac.sync()
+        #expect(mac.cloud.subscriptions == 1)
+        await cloud.setQuota(await cloud.usedBytes())
+        let file = try await mac.importFile("a.jpg", chunks: 2, vaults)
+        await mac.sync()
+        #expect(try await mac.state.pause == .storageFull)
+
+        mac.cloud.signIn(to: "other")
+        await mac.engine.startCycle()
+        await mac.engine.waitUntilIdle()
+        #expect(try await mac.engine.useCurrentAccount())
+        await mac.engine.waitUntilIdle()
+        #expect(try await mac.state == SyncState())
+        #expect(await cloud.records(in: .chunks, account: "other").count == 2)
+        #expect(try await mac.vault.status(of: file.id).state == .onDevice)
+        #expect(mac.cloud.subscriptions == 2)
+    }
+
+    /// Removing the vault has made room, so the decision does not wait for the next try.
+    @Test func uploadAgainTriesFullStorage() async throws {
+        let mac = try await Device("Mac", vaults, cloud)
+        await mac.sync()
+        await cloud.setQuota(await cloud.usedBytes())
+        _ = try await mac.importFile("a.jpg", chunks: 2, vaults)
+        await mac.sync()
+        #expect(try await mac.state.pause == .storageFull)
+
+        await cloud.removeAllData()
+        await cloud.setQuota(nil)
+        await mac.engine.startCycle()
+        await mac.engine.waitUntilIdle()
+        #expect(try await mac.state.pause == .removedFromCloud)
+        try await mac.engine.uploadAgain()
+        await mac.engine.waitUntilIdle()
+        #expect(try await mac.state == SyncState())
+        #expect(await cloud.records(in: .chunks).count == 2)
+    }
+
     // MARK: Loss of zones
 
     @Test(arguments: CloudZone.allCases) func lossOfOneZone(_ zone: CloudZone) async throws {
