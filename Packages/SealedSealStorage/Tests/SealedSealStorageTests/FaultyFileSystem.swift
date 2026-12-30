@@ -23,10 +23,16 @@ final class FaultyFileSystem: FileSystem {
     private let base = PosixFileSystem()
     private let fault: Fault?
     private let availableCapacity: Int64?
+    private let canClone: Bool
     private let counts = Mutex(Counts())
+    /// Runs before each move.
+    let beforeMove = Mutex<(@Sendable () -> Void)?>(nil)
+    /// Runs once, after the next clone.
+    let afterClone = Mutex<(@Sendable () -> Void)?>(nil)
 
     /// `availableCapacity` replaces the real free space.
-    init(_ fault: Fault? = nil, availableCapacity: Int64? = nil) {
+    init(_ fault: Fault? = nil, availableCapacity: Int64? = nil, canClone: Bool = true) {
+        self.canClone = canClone
         self.fault = fault
         self.availableCapacity = availableCapacity
     }
@@ -70,7 +76,24 @@ final class FaultyFileSystem: FileSystem {
 
     func move(_ source: URL, to target: URL) throws {
         try countOperation()
+        beforeMove.withLock { $0 }?()
         try base.move(source, to: target)
+    }
+
+    func clone(_ file: URL, to target: URL) throws -> Bool {
+        try countOperation()
+        let isCloned = try canClone && base.clone(file, to: target)
+        let action = afterClone.withLock { action in
+            defer { action = nil }
+            return action
+        }
+        action?()
+        return isCloned
+    }
+
+    func copy(_ file: URL, to target: URL) throws {
+        try countOperation()
+        try base.copy(file, to: target)
     }
 
     func remove(_ url: URL) throws {

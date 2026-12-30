@@ -72,7 +72,7 @@ final class StagingArea: Sendable {
 ///
 /// `makeStaging`, `adopt`, `adoptChunk` and `removeLeftovers` must be called inside `Database.transaction`. Its write
 /// lock closes the gap between creating a staging directory and locking it, and between a move and the commit, even
-/// against another process.
+/// against another process. A handoff has no database, so there the cleanup spares new directories instead.
 struct ChunkStore: Sendable {
     let root: URL
     let fileSystem: any FileSystem
@@ -180,6 +180,22 @@ struct ChunkStore: Sendable {
         // Still locked, so that a cleanup in another process does not remove it at the same time.
         try? fileSystem.remove(staging.directory)
         staging.unlock()
+    }
+
+    /// Removes the staging directories nobody holds that were last changed before `date`. Without a database this keeps a
+    /// directory that another process has just created and not locked yet.
+    func removeStaging(before date: Date) throws {
+        for name in try names(in: staging) {
+            let directory = staging.appending(path: name)
+            var info = stat()
+            guard lstat(directory.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR,
+                Date(timeIntervalSince1970: TimeInterval(info.st_mtimespec.tv_sec)) < date
+            else { continue }
+            do {
+                guard let area = try StagingArea(locking: directory) else { continue }
+                discard(area)
+            } catch StorageError.io(errno: ENOENT) {}
+        }
     }
 
     /// Removes what an interrupted import, release or deletion left behind: every chunk that is not in `known` and
