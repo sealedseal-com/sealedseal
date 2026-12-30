@@ -62,6 +62,7 @@ public final class VaultBrowser {
     public internal(set) var isExporting = false
 
     @ObservationIgnored let service: any VaultService
+    @ObservationIgnored let thumbnails: Thumbnails
     @ObservationIgnored let trashOriginal: @Sendable (URL) throws -> Void
     @ObservationIgnored private let onOpenFile: ((CatalogEntry) -> Void)?
     @ObservationIgnored private let onLocked: () -> Void
@@ -98,6 +99,7 @@ public final class VaultBrowser {
         onLocked: @escaping () -> Void
     ) {
         self.service = service
+        thumbnails = Thumbnails { try await service.thumbnail(of: $0) }
         self.trashOriginal = trashOriginal
         self.onOpenFile = onOpenFile
         self.onLocked = onLocked
@@ -309,6 +311,7 @@ public final class VaultBrowser {
         interruptImport()
         onUnreportedFiles(unreportedFileCount)
         loadNumber += 1
+        thumbnails.close()
         importQueue = []
         importProgress = nil
         importOutcome = nil

@@ -220,7 +220,7 @@ private struct ItemRow: View {
                 ItemStatusLabel(model: model, id: entry.id)
             }
             .font(Theme.Fonts.caption)
-            .padding(.leading, 28)
+            .padding(.leading, ItemPicture.rowSide(isTouch: true) + 10)
         }
         .padding(.vertical, 10)
         .padding(.horizontal, 4)
@@ -234,10 +234,7 @@ private struct ItemRow: View {
 
     private var name: some View {
         HStack(spacing: 10) {
-            Image(systemName: entry.kind.icon).font(.system(size: 15))
-                .foregroundStyle(Theme.Colors.textSecondary)
-                .frame(width: 18)
-                .accessibilityHidden(true)
+            ItemPicture(model: model, entry: entry, size: .row)
             Text(verbatim: entry.name).truncationMode(.middle)
                 .font(isSelected ? Theme.Fonts.bodyEmphasized : Theme.Fonts.body)
         }
@@ -263,10 +260,7 @@ private struct ItemTile: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            Image(systemName: entry.kind.icon).font(.system(size: 34, weight: .light))
-                .foregroundStyle(Theme.Colors.textSecondary)
-                .frame(height: 64)
-                .accessibilityHidden(true)
+            ItemPicture(model: model, entry: entry, size: .tile)
             Text(verbatim: entry.name).lineLimit(1).truncationMode(.middle)
                 .font(isSelected ? Theme.Fonts.bodyEmphasized : Theme.Fonts.body)
             ItemSize(model: model, entry: entry).font(Theme.Fonts.caption)
