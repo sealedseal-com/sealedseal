@@ -273,14 +273,11 @@ extension VaultStore {
         _ configuration: StorageConfiguration, in database: Database,
         contents: (index: CatalogIndex, unreadableCount: Int), chunks: ChunkStore, session: Session
     ) throws {
-        let ready =
-            "release_when_uploaded = 1" + (configuration.keepEverythingLocal ? "" : " AND uploaded = 1 AND checked = 1")
-        guard let handleLock = session.handleLock,
+        try cancelPinnedReleases(configuration, in: database, catalog: contents.index)
+        let ready = "release_when_uploaded = 1 AND uploaded = 1 AND checked = 1"
+        guard !configuration.keepEverythingLocal, let handleLock = session.handleLock,
             try !database.rows("SELECT 1 FROM contents WHERE \(ready) LIMIT 1").isEmpty
         else { return }
-        guard !configuration.keepEverythingLocal else {
-            return try database.run("UPDATE contents SET release_when_uploaded = 0 WHERE release_when_uploaded = 1")
-        }
 
         let release = { () throws -> [FileID] in
             let pins = try Self.pins(in: database)
@@ -290,18 +287,33 @@ extension VaultStore {
             var released: [FileID] = []
             for content in try localContents(in: database) where waiting.contains(.text(content.id.hex)) {
                 let id = content.id
-                let mayBePinned = mayBePinned(id, by: pins, in: contents.index, isComplete: isComplete)
-                if isPinned(id, by: pins, in: contents.index) {
-                    try setWaitingForRelease(false, id, in: database)
-                } else if !mayBePinned, !session.isOpen(id) {
-                    try forgetChunks(of: id, in: database)
-                    released.append(id)
-                }
+                guard !mayBePinned(id, by: pins, in: contents.index, isComplete: isComplete), !session.isOpen(id)
+                else { continue }
+                try forgetChunks(of: id, in: database)
+                released.append(id)
             }
             return released
         }
         let released = try database.transaction { try handleLock.whileAlone(release) ?? [] }
         removeFiles(of: released, in: database, chunks: chunks)
+    }
+
+    /// Also for files that are not confirmed yet: they may leave the pinned folder again before they are. Nothing is
+    /// removed here, so other handles of the vault do not matter.
+    private static func cancelPinnedReleases(
+        _ configuration: StorageConfiguration, in database: Database, catalog: CatalogIndex
+    ) throws {
+        let sql = "SELECT file_id FROM contents WHERE release_when_uploaded = 1"
+        guard try !database.rows(sql + " LIMIT 1").isEmpty else { return }
+        try database.transaction {
+            let pins = try pins(in: database)
+            for row in try database.rows(sql) {
+                guard case .text(let hex) = row[0], let id = FileID(hex: hex),
+                    configuration.keepEverythingLocal || isPinned(id, by: pins, in: catalog)
+                else { continue }
+                try setWaitingForRelease(false, id, in: database)
+            }
+        }
     }
 }
 
