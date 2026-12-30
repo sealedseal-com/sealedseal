@@ -52,3 +52,8 @@ jobs:
 
       - name: Mac app (unsigned)
         run: make build-macos
+
+      # Shares DerivedData with the Mac app, so the packages are not resolved and fetched again.
+      # The SDK is part of Xcode on the runner; no platform is downloaded and no simulator starts.
+      - name: iPhone and iPad app (unsigned)
+        run: make build-ios
