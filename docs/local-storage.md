@@ -2,7 +2,7 @@
 
 How the package `SealedSealStorage` keeps a vault on the device. What the app must do is in [specification.md](specification.md), sections 3 to 5. The formats of the sealed data belong to `SealedSealCore`; the storage never seals anything under a format of its own.
 
-Thumbnails are not implemented yet: their format waits for the owner's approval. The database already has a place for them, marked below, which stays empty.
+Thumbnails are not stored yet. Their sealed format exists in the core (`ThumbnailCipher`); the database already has a place for them, marked below, which stays empty until the import makes them.
 
 ## Principles
 
