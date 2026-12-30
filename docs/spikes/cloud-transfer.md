@@ -1,10 +1,10 @@
 # Spike: moving gigabytes and first sync through CloudKit
 
-**Status: the two main measurements are done, see [Results](#results).** Recommended: chunks of 4 MiB, 6 uploads and 3 downloads at once, and thumbnails after the catalog. Interruptions, the background, full storage and 5 GB have not been measured.
+**Status: the two main measurements are done, see [Results](#results).** The owner decided on 30 December 2026 to freeze format version 1 with chunks of 4 MiB. Recommended: 6 uploads and 3 downloads at once, and thumbnails after the catalog. Interruptions, the background, full storage and 5 GB have not been measured.
 
 The measurement was to answer two questions:
 
-1. **Chunk size** of the frozen format, now 4 MiB: how much speed do smaller chunks cost, and how long does one chunk take when a video seeks?
+1. **Chunk size** of the format to be frozen, 4 MiB before the measurement: how much speed do smaller chunks cost, and how long does one chunk take when a video seeks?
 2. **First sync:** is a catalog of 10,000 items with thumbnails browsable on a new device within 1 minute?
 
 The interruptions, the background and 5 GB from phase 0 of [build-plan.md](../build-plan.md) are [optional measurements](#optional-measurements) and can follow later.
@@ -29,7 +29,7 @@ Average speed of both rounds (256 MiB divided by the sum of both times), with th
 | 4 MiB | 6 | 2.17 (2.22, 2.13) | 10.20 (10.66, 9.79) | 2.25, 2.45 |
 | 16 MiB | 3 | 1.85 (1.67, 2.09) | 10.12 (9.72, 10.55) | 4.94, 4.55 |
 
-**Recommendation: keep 4 MiB. The owner confirms it when the format is frozen (#27).**
+**Decided by the owner on 30 December 2026: format version 1 is frozen with chunks of 4 MiB (#27).** The measurement supports it:
 
 - **1 MiB is slower.** At the same number of chunks at once it was never faster, only equal in one case (upload, 3 at once, first round). With 6 at once it reached 67 % of the upload speed and 81 % of the download speed of 4 MiB. More than 6 at once was not measured and could narrow the difference.
 - **1 MiB does not make a seek clearly faster.** One chunk at a time took 0.62 and 1.26 s, against 1.03 and 1.12 s for a chunk four times as large. A large part of the time therefore does not depend on the size.
@@ -253,7 +253,7 @@ For T7 also write down how long after freeing the space CloudKit accepts data ag
 
 From the [results](#results) of 30 December 2026:
 
-- **Chunk size:** 4 MiB recommended; the owner confirms it with the freeze of the format (#27).
+- **Chunk size:** 4 MiB. The owner decided on 30 December 2026 to freeze format version 1 with it (#27).
 - **Chunks at once in phase 3:** 6 for uploads, 3 for downloads.
 - **First sync:** all entries in 41 s, with thumbnails in 133.5 s. The catalog comes first, thumbnails follow in the background.
 - **Throttling:** none in about 2 GB up and 2.5 GB down.
