@@ -1,5 +1,6 @@
 import Foundation
 import SealedSealCore
+import SwiftUI
 import Testing
 
 @testable import SealedSealUI
@@ -87,6 +88,52 @@ import Testing
             #expect(try StringCatalogTests.text(mode.title, in: "cs", argument: "") == czech)
         }
     }
+
+    #if os(macOS)
+    @MainActor private func width(
+        _ words: String, _ percent: Int, size: CGFloat = 12, in space: CGFloat? = nil
+    ) -> CGFloat {
+        let view = WordsWithPart(words: words, part: StatusText.part(percent)).font(.system(size: size))
+        let host = NSHostingController(rootView: view)
+        return host.sizeThatFits(in: CGSize(width: space ?? 10_000, height: 1000)).width
+    }
+
+    /// The words before the number in both languages.
+    private static func words() throws -> [String] {
+        try table.filter { !$0.part.isEmpty }.flatMap { row in
+            let label = StatusText(row.status, isSynchronized: true)
+            #expect(label.part == row.part)
+            #expect(label.words(in: Locale(identifier: "en")) + row.part == row.english)
+            return try ["en", "cs"].map {
+                String(try StringCatalogTests.text(label.text, in: $0, argument: row.part).dropLast(row.part.count))
+            }
+        }
+    }
+
+    @MainActor @Test func percentageFitsNarrowestTile() throws {
+        let words = try Self.words()
+        #expect(words.count == 6)
+        let space =
+            ItemsView.tileWidth - 2 * ItemTile.statusPadding - StatusLabel.iconWidth - StatusLabel.spacing
+        for words in words {
+            // Whole, so in the space without a limit.
+            #expect(width(words, 100) <= space, "\(words)")
+            // Nothing moves while the number grows.
+            #expect(Set([1, 9, 10, 53, 99, 100].map { width(words, $0) }).count == 1)
+        }
+    }
+
+    /// Larger text than on the Mac: the words give way, and the number keeps its space.
+    @MainActor @Test func wordsGiveWayToPercentage() throws {
+        let number = width("", 100, size: 19)
+        #expect(number > 50)
+        for words in try Self.words() {
+            #expect(width(words, 100, size: 19) > 130)
+            #expect(width(words, 100, size: 19, in: 130) <= 130)
+            #expect(width(words, 100, size: 19, in: 1) >= number)
+        }
+    }
+    #endif
 
     /// "On device" with a number would not say what the number is.
     @Test func partOnDeviceIsClearToVoiceOver() throws {

@@ -7,7 +7,7 @@ struct ItemsView: View {
     let layout: MainWindowView.ItemLayout
     let onPrompt: (Prompt) -> Void
 
-    private static let tileWidth: CGFloat = 148
+    static let tileWidth: CGFloat = 148
     private static let tileSpacing: CGFloat = 12
     @FocusState private var isFocused: Bool
     @State private var width: CGFloat = 0
@@ -262,7 +262,11 @@ private struct ItemRow: View {
     }
 }
 
-private struct ItemTile: View {
+struct ItemTile: View {
+    static let padding: CGFloat = 12
+    /// Less than of the rest, because the status is the longest text.
+    static let statusPadding: CGFloat = 3
+
     let model: VaultBrowser
     let entry: CatalogEntry
     let isSelected: Bool
@@ -273,10 +277,10 @@ private struct ItemTile: View {
             Text(verbatim: entry.name).lineLimit(1).truncationMode(.middle)
                 .font(isSelected ? Theme.Fonts.bodyEmphasized : Theme.Fonts.body)
             ItemSize(model: model, entry: entry).font(Theme.Fonts.caption)
-            // The percentage must fit also next to the icon of the mode.
-            ItemStatusLabel(model: model, id: entry.id).font(Theme.Fonts.caption).lineLimit(1).minimumScaleFactor(0.8)
+            ItemStatusLabel(model: model, id: entry.id).font(Theme.Fonts.caption).lineLimit(1)
+                .padding(.horizontal, Self.statusPadding - Self.padding)
         }
-        .padding(12)
+        .padding(Self.padding)
         .frame(maxWidth: .infinity)
         .background(
             isSelected ? Theme.Colors.rowSelection : .clear,

@@ -37,6 +37,13 @@ extension StoredVaultService {
             isSynchronized: isSynchronized, isMac: isMac, keepsEverything: keepsEverything)
     }
 
+    /// Also tells the interface, because the viewer releases a file without loading the list again.
+    func release(_ id: FileID, in store: VaultStore) async throws -> Int {
+        let stayingCount = try await mappingErrors { try await store.release(id) }
+        syncStatus.update { $0.cacheVersion += 1 }
+        return stayingCount
+    }
+
     public func syncNow() async throws {
         _ = try openStore()
         await engine?.syncNow()
@@ -77,6 +84,6 @@ extension StoredVaultService {
 
     public func removeFromDevice(_ id: FileID) async throws -> Int {
         let store = try openStore()
-        return try await mappingErrors { try await store.release(id) }
+        return try await release(id, in: store)
     }
 }

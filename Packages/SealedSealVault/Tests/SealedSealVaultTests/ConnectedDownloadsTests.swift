@@ -132,6 +132,35 @@ import Testing
         #expect(try await mac.service.status(of: video) == .init(state: .inCloudOnly))
     }
 
+    /// The total follows a file that is read and then removed by the user, also from the viewer, which loads no list.
+    @Test func totalFollowsReaderAndRelease() async throws {
+        let mac = await TestDevice(cloud)
+        _ = try await mac.service.createVault(password: password)
+        try await mac.service.startSync()
+        let video = try await importFile(named: "video.mov", on: mac)
+        let phone = await TestDevice(cloud, isMac: false)
+        try await phone.service.joinVault(password: password)
+        await phone.sync()
+
+        let size = Int64(Self.content.count)
+        #expect(try await phone.service.usage() == StorageUsage(vaultBytes: size, localBytes: 0))
+        _ = try await read(video, 0..<10, on: phone)
+        await phone.waitForState { $0.contentVersion == 1 }
+        #expect(try await phone.service.usage() == StorageUsage(vaultBytes: size, localBytes: 4 << 20))
+        #expect(try await phone.service.removeFromDevice(video) == 0)
+        await phone.waitForState { $0.cacheVersion == 1 }
+        #expect(try await phone.service.usage() == StorageUsage(vaultBytes: size, localBytes: 0))
+
+        // An always online file leaves by itself, when the mode is chosen and when its reader is gone.
+        _ = try await read(video, 0..<10, on: phone)
+        #expect(try await phone.service.usage().localBytes > 0)
+        try await phone.service.setMode(.alwaysOnline, of: video)
+        await phone.waitForState { $0.cacheVersion == 2 }
+        _ = try await read(video, 0..<10, on: phone)
+        await phone.waitForState { $0.cacheVersion == 3 }
+        #expect(try await phone.service.usage() == StorageUsage(vaultBytes: size, localBytes: 0))
+    }
+
     /// A Mac keeps everything, a phone only what was opened there.
     @Test(arguments: [true, false]) func joinedDeviceKeepsWhatItShould(isMac: Bool) async throws {
         let first = await TestDevice(cloud)

@@ -139,6 +139,25 @@ import Testing
             #expect(best < .seconds(1))
         }
     }
+
+    /// The total in the sidebar is asked for again and again while content is being transferred.
+    @Test func usageOfLargeVaultIsFast() async throws {
+        let device = try StatusDevice()
+        let folder = try await device.store.createFolder(named: "A", in: nil)
+        try await device.store.addDownloadedFiles(count: 10_000, chunksEach: 5, chunkBytes: 1000, into: folder.id)
+        try await device.store.setMode(.alwaysOffline, of: folder.id)
+        let clock = ContinuousClock()
+        var times: [Duration] = []
+        for _ in 0..<5 {
+            let start = clock.now
+            #expect(try await device.store.usage().offlineBytes == 50_000_000)
+            times.append(clock.now - start)
+        }
+        let best = try #require(times.min())
+        print("Usage of a vault with 10,000 files: \(best)")
+        // Next to other tests it takes longer.
+        #expect(best < .seconds(1))
+    }
 }
 
 /// One row of the table in the plan of the sync, made from a real state of the storage.

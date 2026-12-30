@@ -30,6 +30,39 @@ extension VaultBrowser {
         for id in shownRows.keys { await loadStatus(of: id) }
     }
 
+    /// Content came to this device or left it, but nothing else has changed. `usage` follows at most about once a second,
+    /// always also after the last change.
+    func contentDidMove() {
+        guard !isLocked else { return }
+        isUsageStale = true
+        guard usageUpdates == nil else { return }
+        usageUpdates = Task {
+            while isUsageStale, !isLocked {
+                let start = ContinuousClock.now
+                // After another error the next change asks again.
+                do { try await loadUsage() } catch { if error as? VaultError == .locked { report(error) } }
+                // A large vault takes longer and must have time for other work.
+                await pauseUsageUpdates(max(.seconds(1), start.duration(to: .now) * 20))
+            }
+            usageUpdates = nil
+        }
+    }
+
+    static func sleep(_ duration: Duration) async { try? await Task.sleep(for: duration) }
+
+    /// Waits for a question that already runs, which may not know about the last change. So the answers come in order.
+    func loadUsage() async throws {
+        while let running = usageQuery { _ = await running.result }
+        let query = Task {
+            defer { usageQuery = nil }
+            isUsageStale = false
+            let answer = try await service.usage()
+            if !isLocked { usage = answer }
+        }
+        usageQuery = query
+        try await query.value
+    }
+
     /// Only for the modes in the menu of the item, so not when it is known already or when there are no modes.
     func loadStatusForMenu(of id: FileID) async {
         guard isSynchronized, !currentStatuses.contains(id), !Task.isCancelled else { return }

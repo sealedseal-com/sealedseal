@@ -83,6 +83,9 @@ public final class AppModel {
         keys = KeySettingsModel(service: service, clipboard: clipboard)
         sync = SyncModel(service: service)
         sync.onCatalogChange = { [weak self] in await self?.vaultDidChange() }
+        sync.onContentMove = { [weak self] in
+            if case .unlocked(let browser) = self?.phase { browser.contentDidMove() }
+        }
         sync.onProgress = { [weak self] in await self?.contentDidMove() }
         sharing.start { [weak self] in self?.beginLocking() }
     }
