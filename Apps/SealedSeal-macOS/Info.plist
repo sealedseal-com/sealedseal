@@ -7,6 +7,9 @@
 		<string>en</string>
 		<string>cs</string>
 	</array>
+	<!-- Empty in a build without the entitlements for iCloud; the app then works without sync. -->
+	<key>CloudContainer</key>
+	<string>$(CLOUD_CONTAINER)</string>
 	<!-- Items dragged within the window; see VaultItemsDrag. -->
 	<key>UTExportedTypeDeclarations</key>
 	<array>

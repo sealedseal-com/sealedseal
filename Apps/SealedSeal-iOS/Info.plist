@@ -7,6 +7,9 @@
 		<string>en</string>
 		<string>cs</string>
 	</array>
+	<!-- Empty in a build without the entitlements for iCloud; the app then works without sync. -->
+	<key>CloudContainer</key>
+	<string>$(CLOUD_CONTAINER)</string>
 	<!-- Localized in InfoPlist.xcstrings. -->
 	<key>NSFaceIDUsageDescription</key>
 	<string>Face ID unlocks the vault without typing the password.</string>
