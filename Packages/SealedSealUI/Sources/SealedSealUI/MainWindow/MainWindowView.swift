@@ -78,13 +78,13 @@ struct MainWindowView: View {
             }
         }
         // Results of longer work wait until the user finishes what is open.
-        .sheet(isPresented: .constant(!isBusy && model.importOutcome != nil)) {
+        .sheet(isPresented: .constant(isFree && model.importOutcome != nil)) {
             if let outcome = model.importOutcome { ImportOutcomeView(model: model, outcome: outcome) }
         }
         .alert(
             Text(.mainWindow("Something went wrong")),
             isPresented: Binding(
-                get: { !isBusy && model.importOutcome == nil && model.notImportedCount > 0 },
+                get: { isFree && model.importOutcome == nil && model.notImportedCount > 0 },
                 set: { if !$0 { model.notImportedCount = 0 } }),
             presenting: model.notImportedCount
         ) { _ in
@@ -96,7 +96,7 @@ struct MainWindowView: View {
             Text(model.problem?.title ?? .mainWindow("Something went wrong")),
             isPresented: Binding(
                 get: {
-                    !isBusy && model.importOutcome == nil && model.notImportedCount == 0 && model.problem != nil
+                    isFree && model.importOutcome == nil && model.notImportedCount == 0 && model.problem != nil
                 },
                 set: { if !$0 { model.problem = nil } }),
             presenting: model.problem
@@ -106,12 +106,20 @@ struct MainWindowView: View {
             if let message = problem.message { Text(message) }
         }
         #if os(macOS)
+        .modifier(DragExportQuestion(model: model, isFree: prompt == nil))
         // The panel shows the name of a file, so it must not outlive the window content after a lock.
         .onDisappear { savePanel?.cancel(nil) }
         #endif
     }
 
-    private var isBusy: Bool { prompt != nil || shareOut?.step != nil }
+    /// Nothing the user has to answer first is open.
+    private var isFree: Bool {
+        #if os(macOS)
+        prompt == nil && shareOut?.step == nil && model.exportQuestion == nil
+        #else
+        prompt == nil && shareOut?.step == nil
+        #endif
+    }
 
     private var currentFolder: FileID? { model.currentFolder?.id }
 

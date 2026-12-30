@@ -11,7 +11,7 @@ actor HookedVault: VaultService {
     private var beforeImport: (@Sendable (_ number: Int) async -> Void)?
     private var duringImport: (@Sendable (Int, @escaping @Sendable (ImportStep) -> Void) async -> Void)?
 
-    private var duringExport: (@Sendable (FileID, URL, @escaping @Sendable (ExportStep) -> Void) async -> Void)?
+    private var duringExport: (@Sendable (FileID, URL, @escaping @Sendable (ExportStep) -> Void) async throws -> Void)?
     private var duringUsage: (@Sendable () async -> Void)?
 
     private var madeUpItems: [CatalogEntry]?
@@ -42,9 +42,9 @@ actor HookedVault: VaultService {
         duringImport = action
     }
 
-    /// The action runs right before the content is written.
+    /// The action runs right before each export and can fail instead of it.
     func setDuringExport(
-        _ action: @escaping @Sendable (FileID, URL, @escaping @Sendable (ExportStep) -> Void) async -> Void
+        _ action: @escaping @Sendable (FileID, URL, @escaping @Sendable (ExportStep) -> Void) async throws -> Void
     ) {
         duringExport = action
     }
@@ -127,7 +127,7 @@ actor HookedVault: VaultService {
     func export(
         _ id: FileID, to target: URL, progress: @escaping @Sendable (ExportStep) -> Void
     ) async throws {
-        await duringExport?(id, target, progress)
+        try await duringExport?(id, target, progress)
         try await vault.export(id, to: target, progress: progress)
     }
     func moveToTrash(_ id: FileID) async throws { try await vault.moveToTrash(id) }

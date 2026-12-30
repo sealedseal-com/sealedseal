@@ -71,7 +71,17 @@ public final class VaultBrowser {
     public internal(set) var importProgress: ImportProgress?
     /// The finished import waiting for the user's decision about the originals.
     public internal(set) var importOutcome: ImportOutcome?
-    public internal(set) var isExporting = false
+    var runningExports = 0
+    public var isExporting: Bool { runningExports > 0 }
+    #if os(macOS)
+    /// The dragged files that wait for the answer of the user before they are written.
+    var exportQuestion: ItemsDrag?
+    @ObservationIgnored var waitingQuestions: [ItemsDrag] = []
+    /// The last drag from this window.
+    @ObservationIgnored var drag: ItemsDrag?
+    /// The names of the files dragged since the unlock. Another app may ask for one when another folder is already open.
+    @ObservationIgnored var draggedNames: [FileID: String] = [:]
+    #endif
 
     @ObservationIgnored let service: any VaultService
     @ObservationIgnored let thumbnails: Thumbnails
@@ -329,6 +339,9 @@ public final class VaultBrowser {
     /// Drops everything readable for good.
     func close() {
         isLocked = true
+        #if os(macOS)
+        refuseDrags()
+        #endif
         interruptImport()
         onUnreportedFiles(unreportedFileCount)
         loadNumber += 1

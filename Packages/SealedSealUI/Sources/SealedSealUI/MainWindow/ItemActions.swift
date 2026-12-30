@@ -66,12 +66,22 @@ struct ItemInteractions: ViewModifier {
         let item =
             content
             .contentShape(Rectangle())
-            .onTapGesture {
+            #if os(macOS)
+        .overlay {
+            ItemMouse { count in
                 onClick()
-                if opensAtOnce { open() } else { model.select(entry.id, Self.selectionMode) }
+                model.select(entry.id, Self.selectionMode)
+                if count == 2 { open() }
+            } onDrag: {
+                model.startDrag(of: targets)
             }
-            // Simultaneous, so that a single click selects without waiting for a second one.
-            .simultaneousGesture(TapGesture(count: 2).onEnded { open() }, including: isTouch ? .subviews : .all)
+        }
+            #else
+        .onTapGesture {
+            onClick()
+            if opensAtOnce { open() } else { model.select(entry.id) }
+        }
+            #endif
             .contextMenu {
                 ItemMenu(
                     model: model, entries: targets, isInTrash: isInTrash, onPrompt: onPrompt, anchor: anchor)
@@ -92,28 +102,32 @@ struct ItemInteractions: ViewModifier {
 
     /// The default image of a drag would be a copy of the item with its name and thumbnail.
     private func draggable(_ item: some View) -> some View {
+        #if os(macOS)
+        // `ItemMouse` drags.
+        item
+        #else
         item.onDrag {
             VaultItemsDrag.provider(for: targets.map(\.id))
         } preview: {
             DragPicture(entries: targets)
         }
+        #endif
     }
 
     private func open() {
         Task { await model.open(entry.id) }
     }
 
+    #if os(macOS)
     private static var selectionMode: VaultBrowser.SelectionMode {
-        #if os(macOS)
         let flags = NSEvent.modifierFlags
         return flags.contains(.shift) ? .extend : flags.contains(.command) ? .toggle : .replace
-        #else
-        return .replace
-        #endif
     }
+    #endif
 }
 
-/// Items dragged within the window. The data holds only their random identifiers, never names or content.
+/// Items dragged within the window on iPhone and iPad; the Mac has `ItemsDrag`. The data holds only their random
+/// identifiers, never names or content.
 enum VaultItemsDrag {
     /// Declared in the `Info.plist` of the app.
     static let type = UTType(exportedAs: "com.sealedseal.vault-items", conformingTo: .data)
@@ -167,11 +181,20 @@ private struct FolderDrop: ViewModifier {
             }
             .onDrop(
                 of: isTouch ? [VaultItemsDrag.type] : [VaultItemsDrag.type, .fileURL], isTargeted: $isTargeted,
-                perform: drop)
+                perform: { isEnabled && model.takeDrop($0, into: folder, isTouch: isTouch) })
     }
+}
 
-    private func drop(_ providers: [NSItemProvider]) -> Bool {
-        guard isEnabled else { return false }
+extension VaultBrowser {
+    /// Returns whether there was anything to take.
+    func takeDrop(_ providers: [NSItemProvider], into folder: FileID?, isTouch: Bool = false) -> Bool {
+        #if os(macOS)
+        // Own items are always moved, also when the system offers their promised files.
+        if let ids = drag?.takeForMove() {
+            Task { await move(ids, into: folder) }
+            return true
+        }
+        #endif
         let files = isTouch ? [] : providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
         let items = providers.filter { $0.hasItemConformingToTypeIdentifier(VaultItemsDrag.type.identifier) }
         guard !files.isEmpty || !items.isEmpty else { return false }
@@ -182,9 +205,9 @@ private struct FolderDrop: ViewModifier {
             }
             var ids: [FileID] = []
             for provider in items { ids += await VaultItemsDrag.ids(from: provider) }
-            await model.move(ids, into: folder)
-            if urls.count < files.count { model.problem = .vault(.sourceUnreadable) }
-            await model.importFiles(urls, into: folder)
+            await move(ids, into: folder)
+            if urls.count < files.count { problem = .vault(.sourceUnreadable) }
+            await importFiles(urls, into: folder)
         }
         return true
     }
