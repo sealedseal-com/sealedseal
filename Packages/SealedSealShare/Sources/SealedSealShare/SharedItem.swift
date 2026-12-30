@@ -28,12 +28,15 @@ extension SharedItem {
         guard let known = isKnown ? delivered.pathExtension : fileExtension else { return name ?? original }
         let fallback = isKnown ? original : "\(original).\(known)"
         // The system has already made a valid name of such a one.
-        guard let name, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+        guard let name = name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty,
             !name.unicodeScalars.contains(where: { $0 == "/" || $0 == "\0" })
         else { return fallback }
         let own = (name as NSString).pathExtension
-        if UTType(filenameExtension: own) == UTType(filenameExtension: known) { return name }
-        let base = CatalogCipher.kind(forFilename: name) == nil ? name : (name as NSString).deletingPathExtension
+        let isSameType = UTType(filenameExtension: own) == UTType(filenameExtension: known)
+        let isAccepted = CatalogCipher.kind(forFilename: name) != nil
+        if isSameType && isAccepted { return name }
+        // Only an extension is replaced, not a part of the name after a dot.
+        let base = isSameType || isAccepted ? (name as NSString).deletingPathExtension : name
         let whole = "\(base).\(known)"
         return whole.utf8.count <= 255 ? whole : fallback
     }

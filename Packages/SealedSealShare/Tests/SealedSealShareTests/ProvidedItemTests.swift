@@ -89,6 +89,10 @@ import UniformTypeIdentifiers
         // The provider often gives a name without an extension.
         NameCase("IMG_1", "IMG_1.jpg", "jpeg", "IMG_1.jpg"), NameCase("IMG_1", "tmp", "jpeg", "IMG_1.jpeg"),
         NameCase("notes.v2", "tmp.txt", "txt", "notes.v2.txt"),
+        // The same type, but the vault knows only one of its extensions.
+        NameCase("notes.text", "tmp.txt", "txt", "notes.txt"),
+        NameCase("notes.text", "notes.text", "txt", "notes.txt"),
+        NameCase("IMG_1.jpe", "tmp.jpg", "jpeg", "IMG_1.jpg"), NameCase("Diary.txt ", "tmp.txt", "txt", "Diary.txt"),
         // The content decides, not the name of the original.
         NameCase("IMG_1.HEIC", "tmp.jpeg", "heic", "IMG_1.jpeg"),
         NameCase("IMG_1.JPG", "tmp.jpeg", "jpeg", "IMG_1.JPG"),
