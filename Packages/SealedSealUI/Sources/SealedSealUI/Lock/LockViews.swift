@@ -27,38 +27,3 @@ struct PrivacyCover: ViewModifier {
             .transaction(value: isCovered) { $0.disablesAnimations = true }
     }
 }
-
-/// The settings of locking on this device.
-public struct LockSettingsView: View {
-    @Bindable private var autoLock: AutoLock
-
-    public init(autoLock: AutoLock) {
-        self.autoLock = autoLock
-    }
-
-    public var body: some View {
-        Form {
-            Picker(selection: $autoLock.minutes) {
-                ForEach(AutoLock.choices, id: \.self) { minutes in
-                    Text(Duration.seconds(minutes * 60), format: .units(allowed: [.minutes], width: .wide))
-                }
-            } label: {
-                Text(.lock("Lock after inactivity"))
-            }
-            Text(.lock("The vault also locks when the screen locks and when the Mac goes to sleep."))
-                .font(Theme.Fonts.caption)
-                .foregroundStyle(Theme.Colors.textSecondary)
-        }
-        .padding(28)
-        .frame(width: 460)
-        .background(Theme.Colors.background)
-        .preferredColorScheme(.dark)
-        .tint(Theme.Colors.accent)
-    }
-}
-
-extension LocalizedStringResource {
-    fileprivate static func lock(_ key: String.LocalizationValue) -> LocalizedStringResource {
-        LocalizedStringResource(key, table: "Lock", bundle: .module)
-    }
-}

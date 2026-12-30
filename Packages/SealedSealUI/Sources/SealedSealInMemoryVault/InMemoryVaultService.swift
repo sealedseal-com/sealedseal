@@ -6,13 +6,15 @@ import SealedSealUI
 /// It follows the rules of the storage plan, so that view models tested against it work with the real vault.
 public actor InMemoryVaultService: VaultService {
     public enum Operation: Hashable, Sendable {
-        case vaultExists, createVault, unlock, children, change, importFile, export, trash, openContent, read
+        case vaultExists, createVault, unlock, changeKeys, children, change, importFile, export, trash, openContent,
+            read
     }
 
     private let chunkSize: Int
     private let now: @Sendable () -> Date
     private var password: String?
     private var recoveryKey: RecoveryKeyCode?
+    private var isRecoveryPartDamaged = false
     private var isUnlocked = false
     /// Grows with every lock, so that readers and imports from before it stay closed.
     private var session = 0
@@ -48,6 +50,9 @@ public actor InMemoryVaultService: VaultService {
     public func damageChunk(_ index: Int, of id: FileID) {
         damagedChunks[id, default: []].insert(index)
     }
+
+    /// No recovery key opens the vault until it is replaced.
+    public func damageRecoveryPart() { isRecoveryPartDamaged = true }
 
     public func currentRecoveryKey() -> RecoveryKeyCode? { recoveryKey }
 
@@ -91,6 +96,7 @@ public actor InMemoryVaultService: VaultService {
     public func unlock(recoveryKey: RecoveryKeyCode, newPassword: String) throws {
         try failIfAsked(.unlock)
         guard password != nil else { throw VaultError.vaultNotFound }
+        guard !isRecoveryPartDamaged else { throw VaultError.vaultDamaged }
         guard recoveryKey == self.recoveryKey else { throw VaultError.wrongRecoveryKey }
         password = newPassword
         isUnlocked = true
@@ -99,6 +105,32 @@ public actor InMemoryVaultService: VaultService {
     public func lock() {
         isUnlocked = false
         session += 1
+    }
+
+    // MARK: Keys
+
+    public func changePassword(from current: String, to new: String) throws {
+        try checkKeyChange(password: current)
+        password = new
+    }
+
+    public func replaceRecoveryKey(password: String) throws -> RecoveryKeyCode {
+        try checkKeyChange(password: password)
+        let key = Self.newRecoveryKey()
+        recoveryKey = key
+        isRecoveryPartDamaged = false
+        return key
+    }
+
+    public func needsNewRecoveryKey() throws -> Bool {
+        try checkUnlocked()
+        return isRecoveryPartDamaged
+    }
+
+    private func checkKeyChange(password: String) throws {
+        try checkUnlocked()
+        guard password == self.password else { throw VaultError.wrongPassword }
+        try failIfAsked(.changeKeys)
     }
 
     // MARK: Browsing
