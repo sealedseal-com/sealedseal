@@ -19,8 +19,13 @@ private func fileEntry(name: String = "Nájemní smlouva.pdf") throws -> Catalog
         layout: ChunkLayout(plaintextLength: 10_000_000),
         createdAt: Date(timeIntervalSince1970: 1_700_000_000),
         modifiedAt: Date(timeIntervalSince1970: 1_700_000_100.5),
-        originalDate: Date(timeIntervalSince1970: 1_600_000_000.25),
         trashedAt: Date(timeIntervalSince1970: 1_700_000_200))
+}
+
+private func datedEntry() throws -> CatalogEntry {
+    var entry = try fileEntry()
+    entry.originalDate = Date(timeIntervalSince1970: 1_600_000_000.25)
+    return entry
 }
 
 private func folderEntry(name: String = "Doklady") -> CatalogEntry {
@@ -43,6 +48,12 @@ private func sealRaw(_ json: String) throws -> Data {
 @Test func entryRoundTrips() throws {
     let c = try catalogCipher()
     let entry = try fileEntry()
+    #expect(try c.open(c.seal(entry, recordName: record), recordName: record) == entry)
+}
+
+@Test func originalDateRoundTrips() throws {
+    let c = try catalogCipher()
+    let entry = try datedEntry()
     #expect(try c.open(c.seal(entry, recordName: record), recordName: record) == entry)
 }
 
@@ -168,32 +179,35 @@ func unreadableContentIsMalformed(json: String) throws {
     #expect(throws: CoreError.malformed) { try catalogCipher().open(sealed, recordName: record) }
 }
 
-/// The JSON as it was sealed before `originalDate` was added.
-@Test func entryWithoutOriginalDateOpens() throws {
-    let sealed = try sealRaw(
-        #"{"createdAt":1700000000,"id":{"bytes":"AQEBAQEBAQEBAQEBAQEBAQ=="},"kind":"pdf","#
-            + #""layout":{"chunkSize":4194304,"plaintextLength":10000000},"modifiedAt":1700000100.5,"#
-            + #""name":"Nájemní smlouva.pdf","parentID":{"bytes":"AgICAgICAgICAgICAgICAg=="},"trashedAt":1700000200}"#)
-    var expected = try fileEntry()
-    expected.originalDate = nil
-    #expect(try catalogCipher().open(sealed, recordName: record) == expected)
-}
-
-/// Pins the byte layout and the JSON: decrypts an entry with plain AES-GCM according to the documented format.
-@Test func sealedEntryHasTheDocumentedLayout() throws {
-    let sealed = try catalogCipher().seal(fileEntry(), recordName: record)
-    #expect(sealed[0] == 1)
+/// Decrypts an entry with plain AES-GCM according to the documented format.
+private func openRaw(_ sealed: Data) throws -> String? {
     let key = try VaultKey(rawBytes: Data(repeating: 7, count: 32)).catalogKey()
     let box = try AES.GCM.SealedBox(
         nonce: AES.GCM.Nonce(data: sealed[1..<13]), ciphertext: sealed[13..<(sealed.count - 16)],
         tag: sealed.suffix(16))
-    let json = try AES.GCM.open(box, using: key, authenticating: authenticatedData(record))
+    return String(bytes: try AES.GCM.open(box, using: key, authenticating: authenticatedData(record)), encoding: .utf8)
+}
+
+/// Pins the byte layout and the JSON. An entry without `originalDate` is the same as before the property was added.
+@Test func sealedEntryHasTheDocumentedLayout() throws {
+    let sealed = try catalogCipher().seal(fileEntry(), recordName: record)
+    #expect(sealed[0] == 1)
+    let expected =
+        #"{"createdAt":1700000000,"id":{"bytes":"AQEBAQEBAQEBAQEBAQEBAQ=="},"kind":"pdf","#
+        + #""layout":{"chunkSize":4194304,"plaintextLength":10000000},"modifiedAt":1700000100.5,"#
+        + #""name":"Nájemní smlouva.pdf","parentID":{"bytes":"AgICAgICAgICAgICAgICAg=="},"trashedAt":1700000200}"#
+    #expect(try openRaw(sealed) == expected)
+    // As sealed by a version that does not know `originalDate`.
+    #expect(try catalogCipher().open(sealRaw(expected), recordName: record) == fileEntry())
+}
+
+@Test func originalDateHasTheDocumentedLayout() throws {
     let expected =
         #"{"createdAt":1700000000,"id":{"bytes":"AQEBAQEBAQEBAQEBAQEBAQ=="},"kind":"pdf","#
         + #""layout":{"chunkSize":4194304,"plaintextLength":10000000},"modifiedAt":1700000100.5,"#
         + #""name":"Nájemní smlouva.pdf","originalDate":1600000000.25,"#
         + #""parentID":{"bytes":"AgICAgICAgICAgICAgICAg=="},"trashedAt":1700000200}"#
-    #expect(String(bytes: json, encoding: .utf8) == expected)
+    #expect(try openRaw(catalogCipher().seal(datedEntry(), recordName: record)) == expected)
 }
 
 @Test(arguments: [
