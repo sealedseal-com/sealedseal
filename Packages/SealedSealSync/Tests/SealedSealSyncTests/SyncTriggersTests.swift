@@ -313,6 +313,40 @@ private actor FakeTarget: SyncTarget {
         await phone.close()
     }
 
+    /// Somebody waits for the requested chunk, for example an export, but nobody for the pinned file.
+    @Test func pauseFinishesOnlyRequestedChunks() async throws {
+        let mac = try await Device("Mac", vaults, cloud)
+        let pinned = try await mac.importFile("a.txt", chunks: 10, vaults)
+        let opened = try await mac.importFile("b.txt", chunks: 3, vaults)
+        await mac.sync()
+        await mac.close()
+        var configuration = SyncConfiguration()
+        configuration.parallelDownloads = 1
+        let phone = try await Device("Phone", vaults, cloud, configuration: configuration)
+        await phone.sync()
+        let started = AsyncStream<Void>.makeStream()
+        let gate = AsyncStream<Void>.makeStream()
+        await cloud.setBeforeCall { call in
+            guard call.operation == .loadChunk else { return }
+            started.continuation.yield()
+            for await _ in gate.stream {}
+        }
+        let request = Task { try await phone.engine.requestChunks([0], of: opened.id, priority: .opened) }
+        for await _ in started.stream { break }
+        try await phone.vault.pin(pinned.id)
+        await phone.engine.syncNow()
+        await phone.engine.pauseTransfers()
+        gate.continuation.finish()
+        try await request.value
+        await phone.engine.waitUntilIdle()
+        #expect(await cloud.calls.filter { $0.operation == .loadChunk }.flatMap(\.names) == ["\(opened.id.hex)-0"])
+
+        await phone.engine.resumeTransfers()
+        await phone.sync()
+        #expect(try await phone.vault.status(of: pinned.id).state == .onDevice)
+        await phone.close()
+    }
+
     private func largeState(requests: Int = 1, waiting: Int64 = 60_000_000) -> SyncState {
         var state = SyncState()
         (state.transferRequests, state.waitingBytes, state.phase) = (requests, waiting, .sending)

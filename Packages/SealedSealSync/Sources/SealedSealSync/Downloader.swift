@@ -198,6 +198,8 @@ extension SyncEngine {
     private func nextLoad() async throws -> Load? {
         while true {
             if let load = downloadState.nextRequested() { return load }
+            // Only what somebody waits for; the queue goes on after `resumeTransfers`.
+            if isPaused { return nil }
             if let item = downloadState.item, let index = downloadState.chunks.popFirst() {
                 let chunk = ChunkID(file: item.id, index: index)
                 if downloadState.loading.contains(chunk) || downloadState.failed.contains(chunk) { continue }
