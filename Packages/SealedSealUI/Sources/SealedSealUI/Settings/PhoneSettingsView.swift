@@ -35,6 +35,7 @@ struct PhoneSettingsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
                     if let backgroundLock { LockingSection(backgroundLock: backgroundLock, autoLock: model.autoLock) }
+                    BiometricSection(keys: model.keys)
                     SettingsSection(title: .settings("Password and recovery key")) {
                         KeySettingsActions(keys: model.keys)
                     }
