@@ -106,6 +106,12 @@ Local copies are stored in the same encrypted form as in CloudKit and are decryp
 - When iCloud storage is full, the app says so clearly and pauses uploading; nothing is discarded.
 - An interrupted sync must never lead to silent data loss.
 
+### On the device or only in iCloud
+
+- Every file and folder has a switch: kept on this device, or only in iCloud. It applies to one device.
+- The local copy can be removed while the file stays in iCloud, but only after the server has confirmed the whole file. Until then the app refuses and says why. In a folder with mixed content only the confirmed files are removed.
+- It is visible on every file whether it is already in iCloud, with the progress of the transfer.
+
 ### Offline
 
 - Browsing the catalog with thumbnails always works.
@@ -113,6 +119,8 @@ Local copies are stored in the same encrypted form as in CloudKit and are decryp
 - Imported files are queued and uploaded once the device is back online.
 
 **Concurrent changes:** for renames and moves, the newer change wins. Deleting on one device moves the item to the trash on all of them.
+
+**Permanent deletion:** when an item is deleted permanently, its copies on all other devices are deleted by themselves the next time the vault is open there and connected. A device that was offline, for however long, must not bring the item back.
 
 ## 5. Features
 
@@ -123,7 +131,7 @@ The vault is a tree of folders holding files of four types; each type opens in a
 - Folders as in a file system, nested to any depth.
 - A folder is shown as a list or as a grid of thumbnails.
 - Actions on an item: open, pin to the device or release, rename, move, export, delete.
-- Status on every item: on device, pinned, in iCloud only, transfer in progress with a percentage.
+- Status on every item: on device, pinned, in iCloud only, waiting for upload, transfer in progress with a percentage.
 - Vault trash: deleted items are removed permanently after 30 days.
 
 ### Viewers
