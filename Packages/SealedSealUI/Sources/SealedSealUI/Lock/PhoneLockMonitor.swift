@@ -19,6 +19,7 @@ public final class PhoneLockMonitor: NSObject {
         activityMonitor = PhoneActivityMonitor { [weak model] in model?.registerActivity() }
         super.init()
         model.backgroundImport = backgroundImport
+        model.shareOut.backgroundTime = BackgroundWork(name: "Sharing files")
         model.autoLock = AutoLock { [weak self] in self?.lockAfterInactivity() }
     }
 
@@ -52,18 +53,22 @@ public final class PhoneLockMonitor: NSObject {
         showCover(in: notification.object as? UIWindowScene)
         // First, because the lock ends an import, which then still needs time to remove what it stored.
         backgroundImport.sceneChanged(to: .background)
+        // Also first, so that the lock does not close a sheet that still transfers files.
+        model.shareOut.sceneChanged(to: .background)
         keepRunning(until: backgroundLock.sceneChanged(to: .background))
     }
 
     /// The first chance to lock after a suspension. The cover is still shown.
     @objc private func enterForeground(_ notification: Notification) {
         backgroundImport.sceneChanged(to: .inactive)
+        model.shareOut.sceneChanged(to: .inactive)
         keepRunning(until: backgroundLock.sceneChanged(to: .inactive))
         closeSheetsOfLockedVault(in: notification.object as? UIWindowScene)
     }
 
     @objc private func activate(_ notification: Notification) {
         backgroundImport.sceneChanged(to: .active)
+        model.shareOut.sceneChanged(to: .active)
         keepRunning(until: backgroundLock.sceneChanged(to: .active))
         closeSheetsOfLockedVault(in: notification.object as? UIWindowScene)
         cover?.isHidden = true

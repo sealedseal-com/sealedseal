@@ -8,7 +8,10 @@ struct ItemMenu: View {
     let entries: [CatalogEntry]
     let isInTrash: Bool
     let onPrompt: (Prompt) -> Void
+    /// What the share sheet points to.
+    var anchor: ShareAnchor?
     @Environment(\.isTouch) private var isTouch
+    @Environment(ShareOut.self) private var shareOut: ShareOut?
 
     private var ids: [FileID] { entries.map(\.id) }
 
@@ -25,6 +28,9 @@ struct ItemMenu: View {
                 if entry.kind != .folder, !isTouch {
                     Button(.mainWindow("Export…")) { onPrompt(.export(entry)) }.disabled(model.isExporting)
                 }
+            }
+            if let shareOut, ShareOut.canShare(entries) {
+                Button(.mainWindow("Share…")) { shareOut.ask(entries, from: anchor) }
             }
             Button(.mainWindow("Move to…")) { onPrompt(.move(ids)) }
             if let choice = model.modeChoice(for: entries) {
@@ -48,6 +54,7 @@ struct ItemInteractions: ViewModifier {
     let onPrompt: (Prompt) -> Void
     let onClick: () -> Void
     @Environment(\.isTouch) private var isTouch
+    @State private var anchor = ShareAnchor()
 
     /// The whole selection when the item is part of it, otherwise only the item.
     private var targets: [CatalogEntry] {
@@ -77,7 +84,11 @@ struct ItemInteractions: ViewModifier {
             if opensAtOnce { open() } else { model.select(entry.id) }
         }
             #endif
-            .contextMenu { ItemMenu(model: model, entries: targets, isInTrash: isInTrash, onPrompt: onPrompt) }
+            .contextMenu {
+                ItemMenu(
+                    model: model, entries: targets, isInTrash: isInTrash, onPrompt: onPrompt, anchor: anchor)
+            }
+            .shareAnchor(anchor)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(model.selection.contains(entry.id) ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction { if opensAtOnce { open() } else { model.select(entry.id) } }

@@ -13,6 +13,7 @@ struct MainWindowView: View {
     /// Opens the settings on iPhone and iPad; the Mac has them in the menu of the app.
     var onSettings: (() -> Void)?
     @Environment(\.isNarrow) private var isNarrow
+    @Environment(ShareOut.self) private var shareOut: ShareOut?
     @State private var prompt: Prompt?
     @State private var isChoosingFiles = false
     #if os(macOS)
@@ -114,9 +115,9 @@ struct MainWindowView: View {
     /// Nothing the user has to answer first is open.
     private var isFree: Bool {
         #if os(macOS)
-        prompt == nil && model.exportQuestion == nil
+        prompt == nil && shareOut?.step == nil && model.exportQuestion == nil
         #else
-        prompt == nil
+        prompt == nil && shareOut?.step == nil
         #endif
     }
 

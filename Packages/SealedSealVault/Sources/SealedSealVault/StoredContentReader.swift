@@ -105,6 +105,18 @@ final class StoredContentReader: SealedSealUI.ContentReader {
         return result
     }
 
+    /// Downloads the whole content, several chunks at once.
+    fileprivate func downloadAll(progress: (ExportStep) -> Void) async throws {
+        guard engine != nil, let layout = entry.layout else { return }
+        guard !reader.missingChunks(in: 0..<layout.plaintextLength).isEmpty else { return }
+        progress(.downloading(0))
+        for start in stride(from: 0, to: layout.chunkCount, by: 8) {
+            let end = layout.plaintextRange(ofChunk: min(start + 8, layout.chunkCount) - 1).upperBound
+            try await download(layout.plaintextRange(ofChunk: start).lowerBound..<end)
+            progress(.downloading(Double(end) / Double(max(layout.plaintextLength, 1))))
+        }
+    }
+
     private func readChunk(_ index: Int, _ range: Range<Int64>) async throws -> Data {
         func read() throws -> Data {
             try cache.chunk(index, of: id) { try mappingErrors { try reader.read(range) } }
@@ -138,21 +150,27 @@ final class StoredContentReader: SealedSealUI.ContentReader {
 /// Writes the readable content of one file outside the vault.
 ///
 /// Directly to the target: a temporary copy would be another readable file on the disk, and the sandbox allows
-/// nothing next to the chosen file. When the export fails, the unfinished file is removed.
+/// nothing next to the chosen file. When the export fails or is cancelled, the unfinished file is removed.
 @concurrent
-func export(_ reader: StoredContentReader, to target: URL) async throws {
+func export(
+    _ reader: StoredContentReader, to target: URL, progress: @Sendable (ExportStep) -> Void = { _ in }
+) async throws {
     guard let layout = reader.entry.layout else { throw VaultError.itemNotFound }
-    // Whole and several chunks at once, so that the network cannot end the export in the middle.
-    try await reader.download(0..<layout.plaintextLength)
+    // Whole, so that the network cannot end the export in the middle.
+    try await reader.downloadAll(progress: progress)
     // Before the target is touched, so that a locked vault or a damaged beginning does not destroy an existing file.
     let first = try await reader.read(layout.plaintextRange(ofChunk: 0))
     let file = open(target.path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0o600)
     guard file >= 0 else { throw VaultError(exportErrno: errno) }
     defer { close(file) }
     do {
+        try Task.checkCancellation()
         try write(first, to: file)
+        progress(.writing(1 / Double(max(layout.chunkCount, 1))))
         for index in 1..<max(layout.chunkCount, 1) {
+            try Task.checkCancellation()
             try write(try await reader.read(layout.plaintextRange(ofChunk: index)), to: file)
+            progress(.writing(Double(index + 1) / Double(layout.chunkCount)))
         }
         guard fsync(file) == 0 else { throw VaultError(exportErrno: errno) }
     } catch {

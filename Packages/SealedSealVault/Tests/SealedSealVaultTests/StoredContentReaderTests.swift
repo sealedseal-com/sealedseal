@@ -182,8 +182,29 @@ import Testing
         await #expect(throws: VaultError.notAvailableOffline) { try await export(reader, to: target) }
         #expect(try Data(contentsOf: target) == original)
         phone.cloud.setOffline(false)
-        try await export(reader, to: target)
+        let steps = Mutex<[ExportStep]>([])
+        try await export(reader, to: target) { step in steps.withLock { $0.append(step) } }
         #expect(try Data(contentsOf: target) == content)
+        let writing = [1, 2, 3].map { ExportStep.writing(Double($0) / 3) }
+        #expect(steps.withLock { $0 } == [.downloading(0), .downloading(1)] + writing)
+        await phone.engine.stop()
+    }
+
+    @Test func cancelledExportLeavesNothing() async throws {
+        let phone = try await makePhone()
+        let reader = try await phone.reader()
+        let target = place.directory.appending(path: "export.mov")
+        for cancelled in [ExportStep.downloading(0), .writing(1.0 / 3)] {
+            let task = Task {
+                try await export(reader, to: target) { step in
+                    if step == cancelled { withUnsafeCurrentTask { $0?.cancel() } }
+                }
+            }
+            await #expect(throws: CancellationError.self) { try await task.value }
+            #expect(!FileManager.default.fileExists(atPath: target.path))
+            // The rest of the test needs the content here.
+            _ = try await reader.read(0..<Int64(Self.length))
+        }
         await phone.engine.stop()
     }
 }

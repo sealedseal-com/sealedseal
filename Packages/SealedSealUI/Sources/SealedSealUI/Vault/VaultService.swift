@@ -4,7 +4,7 @@ import SealedSealCore
 /// Everything the interface needs from the vault. The interface never touches storage or keys directly.
 ///
 /// Implementations do their work outside the main actor, so every method may be called from it.
-/// Methods throw `VaultError`. Only `importFile` can be cancelled: it then throws `CancellationError`. The other
+/// Methods throw `VaultError`. Only `importFile` and `export` can be cancelled: they then throw `CancellationError`. The other
 /// methods ignore the cancellation of the calling task, so a change either happens or throws a `VaultError`.
 /// Everything except `vaultExists`, `createVault`, the `unlock` methods, `biometricStatus`, `lock`, `cloudVault`, the
 /// `joinVault` methods, `keepsEverythingOnDevice` and `syncStates` throws `VaultError.locked` while the vault is locked. A folder of `nil` is the top level of the vault.
@@ -146,8 +146,10 @@ public protocol VaultService: Sendable {
     ///
     /// Returns one problem for each file that stays where it was; the next call tries it again.
     func takeOverSharedFiles() async throws -> [SharedFileProblem]
-    /// Writes the readable content of one file to `target`, which it replaces. A folder is `.itemNotFound`.
-    func export(_ id: FileID, to target: URL) async throws
+    /// Writes the readable content of one file to `target`, which it replaces. A folder is `.itemNotFound`. An existing
+    /// `target` keeps its attributes. After an error or a cancellation no unfinished file stays there.
+    /// `progress` is called on any thread.
+    func export(_ id: FileID, to target: URL, progress: @escaping @Sendable (ExportStep) -> Void) async throws
 
     // MARK: Trash
 
@@ -180,6 +182,17 @@ public enum ImportStep: Sendable, Equatable {
     case downloading(Double?)
     /// The finished part from 0 to 1, never falling.
     case encrypting(Double)
+}
+
+extension VaultService {
+    public func export(_ id: FileID, to target: URL) async throws { try await export(id, to: target) { _ in } }
+}
+
+/// What an export of a file is doing, with the finished part from 0 to 1.
+public enum ExportStep: Sendable, Equatable {
+    /// The content is not whole on this device and is being downloaded.
+    case downloading(Double)
+    case writing(Double)
 }
 
 /// Random access to the content of one file, decrypted only into memory. Release it when the viewer closes.

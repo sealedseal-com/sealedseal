@@ -330,9 +330,11 @@ public actor StoredVaultService: VaultService {
         return imported
     }
 
-    public func export(_ id: FileID, to target: URL) async throws {
+    public func export(
+        _ id: FileID, to target: URL, progress: @escaping @Sendable (ExportStep) -> Void
+    ) async throws {
         let reader = try await openReader(id)
-        try await SealedSealVault.export(reader, to: target)
+        try await SealedSealVault.export(reader, to: target, progress: progress)
     }
 
     // MARK: Status

@@ -36,7 +36,7 @@ The repository is public. Never commit a Team ID, personal data, absolute home p
 
 ## Security rules
 
-- Readable data and keys never go to disk, logs, error messages, the clipboard or a temporary file. In tests only made-up data may be written. The single exception, approved by the owner: the user can copy a newly created recovery key with a button, only through `RecoveryKeyClipboard` and with the protection described in `docs/specification.md`, section 3.
+- Readable data and keys never go to disk, logs, error messages, the clipboard or a temporary file. In tests only made-up data may be written. The first exception, approved by the owner: the user can copy a newly created recovery key with a button, only through `RecoveryKeyClipboard` and with the protection described in `docs/specification.md`, section 3. The second exception, approved by the owner: temporary readable copies of files the user shares to another app on iPhone and iPad, only through `ReadableCopies` and with the protection and the deletion described in `docs/specification.md`, section 5.
 - Cryptography only as described in the specification and the plans. Do not invent formats, parameters or shortcuts; if something does not fit, stop and ask.
 - Format strings, byte layouts and frozen test vectors do not change without a new format version.
 - No new dependency beyond those in `docs/build-plan.md` without the owner's approval.

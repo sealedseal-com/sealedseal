@@ -7,6 +7,7 @@ struct HeaderView: View {
     let onPrompt: (Prompt) -> Void
     let onImport: () -> Void
     @Environment(\.isTouch) private var isTouch
+    @State private var anchor = ShareAnchor()
 
     var body: some View {
         HStack(spacing: 12) {
@@ -27,7 +28,8 @@ struct HeaderView: View {
             if !selected.isEmpty {
                 Menu {
                     ItemMenu(
-                        model: model, entries: selected, isInTrash: model.location == .trash, onPrompt: onPrompt)
+                        model: model, entries: selected, isInTrash: model.location == .trash, onPrompt: onPrompt,
+                        anchor: anchor)
                 } label: {
                     HeaderIcon(name: "ellipsis")
                 }
@@ -35,6 +37,7 @@ struct HeaderView: View {
                 .menuIndicator(.hidden)
                 .buttonStyle(.themeSecondary)
                 .fixedSize()
+                .shareAnchor(anchor)
                 .accessibilityLabel(Text(.mainWindow("Actions")))
                 .help(Text(.mainWindow("Actions")))
             }

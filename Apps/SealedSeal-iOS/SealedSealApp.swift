@@ -12,6 +12,8 @@ struct SealedSealApp: App {
     @State private var lockMonitor: PhoneLockMonitor
 
     init() {
+        // The app may have ended while files were being shared.
+        ShareOut.removeLeftovers()
         // Only in a build with the entitlements for iCloud.
         let cloud = CloudKitDatabase(bundle: .main)
         let service = StoredVaultService(
