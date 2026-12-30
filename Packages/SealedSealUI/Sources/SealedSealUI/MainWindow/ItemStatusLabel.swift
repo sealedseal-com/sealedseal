@@ -4,6 +4,8 @@ import SwiftUI
 /// The words and the icon of a status, by the table in the plan of the sync.
 struct StatusText {
     let text: LocalizedStringResource
+    /// The percentage at the end of `text`, which must never be cut off.
+    private(set) var part: String?
     let icon: String
     /// How much of the ring of the icon is drawn, from 0 to 1. `nil` for an icon without a share.
     var share: Double?
@@ -21,35 +23,52 @@ struct StatusText {
         case .missing: (text, icon, isProblem) = (.mainWindow("Content is missing"), "exclamationmark.triangle", true)
         case .uploading(let percent):
             let part = Self.part(percent)
-            (text, icon) = (.mainWindow("Uploading · \(part)"), "arrow.up.circle")
+            (text, icon, self.part) = (.mainWindow("Uploading · \(part)"), "arrow.up.circle", part)
         case .waitingForUpload: (text, icon) = (.mainWindow("Waiting for upload"), "icloud.and.arrow.up")
         case .notUploadedYet: (text, icon) = (.mainWindow("Not uploaded yet from another device"), "hourglass")
         case .downloading(let percent):
             let part = Self.part(percent)
-            (text, icon) = (.mainWindow("Downloading · \(part)"), "arrow.down.circle")
+            (text, icon, self.part) = (.mainWindow("Downloading · \(part)"), "arrow.down.circle", part)
         case .onDevice where isSynchronized && status.pin != .none:
             (text, icon) = (.mainWindow("Pinned on device"), "pin.fill")
         case .onDevice, .onlyOnThisDevice: (text, icon) = (.mainWindow("On device"), "checkmark.circle")
         case .partial(let percent):
             let part = Self.part(percent)
             (text, icon, share) = (.mainWindow("On device · \(part)"), "circle", Double(percent) / 100)
+            self.part = part
             spoken = .mainWindow("\(part) of the content is on this device")
         case .inCloudOnly: (text, icon) = (.mainWindow("In iCloud only"), "icloud")
         }
     }
 
     /// Both languages write the number with a space, which must not break.
-    private static func part(_ percent: Int) -> String { "\(percent)\u{A0}%" }
+    static func part(_ percent: Int) -> String { "\(percent)\u{A0}%" }
+
+    /// `text` without `part`, with the space at the end.
+    func words(in locale: Locale) -> String {
+        var text = text
+        text.locale = locale
+        let whole = String(localized: text)
+        guard let part, whole.hasSuffix(part) else { return whole }
+        return String(whole.dropLast(part.count))
+    }
 }
 
 struct StatusLabel: View {
+    static let iconWidth: CGFloat = 16
+    static let spacing: CGFloat = 4
     let status: StatusText
+    @Environment(\.locale) private var locale
 
     var body: some View {
-        let label = HStack(spacing: 6) {
+        let label = HStack(spacing: Self.spacing) {
             Image(systemName: status.icon, variableValue: status.share).symbolVariableValueMode(.draw)
-                .frame(width: 16).accessibilityHidden(true)
-            Text(status.text).monospacedDigit()
+                .frame(width: Self.iconWidth).accessibilityHidden(true)
+            if let part = status.part {
+                WordsWithPart(words: status.words(in: locale), part: part)
+            } else {
+                Text(status.text)
+            }
         }
         .foregroundStyle(status.isProblem ? Theme.Colors.error : Theme.Colors.textSecondary)
         .accessibilityElement(children: .combine)
@@ -58,6 +77,30 @@ struct StatusLabel: View {
             label.help(Text(.mainWindow("Also in iCloud"))).accessibilityValue(Text(.mainWindow("Also in iCloud")))
         } else {
             label
+        }
+    }
+}
+
+/// A text that ends with a percentage. When there is little space, only the words get smaller or are cut off. The space
+/// for the number is always that of the longest one, so that nothing moves while it grows.
+struct WordsWithPart: View {
+    let words: String
+    let part: String
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let isLarge = typeSize.isAccessibilitySize
+        let layout =
+            isLarge
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 0))
+        layout {
+            Text(verbatim: words).lineLimit(1).minimumScaleFactor(isLarge ? 0.5 : 0.7)
+            ZStack(alignment: .leading) {
+                Text(verbatim: StatusText.part(100)).hidden()
+                Text(verbatim: part)
+            }
+            .monospacedDigit().lineLimit(1).fixedSize().layoutPriority(1)
         }
     }
 }

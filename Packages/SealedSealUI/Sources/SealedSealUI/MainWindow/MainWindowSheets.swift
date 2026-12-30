@@ -68,8 +68,21 @@ struct NameSheet: View {
     @State var name: String
     /// Gets `nil` when the user cancels.
     let onFinish: (String?) -> Void
+    @Environment(\.isTouch) private var isTouch
 
     var body: some View {
+        if isTouch {
+            // Above the keyboard in landscape there is not enough height.
+            ScrollView { form }
+                .defaultScrollAnchor(.center, for: .alignment)
+                .scrollBounceBehavior(.basedOnSize)
+                .background(Theme.Colors.background)
+        } else {
+            form
+        }
+    }
+
+    private var form: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text(title).font(Theme.Fonts.title).accessibilityAddTraits(.isHeader)
             field
