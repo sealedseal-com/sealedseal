@@ -191,8 +191,10 @@ public actor FakeCloud {
     func saveChunk(
         _ file: URL, name: String, progress: @Sendable (Double) -> Void, for device: FakeDevice
     ) async throws {
+        // Read before the call can be held, as if the data were already on their way.
+        let content = try? Data(contentsOf: file)
         try await perform(.saveChunk, by: device, zone: .chunks, names: [name]) { account, _ in
-            guard let sealed = try? Data(contentsOf: file) else { throw CloudError.fileNotFound }
+            guard let sealed = content else { throw CloudError.fileNotFound }
             progress(0.5)
             _ = try account.store([CloudRecord(name: name, sealed: sealed)], in: .chunks, version: &version)
             progress(1)

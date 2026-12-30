@@ -41,9 +41,10 @@ final class TestVaults: Sendable {
     deinit { try? FileManager.default.removeItem(at: directory) }
 
     /// Opens the vault with this name, or creates it.
-    func open(_ name: String) throws -> VaultStore {
+    func open(_ name: String, clock: TestClock? = nil) throws -> VaultStore {
         let root = directory.appending(path: name)
-        let environment = StorageEnvironment(chunkSize: Self.chunkSize, thumbnails: FixedThumbnail())
+        var environment = StorageEnvironment(chunkSize: Self.chunkSize, thumbnails: FixedThumbnail())
+        if let clock { environment.now = { clock.now } }
         if FileManager.default.fileExists(atPath: root.path) {
             return try VaultStore.open(
                 at: root, vaultKey: key, configuration: Self.configuration, environment: environment)
@@ -76,10 +77,10 @@ struct Device: Sendable {
     init(
         _ name: String, _ vaults: TestVaults, _ cloud: FakeCloud,
         configuration: SyncConfiguration = SyncConfiguration(),
-        failsOnce: Bool = false, clock: TestClock = TestClock()
+        failsOnce: Bool = false, clock: TestClock = TestClock(), vaultClock: TestClock? = nil
     ) async throws {
         self.name = name
-        vault = try vaults.open(name)
+        vault = try vaults.open(name, clock: vaultClock)
         store = try SyncStore(root: vaults.directory.appending(path: name))
         self.cloud = await cloud.device()
         let retry = RetryPolicy(sleep: { _ in
