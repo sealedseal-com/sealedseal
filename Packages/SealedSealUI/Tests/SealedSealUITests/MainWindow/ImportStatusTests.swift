@@ -6,35 +6,55 @@ import Testing
 
 @testable import SealedSealUI
 
-/// The progress of an import as it is displayed, without a window.
+/// The progress of an import as it is displayed, without a window, on a common and on a Retina screen.
 @MainActor @Suite struct ImportStatusTests {
-    /// The part of the progress bar that is filled, `nil` without a bar. The bar is 120 points wide.
-    private func shownPart(in host: NSView) throws -> Double? {
-        let pixels = try Pixels(of: host)
-        let longest = [Theme.Colors.accent, Theme.Colors.track].map { color in
-            Self.longestRun(of: color, in: pixels)
-        }
-        let scale = Double(pixels.width) / host.bounds.width
-        guard longest[0] + longest[1] > Int(100 * scale) else { return nil }
-        return Double(longest[0]) / (120 * scale)
+    /// What the view draws now, with so many pixels for a point whatever the screen of the machine has.
+    private func pixels(of host: NSView, scale: Int) throws -> Pixels {
+        host.layoutSubtreeIfNeeded()
+        let size = host.bounds.size
+        let bitmap = try #require(
+            NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: Int(size.width) * scale, pixelsHigh: Int(size.height) * scale,
+                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                bytesPerRow: 0, bitsPerPixel: 0))
+        bitmap.size = size
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        return try Pixels(#require(bitmap.cgImage))
     }
 
-    private static func longestRun(of color: Color, in pixels: Pixels) -> Int {
-        let resolved = color.resolve(in: EnvironmentValues())
-        let wanted = Pixels.RGB(
-            red: Double(resolved.red), green: Double(resolved.green), blue: Double(resolved.blue))
-        var longest = 0
+    /// The part of the progress bar that is filled, `nil` without a bar.
+    ///
+    /// The bar is the longest run of the colors of its two parts and of their mixture where they meet. The accent color
+    /// alone is not enough, because the Cancel button in the same row has it too.
+    private func shownPart(in host: NSView, scale: Int) throws -> Double? {
+        let pixels = try pixels(of: host, scale: scale)
+        let (track, accent) = (Self.rgb(Theme.Colors.track), Self.rgb(Theme.Colors.accent))
+        var longest = (length: 0, filled: 0)
         for row in 0..<pixels.height {
-            var run = 0
+            var run = (length: 0, filled: 0)
             for column in 0..<pixels.width {
-                run = pixels[column, row].distance(to: wanted) < 0.06 ? run + 1 : 0
-                longest = max(longest, run)
+                let color = pixels[column, row]
+                let (toTrack, toAccent) = (color.distance(to: track), color.distance(to: accent))
+                if toTrack + toAccent < track.distance(to: accent) + 0.03 {
+                    run.length += 1
+                    if toAccent < toTrack { run.filled += 1 }
+                } else {
+                    run = (0, 0)
+                }
+                if run.length > longest.length { longest = run }
             }
         }
-        return longest
+        // The bar is 120 points wide.
+        guard longest.length > 100 * scale else { return nil }
+        return Double(longest.filled) / Double(longest.length)
     }
 
-    @Test func barFollowsImport() async throws {
+    private static func rgb(_ color: Color) -> Pixels.RGB {
+        let resolved = color.resolve(in: EnvironmentValues())
+        return Pixels.RGB(red: Double(resolved.red), green: Double(resolved.green), blue: Double(resolved.blue))
+    }
+
+    @Test(arguments: [1, 2]) func barFollowsImport(scale: Int) async throws {
         let browser = VaultBrowser(service: InMemoryVaultService(), onLocked: {})
         browser.importProgress = ImportProgress(fileName: "a.mov", finishedFiles: 0, totalFiles: 1, fraction: 0)
         let host = NSHostingView(
@@ -54,7 +74,7 @@ import Testing
             var shown: Double?
             for _ in 0..<200 {
                 try await Task.sleep(for: .milliseconds(10))
-                shown = try shownPart(in: host)
+                shown = try shownPart(in: host, scale: scale)
                 if let shown, let expected, abs(shown - expected) < 0.05 { break }
                 if shown == nil, expected == nil { break }
             }

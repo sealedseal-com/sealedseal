@@ -51,6 +51,10 @@ actor HookedVault: VaultService {
         try await vault.replaceRecoveryKey(password: password)
     }
     func needsNewRecoveryKey() async throws -> Bool { try await vault.needsNewRecoveryKey() }
+    func biometricStatus() async throws -> BiometricStatus { try await vault.biometricStatus() }
+    func turnOnBiometrics(password: String) async throws { try await vault.turnOnBiometrics(password: password) }
+    func turnOffBiometrics() async throws { try await vault.turnOffBiometrics() }
+    func unlockWithBiometrics(reason: String) async throws { try await vault.unlockWithBiometrics(reason: reason) }
     func lock() async { await vault.lock() }
     func item(_ id: FileID) async throws -> CatalogEntry { try await vault.item(id) }
     func children(of folder: FileID?) async throws -> [CatalogEntry] {

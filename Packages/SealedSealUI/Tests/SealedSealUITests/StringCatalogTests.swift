@@ -46,12 +46,16 @@ import Testing
     @Test func everyErrorHasMessageInCatalog() throws {
         let url = try #require(Self.catalogs.first { $0.lastPathComponent == "Errors.xcstrings" })
         let catalog = try JSONDecoder().decode(Catalog.self, from: Data(contentsOf: url))
-        let errors: [VaultError] = [
-            .vaultNotFound, .vaultAlreadyExists, .wrongPassword, .wrongRecoveryKey, .vaultDamaged, .newerVersion,
-            .locked, .diskFull, .unsupportedType, .notARegularFile, .sourceUnreadable, .sourceChanged, .itemNotFound,
-            .notAFolder, .invalidName, .wouldCreateCycle, .contentNotLocal, .contentDamaged(chunk: 1), .invalidRange,
-            .exportFailed, .storage(code: 13), .inUse, .sharing, .sourceDownloadFailed,
-        ]
+        let errors: [VaultError] =
+            [
+                .vaultNotFound, .vaultAlreadyExists, .wrongPassword, .wrongRecoveryKey, .vaultDamaged, .newerVersion,
+                .locked, .diskFull, .unsupportedType, .notARegularFile, .sourceUnreadable, .sourceChanged,
+                .itemNotFound,
+                .notAFolder, .invalidName, .wouldCreateCycle, .contentNotLocal, .contentDamaged(chunk: 1),
+                .invalidRange,
+                .exportFailed, .storage(code: 13), .inUse, .sharing, .biometricsUnavailable, .biometricsCancelled,
+                .biometricsNotRecognized, .sourceDownloadFailed,
+            ] + BiometricLoss.allCases.map { .biometricKeyLost($0) }
         for error in errors { #expect(catalog.strings[error.message.key] != nil, "\(error)") }
         #expect(Set(errors.map(\.message.key)) == Set(catalog.strings.keys))
     }

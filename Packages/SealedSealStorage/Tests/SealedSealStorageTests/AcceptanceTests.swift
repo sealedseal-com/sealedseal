@@ -104,6 +104,9 @@ import Testing
     #if os(macOS)
     /// Processor time in a process of its own: time on the clock also counts waiting for the tests running at the same
     /// time, which on a busy machine takes longer than the opening itself.
+    ///
+    /// The limit is 2 seconds on a real Mac, where it takes about 1. The shared virtual machines of CI are several times
+    /// slower at times, so there the test catches only a gross slowdown.
     @Test func largeCatalogOpensQuickly() async throws {
         await #expect(processExitsWith: .success) {
             let vault = try await largeVault(content: Data("Made-up note".utf8))
@@ -114,7 +117,8 @@ import Testing
             let duration = Duration.nanoseconds(clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID) - start)
 
             #expect(folders.count == 500)
-            #expect(duration < .seconds(2))
+            let isCI = ProcessInfo.processInfo.environment["CI"] != nil
+            #expect(duration < .seconds(isCI ? 10 : 2))
             await store.close()
         }
     }

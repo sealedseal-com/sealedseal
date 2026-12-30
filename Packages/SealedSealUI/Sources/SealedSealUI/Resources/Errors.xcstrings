@@ -1,6 +1,66 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "The fingerprints or the face on this device have changed. Unlock with the password." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otisky prstů nebo obličej uložené v tomto zařízení se změnily. Odemkněte trezor heslem."
+          }
+        }
+      }
+    },
+    "The key for Touch ID or Face ID is no longer on this device. Unlock with the password." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klíč pro Touch ID nebo Face ID už v tomto zařízení není. Odemkněte trezor heslem."
+          }
+        }
+      }
+    },
+    "The passcode of this device was removed. Unlock with the password." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kód tohoto zařízení byl odstraněn. Odemkněte trezor heslem."
+          }
+        }
+      }
+    },
+    "Touch ID or Face ID cannot be used now. Use the password." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Touch ID nebo Face ID teď nelze použít. Použijte heslo."
+          }
+        }
+      }
+    },
+    "Unlocking with Touch ID or Face ID was cancelled." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odemknutí pomocí Touch ID nebo Face ID bylo zrušeno."
+          }
+        }
+      }
+    },
+    "You were not recognized. Try again or use the password." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ověření se nepodařilo. Zkuste to znovu nebo použijte heslo."
+          }
+        }
+      }
+    },
     "A folder cannot be moved into itself." : {
       "localizations" : {
         "cs" : {

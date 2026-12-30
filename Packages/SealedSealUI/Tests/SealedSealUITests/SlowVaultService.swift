@@ -80,6 +80,10 @@ actor SlowVaultService: VaultService {
         return key
     }
     func needsNewRecoveryKey() async throws -> Bool { try await vault.needsNewRecoveryKey() }
+    func biometricStatus() async throws -> BiometricStatus { try await vault.biometricStatus() }
+    func turnOnBiometrics(password: String) async throws { try await vault.turnOnBiometrics(password: password) }
+    func turnOffBiometrics() async throws { try await vault.turnOffBiometrics() }
+    func unlockWithBiometrics(reason: String) async throws { try await vault.unlockWithBiometrics(reason: reason) }
     func lock() async {
         if isHoldingLocks { await withCheckedContinuation { lockWaiters.append($0) } }
         await vault.lock()
