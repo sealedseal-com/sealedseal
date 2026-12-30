@@ -13,7 +13,6 @@ import Testing
     private static let password = "made-up password"
 
     private let directory = FileManager.default.testDirectory.appending(path: UUID().uuidString)
-    private let defaultsName = "SealedSealTests-\(UUID().uuidString)"
     private let service = InMemoryVaultService(password: ImportLockTests.password)
     private let hooked: HookedVault
     private let sharing = SharingStub()
@@ -31,7 +30,7 @@ import Testing
         (started, start) = AsyncStream.makeStream(of: Report.self)
         (released, release) = AsyncStream.makeStream(of: Void.self)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let defaults = try #require(UserDefaults(suiteName: defaultsName))
+        let defaults = MemoryDefaults()
         hooked = HookedVault(service)
         let model = AppModel(service: hooked, sharingSource: sharing)
         self.model = model
@@ -47,7 +46,6 @@ import Testing
     }
 
     deinit {
-        UserDefaults.standard.removePersistentDomain(forName: defaultsName)
         try? FileManager.default.removeItem(at: directory)
     }
 

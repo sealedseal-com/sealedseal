@@ -65,6 +65,12 @@ custom_rules:
     excluded: "Spikes/" # finished prototypes
     message: "Make the parameter optional with the default nil and create the closure in the body."
     severity: error
+  # Every real suite leaves a file in the Preferences folder, even when the test removes its content.
+  real_settings_in_tests:
+    included: "Packages/.*/Tests/.*\\.swift"
+    regex: "\\bUserDefaults(\\(|\\.init|\\.standard)"
+    message: "Use MemoryDefaults, which leaves nothing behind."
+    severity: error
 
 type_name:
   min_length: 2

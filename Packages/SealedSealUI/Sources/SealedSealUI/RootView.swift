@@ -18,7 +18,7 @@ public struct RootView: View {
             // Very large text needs the whole width also on iPad.
             .environment(\.isNarrow, sizeClass == .compact || typeSize.isAccessibilitySize)
             .background(Theme.Colors.background)
-            .modifier(PrivacyCover(isCovered: model.isCovered))
+            .modifier(PrivacyCover(model: model))
             .preferredColorScheme(.dark)
             .tint(Theme.Colors.accent)
             .environment(model.sync)

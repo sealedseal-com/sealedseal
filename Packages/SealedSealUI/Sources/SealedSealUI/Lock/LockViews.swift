@@ -2,14 +2,15 @@ import SwiftUI
 
 /// Hides the content of a window. Opaque, because large text and pictures can be recognized through a blur.
 struct PrivacyCover: ViewModifier {
-    let isCovered: Bool
+    let model: AppModel
+    private var isCovered: Bool { model.isCovered }
 
     func body(content: Content) -> some View {
         content
             .accessibilityHidden(isCovered)
             .overlay {
                 if isCovered {
-                    CoverView()
+                    CoverView(model: model)
                         // Files can still be dragged from another app into the covered window.
                         .allowsHitTesting(false)
                 }
@@ -19,18 +20,28 @@ struct PrivacyCover: ViewModifier {
     }
 }
 
-/// What is seen instead of the content.
+/// What is seen instead of the content. The seal is at the same place as on the locked screen, which often follows.
 struct CoverView: View {
+    let model: AppModel
+
     var body: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "lock.fill")
-                .font(.system(size: 28))
-                .foregroundStyle(Theme.Colors.accent)
-                .accessibilityHidden(true)
-            Text(verbatim: "SealedSeal").font(Theme.Fonts.title).foregroundStyle(Theme.Colors.textPrimary)
+        FormScreen(picture: .seal, title: Text(verbatim: "SealedSeal")) {
+            UnlockFormSpace(biometrics: model.expectedBiometrics, form: model.expectedUnlockForm).hidden()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.Colors.background)
-        .ignoresSafeArea()
+        // Fills the window also without the picture and the text.
+        .background(Theme.Colors.background, ignoresSafeAreaEdges: .all)
+    }
+}
+
+extension AppModel {
+    /// The form of the locked screen under the cover, or of the one that a lock would show.
+    var expectedUnlockForm: UnlockModel.Form {
+        if case .locked(let unlock) = phase, unlock.form != .unknown { return unlock.form }
+        return UnlockModel.form(for: keys.biometrics, isPasswordChosen: false)
+    }
+
+    var expectedBiometrics: BiometricStatus {
+        if case .locked(let unlock) = phase, unlock.form != .unknown { return unlock.biometrics }
+        return keys.biometrics
     }
 }

@@ -15,11 +15,12 @@ struct TestDevice: Sendable {
     let isMac: Bool
     private(set) var service: StoredVaultService
 
-    private let defaults: String?
+    private let defaults: MemoryDefaults
 
-    /// `defaults` is the name of the settings, for a test that changes them.
+    /// `defaults` is for a test that changes the settings.
     init(
-        _ cloud: FakeCloud, account: String? = FakeCloud.defaultAccount, isMac: Bool = true, defaults: String? = nil
+        _ cloud: FakeCloud, account: String? = FakeCloud.defaultAccount, isMac: Bool = true,
+        defaults: MemoryDefaults = MemoryDefaults()
     ) async {
         self.cloud = await cloud.device(account: account)
         self.isMac = isMac
@@ -28,11 +29,11 @@ struct TestDevice: Sendable {
     }
 
     private static func service(
-        at place: TemporaryPlace, _ cloud: FakeDevice, isMac: Bool, defaults: String?
+        at place: TemporaryPlace, _ cloud: FakeDevice, isMac: Bool, defaults: MemoryDefaults
     ) -> StoredVaultService {
         StoredVaultService(
             root: place.root, hasher: FastHasher(), configuration: nil, cloud: cloud, isMac: isMac,
-            defaults: defaults.flatMap { UserDefaults(suiteName: $0) } ?? .standard)
+            defaults: defaults)
     }
 
     /// As after the app was closed and started again. The vault is locked.
