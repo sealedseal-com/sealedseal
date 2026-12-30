@@ -12,7 +12,7 @@ import SwiftUI
 
     static func render(
         _ view: some View, named name: String, size: CGSize = CGSize(width: 1280, height: 800),
-        languages: [String] = ["en", "cs"]
+        languages: [String] = ["en", "cs"], when isReady: () -> Bool = { true }
     ) async throws {
         guard let directory else { return }
         for language in languages {
@@ -22,6 +22,8 @@ import SwiftUI
             host.appearance = NSAppearance(named: .darkAqua)
             host.frame = CGRect(origin: .zero, size: size)
             host.layoutSubtreeIfNeeded()
+            let end = ContinuousClock.now + .seconds(20)
+            while !isReady(), ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(10)) }
             try await Task.sleep(for: .milliseconds(100))
             guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else {
                 throw CocoaError(.fileWriteUnknown)

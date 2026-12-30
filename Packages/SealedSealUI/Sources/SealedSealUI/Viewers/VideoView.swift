@@ -17,7 +17,7 @@ struct VideoView<Info: View>: View {
         VStack(spacing: 0) {
             PlayerLayerView(player: model.player, window: $window)
                 .overlay { if !model.isReady { ProgressView() } }
-                .overlay(alignment: .topLeading) { if showsControls { MemoryLabel() } }
+                .overlay(alignment: .topLeading) { if showsControls { MemoryLabel().padding(16) } }
                 .contentShape(Rectangle())
                 .onTapGesture { model.togglePlayback() }
             // Hidden, not removed, so that the keyboard shortcuts keep working.
@@ -43,7 +43,7 @@ struct VideoView<Info: View>: View {
     }
 
     private var controls: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: 12) {
             HStack(spacing: 12) {
                 timeText(model.time)
                 Slider(
@@ -80,6 +80,7 @@ struct VideoView<Info: View>: View {
                 ) { window?.toggleFullScreen(nil) }
             }
         }
+        .tint(Theme.Colors.accent)
         .disabled(!model.isReady)
         .padding(.horizontal, 20)
         .padding(.vertical, 12)

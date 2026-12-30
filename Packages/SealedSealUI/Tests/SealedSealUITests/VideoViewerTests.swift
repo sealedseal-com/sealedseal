@@ -11,8 +11,10 @@ import Testing
     private static let chunkSize = 1 << 20
     static let video = Task { try await makeVideo() }
 
-    /// 10 seconds of noise in 720p, about 20 MB, with the index at the end of the file.
-    private static func makeVideo() async throws -> Data {
+    /// 10 seconds in 720p with the index at the end of the file. Without `draw` it is noise of about 20 MB.
+    static func makeVideo(
+        draw: ((_ context: CGContext, _ size: CGSize, _ frame: Int) -> Void)? = nil
+    ) async throws -> Data {
         let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).mov")
         defer { try? FileManager.default.removeItem(at: url) }
         let (width, height, frames) = (1280, 720, 100)
@@ -35,7 +37,16 @@ import Testing
             CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA, nil, &created)
             let buffer = try #require(created)
             CVPixelBufferLockBaseAddress(buffer, [])
-            arc4random_buf(CVPixelBufferGetBaseAddress(buffer), CVPixelBufferGetDataSize(buffer))
+            if let draw {
+                let context = try #require(
+                    CGContext(
+                        data: CVPixelBufferGetBaseAddress(buffer), width: width, height: height, bitsPerComponent: 8,
+                        bytesPerRow: CVPixelBufferGetBytesPerRow(buffer), space: CGColorSpaceCreateDeviceRGB(),
+                        bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue))
+                draw(context, CGSize(width: width, height: height), frame)
+            } else {
+                arc4random_buf(CVPixelBufferGetBaseAddress(buffer), CVPixelBufferGetDataSize(buffer))
+            }
             CVPixelBufferUnlockBaseAddress(buffer, [])
             adaptor.append(buffer, withPresentationTime: CMTime(value: Int64(frame), timescale: 10))
         }

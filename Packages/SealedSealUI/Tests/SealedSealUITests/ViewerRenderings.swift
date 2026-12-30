@@ -12,7 +12,7 @@ struct ViewerRenderings {
     @Test func viewers() async throws {
         let vault = InMemoryVaultService(password: "made up", chunkSize: 4 << 20)
         try await vault.unlock(password: "made up")
-        try await vault.addFile(named: "1.jpg", content: ViewerTests.photo(width: 1200, height: 800))
+        try await vault.addFile(named: "1.jpg", content: ViewerContentTests.photo())
         try await vault.addFile(named: "2.jpg", content: Data("damaged".utf8))
         let pages = ["Made up contract", "Second page"]
         try await vault.addFile(named: "3.pdf", content: ViewerTests.pdf(pages: pages))
@@ -27,7 +27,14 @@ struct ViewerRenderings {
                     service: vault, entry: entry, folderItems: items, folderName: "Contracts", onClose: {},
                     onLocked: {})
                 try await OffscreenRenderer.render(
-                    ViewerView(model: model), named: "viewer-\(entry.name)", languages: [language])
+                    ViewerView(model: model), named: "viewer-\(entry.name)", languages: [language]
+                ) {
+                    switch model.content {
+                    case .loading: false
+                    case .video(let video): video.isReady
+                    default: true
+                    }
+                }
             }
         }
     }

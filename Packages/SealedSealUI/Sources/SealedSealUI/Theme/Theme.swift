@@ -56,14 +56,17 @@ extension Color {
     }
 }
 
-/// The main action of a screen: dark text on the accent color.
+/// The main action of a screen: dark text on the accent color. Disabled it loses the accent color, not the contrast.
 public struct PrimaryButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
     public init() {}
 
     public func makeBody(configuration: Configuration) -> some View {
         ThemedButton(
-            configuration: configuration, font: Theme.Fonts.bodyEmphasized, foreground: Theme.Colors.onAccent,
-            background: Theme.Colors.accent, border: .clear)
+            configuration: configuration, font: Theme.Fonts.bodyEmphasized,
+            foreground: isEnabled ? Theme.Colors.onAccent : Theme.Colors.textSecondary,
+            background: isEnabled ? Theme.Colors.accent : Theme.Colors.control, border: .clear, disabledOpacity: 1)
     }
 }
 
@@ -74,7 +77,7 @@ public struct SecondaryButtonStyle: ButtonStyle {
     public func makeBody(configuration: Configuration) -> some View {
         ThemedButton(
             configuration: configuration, font: Theme.Fonts.body, foreground: Theme.Colors.textPrimary,
-            background: .clear, border: Theme.Colors.controlBorder)
+            background: .clear, border: Theme.Colors.controlBorder, disabledOpacity: 0.4)
     }
 }
 
@@ -93,6 +96,7 @@ private struct ThemedButton: View {
     let foreground: Color
     let background: Color
     let border: Color
+    let disabledOpacity: Double
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Theme.Metrics.controlRadius)
@@ -104,6 +108,6 @@ private struct ThemedButton: View {
             .background(background, in: shape)
             .overlay(shape.strokeBorder(border))
             .contentShape(shape)
-            .opacity(isEnabled ? (configuration.isPressed ? 0.75 : 1) : 0.4)
+            .opacity(isEnabled ? (configuration.isPressed ? 0.75 : 1) : disabledOpacity)
     }
 }

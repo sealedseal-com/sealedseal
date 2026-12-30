@@ -59,7 +59,7 @@ struct SidebarView: View {
 
     private var footer: some View {
         VStack(spacing: 8) {
-            if let usage = model.usage {
+            if let usage = model.shownUsage {
                 VStack(spacing: 8) {
                     HStack {
                         Text(.mainWindow("On this Mac"))
@@ -93,6 +93,11 @@ struct SidebarView: View {
     private func go(to location: VaultLocation) {
         Task { await model.go(to: location) }
     }
+}
+
+extension VaultBrowser {
+    /// `nil` also for a vault without content, where "0 bytes of 0 bytes" would say nothing.
+    var shownUsage: StorageUsage? { usage.flatMap { $0.vaultBytes > 0 ? $0 : nil } }
 }
 
 private struct SidebarRow<Label: View>: View {
