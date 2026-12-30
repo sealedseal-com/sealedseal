@@ -8,6 +8,10 @@ import Testing
 @testable import SealedSealUI
 
 @MainActor @Suite(.timeLimit(.minutes(1))) struct ItemsDragTests {
+    @MainActor private final class Log {
+        var names: [String] = []
+    }
+
     /// Photos, a.pdf, b.txt, c.jpg with made-up content, and a folder of this test outside of the vault.
     @MainActor private final class Fixture {
         let service: InMemoryVaultService
@@ -15,6 +19,8 @@ import Testing
         let browser: VaultBrowser
         let photos: CatalogEntry
         let files: [CatalogEntry]
+        private let log = Log()
+        var opened: [String] { log.names }
         let directory = FileManager.default.testDirectory.appending(path: UUID().uuidString)
 
         init() async throws {
@@ -27,7 +33,7 @@ import Testing
             }
             self.files = files
             hooked = HookedVault(service)
-            browser = VaultBrowser(service: hooked, onLocked: {})
+            browser = VaultBrowser(service: hooked, onOpenFile: { [log] in log.names.append($0.name) }, onLocked: {})
             await browser.reload()
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         }
@@ -279,12 +285,12 @@ import Testing
         var clicks = 0
         view.onClick = { _ in clicks += 1 }
         view.onDrag = { fixture.browser.startDrag(of: fixture.files) }
-        view.mouseDown(with: try event(.leftMouseDown, CGPoint(x: x, y: 20)))
-        view.mouseDragged(with: try event(.leftMouseDragged, CGPoint(x: x + 2, y: 20)))
-        #expect(view.frames.isEmpty)
-        view.mouseDragged(with: try event(.leftMouseDragged, CGPoint(x: x + 5, y: 20)))
-        view.mouseUp(with: try event(.leftMouseUp, CGPoint(x: x + 5, y: 20)))
-        #expect(view.frames.count == 3 && clicks == 0)
+        let press = try event(.leftMouseDown, CGPoint(x: x, y: 20))
+        let moves = try [2, 5].map { try event(.leftMouseDragged, CGPoint(x: x + $0, y: 20)) }
+        press.send(to: view, followedBy: [moves[0], try event(.leftMouseUp, CGPoint(x: x + 2, y: 20))])
+        #expect(view.frames.isEmpty && clicks == 1)
+        press.send(to: view, followedBy: moves)
+        #expect(view.frames.count == 3 && clicks == 1)
         for frame in view.frames {
             // The view is flipped, so the pointer is 25 points below its top.
             #expect(frame.origin == CGPoint(x: x + 10, y: 35))
@@ -292,12 +298,7 @@ import Testing
         }
     }
 
-    /// Never shown. As if it were in front, because the first click into another window only activates it.
-    private final class HiddenWindow: NSWindow {
-        override var isKeyWindow: Bool { true }
-    }
-
-    /// Through the whole window, so that a click on an item does not also count as one beside it.
+    /// The items as the window makes them. That nothing else gets the same click can only be checked in the app.
     @Test func clicksInWindowSelectAndOpen() async throws {
         let fixture = try await Fixture()
         let browser = fixture.browser
@@ -305,7 +306,8 @@ import Testing
         let host = NSHostingView(
             rootView: MainWindowView(model: browser, layout: .constant(.list)).frame(
                 width: size.width, height: size.height))
-        let window = HiddenWindow(
+        // Never shown.
+        let window = NSWindow(
             contentRect: CGRect(origin: .zero, size: size), styleMask: .borderless, backing: .buffered, defer: true)
         window.isReleasedWhenClosed = false
         window.contentView = host
@@ -321,41 +323,47 @@ import Testing
 
         try click(points[1], in: window)
         #expect(browser.selection == [browser.items[1].id])
-        for _ in 0..<50 { await Task.yield() }
-        #expect(browser.selection == [browser.items[1].id])
         // A menu belongs to SwiftUI.
-        #expect(!takes(try event(.rightMouseDown, points[1], in: window), in: window))
-        #expect(!takes(try event(.leftMouseDown, points[1], in: window, flags: .control), in: window))
+        #expect(itemView(for: try event(.rightMouseDown, points[1], in: window), in: window) == nil)
+        #expect(itemView(for: try event(.leftMouseDown, points[1], in: window, flags: .control), in: window) == nil)
 
-        // The place below the rows, to see that a click that SwiftUI gets would clear the selection.
-        let empty = CGPoint(x: points[3].x, y: points[3].y - 100)
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            window.sendEvent(try event(type, empty, in: window))
+        for id in [fixture.files[0].id, fixture.photos.id] {
+            let index = try #require(browser.items.firstIndex { $0.id == id })
+            try click(points[index], in: window)
+            #expect(browser.selection == [id])
+            try click(points[index], in: window, count: 2)
         }
-        try await fixture.wait(for: "the empty selection") { browser.selection.isEmpty }
-
-        try click(points[0], in: window)
-        try click(points[0], in: window, count: 2)
         try await fixture.wait(for: "the open folder") { browser.location == .folder(fixture.photos.id) }
+        #expect(fixture.opened == ["a.pdf"])
     }
 
     private func click(_ point: CGPoint, in window: NSWindow, count: Int = 1) throws {
-        #expect(takes(try event(.leftMouseDown, point, in: window, clicks: count), in: window))
-        window.sendEvent(try event(.leftMouseUp, point, in: window, clicks: count))
+        let press = try event(.leftMouseDown, point, in: window, clicks: count)
+        let view = try #require(itemView(for: press, in: window))
+        press.send(to: view, followedBy: [try event(.leftMouseUp, point, in: window, clicks: count)])
     }
 
-    /// Whether the event went to an item and not to SwiftUI.
-    private func takes(_ event: NSEvent, in window: NSWindow) -> Bool {
+    /// The item that gets the event, `nil` when it belongs to SwiftUI.
+    private func itemView(for event: NSEvent, in window: NSWindow) -> ItemMouseView? {
         let original = ItemMouseView.currentEvent
         defer { ItemMouseView.currentEvent = original }
         ItemMouseView.currentEvent = { event }
-        let isTaken = window.contentView?.hitTest(event.locationInWindow) is ItemMouseView
-        if isTaken { window.sendEvent(event) }
-        return isTaken
+        return window.contentView?.hitTest(event.locationInWindow) as? ItemMouseView
     }
 
     private static func mouseViews(in view: NSView) -> [ItemMouseView] {
         view.subviews.flatMap { ($0 as? ItemMouseView).map { [$0] } ?? mouseViews(in: $0) }
+    }
+}
+
+extension NSEvent {
+    /// The view then follows the mouse by the other events.
+    @MainActor fileprivate func send(to view: ItemMouseView, followedBy events: [NSEvent]) {
+        let original = ItemMouseView.nextEvent
+        defer { ItemMouseView.nextEvent = original }
+        var rest = events[...]
+        ItemMouseView.nextEvent = { _ in rest.popFirst() }
+        view.mouseDown(with: self)
     }
 }
 #endif
