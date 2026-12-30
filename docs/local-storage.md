@@ -39,7 +39,7 @@ SQLite from the system, in the write-ahead log mode. Every commit is flushed to 
 
 \* Prepared for the transfers of chunks, not used yet.
 
-The folder tree is not in the database. It is built in memory from the decrypted entries when the vault is opened. An entry that cannot be opened, because it is damaged or written by a newer version of the app, stays in the database, is only counted, and does not prevent opening the rest. If the key opens no entry and some refuse it, the vault is not opened.
+The folder tree is not in the database. It is built in memory from the decrypted entries when the vault is opened. Tombstones of deleted items are left out. An entry that cannot be opened, because it is damaged or written by a newer version of the app, stays in the database, is only counted, and does not prevent opening the rest. If the key opens no entry and some refuse it, the vault is not opened.
 
 ## Order of steps
 
@@ -126,4 +126,8 @@ Names, the folder structure, types, dates in the catalog, content and keys are n
 - **Record names.** `record_name` is meant to be the name of the CloudKit record.
 - **Upload.** Chunks are separate files because CloudKit uploads assets from files. When all chunks of a file are in iCloud, `markUploaded` allows releasing its local content.
 - **Download.** `contentToDownload` lists what should be on the device and is not complete; `storeChunk` verifies and stores one chunk. A file can be read as soon as the needed chunks are there, and a reader can tell which are missing.
-- **State of the sync.** `SyncStore` has its own connection to the database and no key, so it works also while the vault is locked. A page of received changes and its token are stored in one transaction. When a zone in iCloud is lost, only what was confirmed in it is dropped. Merging the inbox, the transfers of chunks and the sync itself are not there yet.
+- **Changes from other devices.** `applyInbox` of the open vault merges the inbox in batches of 500, each in one transaction, and returns what was changed, added and deleted. An entry without an unsent change takes the received version. Otherwise the two are merged by fields against `base_sealed`, as described in "Conflicts" of the [plan](superpowers/plans/2026-12-30-sync.md), and a result that differs from the received version stays in the `outbox`. What was added, moved or restored here into a folder that another device moved to the trash goes to the root.
+- **Unreadable records.** A received entry that is damaged or written by a newer version of the app stays in the `inbox` and is counted as unreadable. The entry on this device stays as it is, with its unsent change, and is not sent until the record can be opened or a newer one replaces it.
+- **Deleted items.** An entry deleted on another device stays in `entries` as a tombstone without its name, outside the tree in memory. Its content on this device is not removed yet. A received record of an item deleted here waits in the `inbox`.
+- **Time of a change.** `modifiedAt` is the current time, but always at least 1 ms after the previous one, so a device whose clock is behind can still change what it has seen.
+- **State of the sync.** `SyncStore` has its own connection to the database and no key, so it works also while the vault is locked. A page of received changes and its token are stored in one transaction. When a zone in iCloud is lost, only what was confirmed in it is dropped. The transfers of chunks and the sync itself are not there yet.

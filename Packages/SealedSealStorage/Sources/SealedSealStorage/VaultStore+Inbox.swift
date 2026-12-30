@@ -1,0 +1,254 @@
+import Foundation
+import SealedSealCore
+
+/// What the changes from other devices did to the catalog.
+public struct CatalogChanges: Sendable, Equatable {
+    public internal(set) var changed: Set<FileID> = []
+    public internal(set) var added: Set<FileID> = []
+    public internal(set) var deleted: Set<FileID> = []
+
+    public var isEmpty: Bool { changed.isEmpty && added.isEmpty && deleted.isEmpty }
+
+    fileprivate mutating func recordUpdate(of id: FileID, isNew: Bool) {
+        if isNew {
+            added.insert(id)
+        } else if !added.contains(id) {
+            changed.insert(id)
+        }
+    }
+
+    fileprivate mutating func recordDeletion(of id: FileID) {
+        added.remove(id)
+        changed.remove(id)
+        deleted.insert(id)
+    }
+}
+
+/// What a batch changes in memory once it is committed.
+private struct InboxState {
+    var index: CatalogIndex
+    var unreadableRecords: Set<String>
+    var changes: CatalogChanges
+}
+
+/// A waiting record together with what this device has under the same name.
+private struct ReceivedRecord {
+    let name: String
+    let sealed: Data
+    /// `nil` when the zone of the record was lost since.
+    let systemFields: Data?
+    let content: Int64
+    let localSealed: Data?
+    let baseSealed: Data?
+    let waitingOperation: OutboxOperation?
+}
+
+private struct Resolution {
+    let entry: CatalogEntry
+    let sealed: Data
+    let needsSending: Bool
+}
+
+extension VaultStore {
+    private static let inboxBatchSize = 500
+
+    /// Merges the entries received from iCloud into the catalog and queues what the merge changed.
+    ///
+    /// A record that cannot be opened stays in the inbox. The entry on this device then stays as it is and is not sent
+    /// over that record. A newer version of the app, or a newer record, resolves it.
+    ///
+    /// Works in batches, each in one transaction. After an error the finished ones stay applied, and the next successful
+    /// call reports also their changes.
+    public func applyInbox() throws -> CatalogChanges {
+        let database = try openDatabase()
+        let cipher = CatalogCipher(vaultKey: try vaultKey())
+        var last: Int64 = 0
+        while true {
+            var state = InboxState(index: index, unreadableRecords: unreadableRecords, changes: unreportedChanges)
+            let count = try database.transaction { () -> Int in
+                let rows = try database.rows(
+                    "SELECT rowid, record_name FROM inbox WHERE rowid > ? ORDER BY rowid LIMIT ?",
+                    [.int(last), .int(Int64(Self.inboxBatchSize))])
+                for row in rows {
+                    guard case .int(let id) = row[0], case .text(let name) = row[1] else { continue }
+                    last = id
+                    try apply(name, to: &state, in: database, cipher: cipher)
+                }
+                return rows.count
+            }
+            (index, unreadableRecords, unreportedChanges) = (state.index, state.unreadableRecords, state.changes)
+            guard count == Self.inboxBatchSize else { break }
+        }
+        // An item may have left a pinned folder.
+        if !unreportedChanges.isEmpty { applyCacheLimit() }
+        defer { unreportedChanges = CatalogChanges() }
+        return unreportedChanges
+    }
+
+    private func apply(
+        _ name: String, to state: inout InboxState, in database: Database, cipher: CatalogCipher
+    ) throws {
+        // A permanent deletion that was not sent yet; the record must not bring the item back.
+        guard let record = try receivedRecord(name, in: database), record.waitingOperation != .delete else { return }
+        guard let remote = try? cipher.open(record.sealed, recordName: name) else {
+            state.unreadableRecords.insert(name)
+            return
+        }
+        let isQueued = record.waitingOperation == .save
+        var local: CatalogEntry?
+        do {
+            local = try record.localSealed.map { try cipher.open($0, recordName: name) }
+        } catch CoreError.unsupportedVersion where isQueued {
+            // An unsent change made by a newer version of the app, which only that version can merge.
+            return
+        } catch {
+            // The received version replaces a damaged one.
+        }
+        // An entry never changes its identifier and no two records share one.
+        guard local.map({ $0.id == remote.id }) ?? true,
+            state.index[remote.id].map({ $0.recordName == name }) ?? true
+        else {
+            state.unreadableRecords.insert(name)
+            return
+        }
+
+        let resolution = try resolve(record, local: local, remote: remote, cipher: cipher)
+        let (entry, sealed) = (resolution.entry, resolution.sealed)
+        var needsSending = resolution.needsSending
+        // An echo of the first save must not cancel the message that the content is complete.
+        if isQueued, !needsSending, record.content == 0, entry.deletedAt == nil {
+            needsSending = try isUploadComplete(of: entry.id, in: database)
+        }
+
+        try store(sealed, for: record, in: database)
+        if needsSending, !isQueued || sealed != record.localSealed {
+            try enqueue(.entry, key: name, .save, in: database)
+        } else if !needsSending, isQueued {
+            try database.run("DELETE FROM outbox WHERE kind = 'entry' AND key = ?", [.text(name)])
+        }
+        try database.run("DELETE FROM inbox WHERE record_name = ?", [.text(name)])
+
+        state.unreadableRecords.remove(name)
+        let known = state.index[entry.id]
+        if entry.deletedAt != nil {
+            guard known != nil else { return }
+            state.index.remove(entry.id)
+            state.changes.recordDeletion(of: entry.id)
+        } else if known == nil || sealed != record.localSealed {
+            let wasInTrash = known != nil && state.index.isInTrash(entry.id)
+            state.index.upsert(StoredEntry(recordName: name, entry: entry))
+            state.changes.recordUpdate(of: entry.id, isNew: known == nil)
+            if entry.kind == .folder, !wasInTrash, state.index.isInTrash(entry.id) {
+                try moveUnsentItems(outOf: entry.id, state: &state, in: database, cipher: cipher)
+            }
+        }
+    }
+
+    /// What the entry becomes. The inbox does not change.
+    private func resolve(
+        _ record: ReceivedRecord, local: CatalogEntry?, remote: CatalogEntry, cipher: CatalogCipher
+    ) throws -> Resolution {
+        let received = Resolution(entry: remote, sealed: record.sealed, needsSending: record.systemFields == nil)
+        // A deletion is final, so a tombstone stays also when nothing waits to be sent.
+        guard let local, let localSealed = record.localSealed, localSealed != record.sealed,
+            record.waitingOperation == .save || local.deletedAt != nil
+        else { return received }
+        // Delivered again, so there is nothing to merge.
+        if record.sealed == record.baseSealed {
+            return Resolution(entry: local, sealed: localSealed, needsSending: true)
+        }
+
+        let base = record.baseSealed.flatMap { try? cipher.open($0, recordName: record.name) }
+        var merged = CatalogEntry.merge(base: base, local: local, remote: remote)
+        guard !merged.hasSameState(as: remote) else { return received }
+        merged.modifiedAt = max(local.modifiedAt, remote.modifiedAt)
+        merged.markModified(at: merged.modifiedAt)
+        return Resolution(
+            entry: merged, sealed: try cipher.seal(merged, recordName: record.name), needsSending: true)
+    }
+
+    /// Moves to the root what was added, moved or restored here into a folder that another device has moved to the trash
+    /// meanwhile, so that it does not disappear with the folder. What is inside a moved folder stays in it.
+    private func moveUnsentItems(
+        outOf folder: FileID, state: inout InboxState, in database: Database, cipher: CatalogCipher
+    ) throws {
+        var candidates: [(stored: StoredEntry, depth: Int)] = []
+        for stored in state.index.descendants(of: folder) where stored.entry.trashedAt == nil {
+            let rows = try database.rows(
+                """
+                SELECT base_sealed FROM outbox JOIN entries ON record_name = key
+                WHERE kind = 'entry' AND operation = 'save' AND key = ?
+                """, [.text(stored.recordName)])
+            guard let row = rows.first else { continue }
+            var base: CatalogEntry?
+            if case .blob(let sealed) = row[0] { base = try? cipher.open(sealed, recordName: stored.recordName) }
+            let wasHere = base.map { $0.parentID == stored.entry.parentID && $0.trashedAt == nil } ?? false
+            guard !wasHere else { continue }
+            let ancestors = state.index.ancestors(of: stored.entry.id)
+            // A folder in between that was already in the trash took the item there on purpose.
+            guard ancestors.prefix(while: { $0.id != folder }).allSatisfy({ $0.trashedAt == nil }) else { continue }
+            candidates.append((stored, ancestors.count))
+        }
+        for (stored, _) in candidates.sorted(by: { $0.depth < $1.depth })
+        where state.index.isInTrash(stored.entry.id) {
+            var stored = stored
+            stored.entry.parentID = nil
+            stored.entry.markModified(at: now())
+            let sealed = try cipher.seal(stored.entry, recordName: stored.recordName)
+            try database.run(
+                "UPDATE entries SET sealed = ? WHERE record_name = ?", [.blob(sealed), .text(stored.recordName)])
+            try enqueue(.entry, key: stored.recordName, .save, in: database)
+            state.index.upsert(stored)
+            state.changes.recordUpdate(of: stored.entry.id, isNew: false)
+        }
+    }
+
+    private func receivedRecord(_ name: String, in database: Database) throws -> ReceivedRecord? {
+        let rows = try database.rows(
+            """
+            SELECT inbox.sealed, inbox.system_fields, inbox.content, entries.sealed, base_sealed, operation
+            FROM inbox LEFT JOIN entries ON entries.record_name = inbox.record_name
+                LEFT JOIN outbox ON kind = 'entry' AND key = inbox.record_name
+            WHERE inbox.record_name = ?
+            """, [.text(name)])
+        guard let row = rows.first, case .blob(let sealed) = row[0], case .int(let content) = row[2] else {
+            return nil
+        }
+        func data(_ value: SQLValue) -> Data? { if case .blob(let data) = value { data } else { nil } }
+        var operation: OutboxOperation?
+        if case .text(let text) = row[5] { operation = OutboxOperation(rawValue: text) }
+        return ReceivedRecord(
+            name: name, sealed: sealed, systemFields: data(row[1]), content: content, localSealed: data(row[3]),
+            baseSealed: data(row[4]), waitingOperation: operation)
+    }
+
+    /// The received version becomes the base of later merges, unless its zone was lost.
+    private func store(_ sealed: Data, for record: ReceivedRecord, in database: Database) throws {
+        guard let systemFields = record.systemFields else {
+            return try database.run(
+                """
+                INSERT INTO entries (record_name, sealed) VALUES (?, ?)
+                ON CONFLICT (record_name) DO UPDATE SET sealed = excluded.sealed
+                """, [.text(record.name), .blob(sealed)])
+        }
+        try database.run(
+            """
+            INSERT INTO entries (record_name, sealed, base_sealed, system_fields, cloud_content) VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT (record_name) DO UPDATE SET sealed = excluded.sealed, base_sealed = excluded.base_sealed,
+                system_fields = excluded.system_fields, cloud_content = excluded.cloud_content
+            """,
+            [
+                .text(record.name), .blob(sealed), .blob(record.sealed), .blob(systemFields), .int(record.content),
+            ])
+    }
+
+    /// Whether iCloud has all chunks of content from this device and only the message about it is missing.
+    private func isUploadComplete(of id: FileID, in database: Database) throws -> Bool {
+        try !database.rows(
+            """
+            SELECT 1 FROM contents WHERE file_id = ? AND uploaded = 0 AND chunk_count =
+                (SELECT COUNT(*) FROM chunks WHERE chunks.file_id = contents.file_id AND chunks.uploaded = 1)
+            """, [.text(id.hex)]
+        ).isEmpty
+    }
+}
