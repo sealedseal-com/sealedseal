@@ -18,9 +18,11 @@ public final class KeySettingsModel {
 
     private var isDamageFound = false
     private let service: any VaultService
+    private let clipboard: RecoveryKeyClipboard
 
-    init(service: any VaultService) {
+    init(service: any VaultService, clipboard: RecoveryKeyClipboard) {
         self.service = service
+        self.clipboard = clipboard
     }
 
     /// Whether no recovery key opens the vault, so that the app offers a new one.
@@ -82,7 +84,8 @@ public final class KeySettingsModel {
     /// Whatever is on the screen, also after a lock: the old key no longer works.
     private func showRecoveryKey(_ key: RecoveryKeyCode) {
         isDamageFound = false
-        screen = .recoveryKey(RecoveryKeyModel(key: key) { [weak self] in self?.screen = .overview })
+        screen = .recoveryKey(
+            RecoveryKeyModel(key: key, clipboard: clipboard) { [weak self] in self?.screen = .overview })
     }
 }
 

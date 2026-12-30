@@ -37,10 +37,10 @@ struct RecoveryKeyView: View {
         FormScreen(
             icon: "key", title: .setup("Your recovery key"),
             text: .setup(
-                "Write the key down and keep it safe. It opens the vault if you forget the password. It will not be shown again."
+                "Save the key somewhere safe. It opens the vault if you forget the password. It will not be shown again."
             )
         ) {
-            // Not selectable: nothing from the vault may reach the clipboard.
+            // Not selectable: a copy by ⌘C or drag would go around the protection of `RecoveryKeyClipboard`.
             LazyVGrid(columns: columns, spacing: 12) {
                 ForEach(Array(model.key.groups.enumerated()), id: \.offset) { index, group in
                     Text(verbatim: group)
@@ -51,14 +51,39 @@ struct RecoveryKeyView: View {
             }
             .padding(16)
             .background(Theme.Colors.control, in: RoundedRectangle(cornerRadius: Theme.Metrics.controlRadius))
+            Button {
+                model.copy()
+            } label: {
+                Label {
+                    Text(.setup("Copy"))
+                } icon: {
+                    Image(systemName: "doc.on.doc")
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.themeSecondary)
+            if model.isCopied { CopiedMessage() }
             WarningBox(
                 text: .setup("If you lose both the password and the recovery key, your data is lost for good."))
-            Toggle(isOn: $model.isWrittenDown) { Text(.setup("I have written down the recovery key")) }
+            Toggle(isOn: $model.isWrittenDown) { Text(.setup("I have saved the recovery key")) }
                 .tint(Theme.Colors.accent)
             SubmitButton(title: .setup("Continue"), isWorking: false, isEnabled: model.isWrittenDown) {
                 model.confirm()
             }
         }
+    }
+}
+
+private struct CopiedMessage: View {
+    private let text = LocalizedStringResource.setup("The key is copied. The clipboard will be cleared in 60 seconds.")
+
+    var body: some View {
+        Label {
+            Text(text)
+        } icon: {
+            Image(systemName: "checkmark.circle").foregroundStyle(Theme.Colors.accent)
+        }
+        .onAppear { AccessibilityNotification.Announcement(String(localized: text)).post() }
     }
 }
 
