@@ -182,7 +182,7 @@ import Testing
     }
 
     @Test func lockedDeviceLocksVaultAtOnce() async throws {
-        try await withPhone(minutes: 60) { phone in
+        try await withPhone(minutes: 5) { phone in
             let waiting = try #require(phone.lock.sceneChanged(to: .background))
             #expect(phone.isUnlocked)
             await phone.lock.deviceDidLock().value
@@ -218,12 +218,13 @@ import Testing
             let model = AppModel(service: InMemoryVaultService(password: Self.password))
             let lock = BackgroundLock(model: model, defaults: defaults)
             #expect(lock.minutes == 0)
-            lock.minutes = 15
-            #expect(BackgroundLock(model: model, defaults: defaults).minutes == 15)
-            // An unknown value must not mean a longer delay.
-            for value in [100_000, -1, 3] {
+            lock.minutes = 2
+            #expect(BackgroundLock(model: model, defaults: defaults).minutes == 2)
+            #expect(BackgroundLock.choices == [0, 1, 2, 5])
+            // Older versions offered up to 60 minutes. An unknown value must not mean a longer delay.
+            for (value, minutes) in [(60, 5), (15, 5), (10, 5), (100_000, 5), (5, 5), (3, 0), (-1, 0)] {
                 defaults.set(value, forKey: "backgroundLockMinutes")
-                #expect(BackgroundLock(model: model, defaults: defaults).minutes == 0)
+                #expect(BackgroundLock(model: model, defaults: defaults).minutes == minutes)
             }
         }
     }
