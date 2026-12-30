@@ -299,7 +299,7 @@ extension TrashTests {
         return folder
     }
 
-    /// For every file; nothing in the package creates them yet.
+    /// For every file; the sources are noise, of which the import makes no thumbnails.
     private func addThumbnailsAndPins() throws {
         _ = try vault.query("INSERT INTO thumbnails SELECT file_id, x'00' FROM contents")
         _ = try vault.query("INSERT INTO pins SELECT file_id FROM contents")

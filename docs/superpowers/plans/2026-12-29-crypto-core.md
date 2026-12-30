@@ -494,7 +494,9 @@ With a one-off test (delete it after generating), create `format-v1.json` with h
 - `catalogKey`, `thumbnailKey`, `fileKey` (HKDF outputs),
 - `passwordKey` (Argon2id output),
 - `sealedChunk` for the plaintext `sealedseal`, index 0, `isFinal` true,
-- `sealedEntry` for a fixed catalog entry and `recordName` `rec-1`,
+- `sealedThumbnail` for the content `sealedseal`,
+- `sealedEntry` for a fixed catalog entry and `recordName` `rec-1`, sealed before `originalDate` and `deletedAt` existed,
+- `sealedEntryWithAllFields` and `sealedTombstone` for the same entry with both dates and after a deletion,
 - `header` as JSON.
 
 - [ ] **Step 2: Write the tests over the vectors**

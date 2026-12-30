@@ -162,8 +162,8 @@ import Testing
         #expect(try await sync.completedEntry(name, of: file.id) == nil)
     }
 
-    /// The rows of an import would otherwise stand next to each other.
-    @Test func outboxDoesNotRelateEntriesToFiles() async throws {
+    /// The row of the content would tell which entry it belongs to, because it would follow it.
+    @Test func contentToUploadIsNotInOutbox() async throws {
         _ = try await importFile()
         #expect(try vault.query("SELECT kind FROM outbox") == [[.text("entry")]])
     }

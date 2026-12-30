@@ -28,8 +28,10 @@ public struct ImportProgress: Equatable, Sendable {
     /// It is `nil` when it is not known.
     var shown: Double? { if case .downloading(let fraction) = stage { fraction } else { overall } }
 
-    /// The steps may arrive late or out of order.
-    mutating func advance(to step: ImportStep) {
+    /// The steps may arrive late or out of order. Returns whether the file really moved forward: more of it is
+    /// downloaded or sealed than before.
+    @discardableResult mutating func advance(to step: ImportStep) -> Bool {
+        let earlier = self
         switch (step, stage) {
         case (.encrypting(let part), _):
             stage = .encrypting
@@ -38,6 +40,17 @@ public struct ImportProgress: Equatable, Sendable {
         case (.downloading(let part), .downloading(let earlier)):
             stage = .downloading([part, earlier].compactMap(\.self).max().map { min($0, 1) })
         case (.downloading(let part), .waiting): stage = .downloading(part)
+        }
+        return fraction > earlier.fraction || isDownloadAhead(of: earlier.stage)
+    }
+
+    /// The start of the sealing ends a download, but says nothing about a file that was on the device from the start.
+    private func isDownloadAhead(of earlier: Stage) -> Bool {
+        switch (earlier, stage) {
+        case (.waiting, .downloading(let part)): (part ?? 0) > 0
+        case (.downloading(let earlier), .downloading(let part)): (part ?? 0) > (earlier ?? 0)
+        case (.downloading(let earlier), .encrypting): (earlier ?? 0) < 1
+        default: false
         }
     }
 
@@ -132,8 +145,12 @@ extension VaultBrowser {
             importProgress?.finishFile()
         }
         if let backgroundID { backgroundImport?.importDidEnd(backgroundID) }
+        if !isLocked { onImportProgress() }
         // After a lock nobody can be asked, so the originals stay.
-        guard !isLocked else { return }
+        guard !isLocked else {
+            if isImportInterrupted { onUnreportedFiles(outcome.failures.count) }
+            return
+        }
         importProgress = nil
         if !outcome.originals.isEmpty || !outcome.failures.isEmpty {
             // The user may not have decided about an earlier import yet.
@@ -147,15 +164,26 @@ extension VaultBrowser {
     /// Files imported so far stay in the vault.
     public func cancelImport() {
         importQueue = []
+        isCurrentFileCancelled = true
         currentImport?.cancel()
     }
 
     /// Ends the import like `cancelImport`, but the files that are not in the vault yet are reported to the user.
     func interruptImport() {
-        // Nothing to report when the user has cancelled it or the vault is locked.
-        guard importProgress != nil, currentImport?.isCancelled != true else { return }
+        // Nothing to report when the user has cancelled everything. Files may have been added after that.
+        guard importProgress != nil, !isCurrentFileCancelled || !importQueue.isEmpty else { return }
         isImportInterrupted = true
         currentImport?.cancel()
+    }
+
+    /// What a lock would hide from the user. A running import adds the rest when it ends.
+    var unreportedFileCount: Int {
+        var count = notImportedCount
+        if importProgress != nil, isImportInterrupted { count += importQueue.count }
+        if let failures = importOutcome?.failures, failures.contains(where: { $0.error == .importInterrupted }) {
+            count += failures.count
+        }
+        return count
     }
 
     /// Ends the question after an import; the originals stay where they are.
@@ -178,6 +206,7 @@ extension VaultBrowser {
             return
         }
         importProgress?.fileName = name
+        isCurrentFileCancelled = false
         let original = ImportedOriginal(url: job.source)
         let number = importProgress?.finishedFiles
         filesInUse.enter()
@@ -194,12 +223,18 @@ extension VaultBrowser {
         do {
             _ = try await task.value
             outcome.originals.append(original)
+            // Also a file without any bytes.
+            if !isLocked { onImportProgress() }
         } catch is CancellationError {
-            // Without the interruption the user cancelled it and knows about it.
-            if isImportInterrupted {
+            // The user knows about a file they have cancelled.
+            if !isCurrentFileCancelled {
                 outcome.failures.append(ImportFailure(fileName: name, error: .importInterrupted))
             }
         } catch VaultError.locked {
+            // The vault may be locked before this browser knows about it.
+            if !isCurrentFileCancelled {
+                outcome.failures.append(ImportFailure(fileName: name, error: .importInterrupted))
+            }
             report(VaultError.locked)
         } catch {
             outcome.failures.append(ImportFailure(fileName: name, error: VaultError(error)))
@@ -209,7 +244,7 @@ extension VaultBrowser {
     /// Reports come from any thread and may arrive late or out of order.
     private func advanceImport(ofFile number: Int?, to step: ImportStep) {
         guard importProgress?.finishedFiles == number else { return }
-        importProgress?.advance(to: step)
+        if importProgress?.advance(to: step) == true { onImportProgress() }
     }
 
     /// Runs outside the main actor. Returns how many files stayed.

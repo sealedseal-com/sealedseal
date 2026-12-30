@@ -10,6 +10,8 @@ struct PreparedImport: Sendable {
     let originalDate: Date
     /// Sizes of the sealed chunks in order.
     let chunkSizes: [Int]
+    /// `nil` when none can be made of the file.
+    let sealedThumbnail: Data?
     let staging: StagingArea
 }
 
@@ -54,11 +56,13 @@ extension VaultStore {
         // another one may be there now. From here on only `source` is read and compared.
         guard (try? SourceState(of: source)) == state else { throw StorageError.sourceChanged }
         try checkFreeSpace(for: state, isDownloaded: true)
-        // Before sealing, after which the source is checked for changes.
+        // Both before sealing, after which the source is checked for changes.
         let originalDate =
             await OriginalDate.read(from: source, named: name, kind: kind, now: now()) ?? state.modificationDate
-
         let id = FileID()
+        let sealedThumbnail = try await makeThumbnail(
+            of: source, named: name, kind: kind, for: id, with: ThumbnailCipher(vaultKey: try vaultKey()))
+
         let cipher = ChunkCipher(key: try vaultKey().fileKey(for: id), fileID: id)
         let staging = try openDatabase().transaction { try chunks.makeStaging() }
         do {
@@ -68,7 +72,7 @@ extension VaultStore {
             return try store(
                 PreparedImport(
                     id: id, name: name, kind: kind, layout: layout, originalDate: originalDate,
-                    chunkSizes: chunkSizes, staging: staging),
+                    chunkSizes: chunkSizes, sealedThumbnail: sealedThumbnail, staging: staging),
                 into: parent)
         } catch {
             chunks.discard(staging)
@@ -104,6 +108,24 @@ extension VaultStore {
             if StorageError.isDiskFull(error) { throw StorageError.diskFull }
             throw isInCloud ? StorageError.sourceDownloadFailed : StorageError.sourceUnreadable
         }
+    }
+
+    /// Runs outside the actor. A file without a thumbnail is no error; cancelling the import and closing the vault are.
+    @concurrent
+    private nonisolated func makeThumbnail(
+        of source: URL, named name: String, kind: EntryKind, for id: FileID, with cipher: ThumbnailCipher
+    ) async throws -> Data? {
+        let task = Task { [thumbnails] in await thumbnails.render(source, named: name, kind: kind) }
+        let closeAction = session.onClose { task.cancel() }
+        defer { session.removeCloseAction(closeAction) }
+        let image = await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+        try session.check()
+        try Task.checkCancellation()
+        return try image.map { try cipher.seal($0, for: id) }
     }
 
     private func checkFreeSpace(for source: SourceState, isDownloaded: Bool) throws {
@@ -177,6 +199,11 @@ extension VaultStore {
                     try database.run(
                         "INSERT INTO chunks (file_id, idx, size) VALUES (?, ?, ?)",
                         [file, .int(Int64(index)), .int(Int64(size))])
+                }
+                if let sealedThumbnail = prepared.sealedThumbnail {
+                    try database.run(
+                        "INSERT INTO thumbnails (file_id, sealed) VALUES (?, ?)", [file, .blob(sealedThumbnail)])
+                    try enqueue(.thumbnail, key: prepared.id.hex, .save, in: database)
                 }
             }
         } catch {

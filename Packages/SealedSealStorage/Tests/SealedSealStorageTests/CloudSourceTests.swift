@@ -47,6 +47,18 @@ import Testing
         #expect(cloud.endCount == 1)
     }
 
+    @Test func thumbnailIsMadeOfDownloadedFile() async throws {
+        let cloud = FakeCloud { _ in }
+        let renderer = FakeRenderer {
+            #expect(cloud.beginCount == 1)
+            #expect(cloud.endCount == 0)
+            return Data("thumbnail".utf8)
+        }
+        let store = try vault.open(sourceAccess: cloud, thumbnails: renderer)
+        let entry = try await store.importFile(at: source)
+        #expect(try await store.thumbnail(of: entry.id) == Data("thumbnail".utf8))
+    }
+
     @Test func fileOnDeviceIsNotDownloaded() async throws {
         let phases = Mutex<[ImportPhase]>([])
         _ = try await vault.open().importFile(at: source) { _ in

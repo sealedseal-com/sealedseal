@@ -2,8 +2,6 @@
 
 How the package `SealedSealStorage` keeps a vault on the device. What the app must do is in [specification.md](specification.md), sections 3 to 5. The formats of the sealed data belong to `SealedSealCore`; the storage never seals anything under a format of its own.
 
-Thumbnails are not stored yet. Their sealed format exists in the core (`ThumbnailCipher`); the database already has a place for them, marked below, which stays empty until the import makes them.
-
 ## Principles
 
 - The disk holds only sealed data and bookkeeping under random identifiers. Names, the folder structure, types, dates, content and keys are readable only in memory, between opening and closing the vault.
@@ -29,7 +27,7 @@ SQLite from the system, in the write-ahead log mode. Every commit is flushed to 
 | --- | --- | --- |
 | `meta` | A value of the whole vault: the header needed to unlock it with no network, the identifier of the iCloud account, and for each zone in iCloud its identifier and the token of the last fetch | `key`, `value` |
 | `entries` | One sealed catalog entry, a file or a folder | `record_name` (a random UUID), `sealed`; the version iCloud confirmed last: `base_sealed`, `system_fields`, `cloud_content` (0 uploading, 1 complete, 2 removed), all null for an entry that is not there |
-| `thumbnails` | One sealed thumbnail; not used yet | `file_id`, `sealed` |
+| `thumbnails` | One sealed thumbnail; a file from which none can be made has no row | `file_id`, `sealed` |
 | `contents` | A file whose content this device has or had | `file_id`, `chunk_count` (of the whole file), `uploaded` (safely in iCloud), `last_use` (a growing counter, not a time), `checked` (whether the confirmation in `uploaded` holds now), `release_when_uploaded`\* |
 | `chunks` | A chunk present on this device; goes with its row in `contents` | `file_id`, `idx`, `size` (sealed), `uploaded` (confirmed by iCloud), `verified` (0 for a chunk downloaded without the key, until it is checked) |
 | `pins` | A pinned file or folder, on this device only | `file_id` |
@@ -49,10 +47,11 @@ The folder tree is not in the database. It is built in memory from the decrypted
 2. A coordinated read of the source begins (`NSFileCoordinator`) and lasts until the import ends, so programs that coordinate their writes wait. A source that is only in the cloud is downloaded first, see below. Cancelling the import or closing the vault ends the waiting.
 3. The state of the source (size, date and identity) is remembered, only now because a download changes it. If the source was moved or replaced while waiting, the import fails. The free space is checked and a locked staging directory is created.
 4. The original date is read from the source, see below. Missing or damaged metadata never stop the import.
-5. The source is read by chunks. Each one is sealed in memory and written to staging. The source is only ever read.
-6. The state of the source is compared with the remembered one. If anything differs, the import fails.
-7. In one transaction the staging directory is flushed and moved to `chunks`, the move is flushed, and the rows in `entries`, `contents`, `chunks` and `outbox` are written.
-8. After the commit the entry is added to the tree in memory and the import reports success. Only now may the original be deleted.
+5. A thumbnail is made of the source and sealed in memory, see below. A file from which none can be made is imported without it.
+6. The source is read by chunks. Each one is sealed in memory and written to staging. The source is only ever read.
+7. The state of the source is compared with the remembered one. If anything differs, the import fails.
+8. In one transaction the staging directory is flushed and moved to `chunks`, the move is flushed, and the rows in `entries`, `thumbnails`, `contents`, `chunks` and `outbox` are written.
+9. After the commit the entry is added to the tree in memory and the import reports success. Only now may the original be deleted.
 
 An error, a cancellation or closing the vault before the commit adds nothing.
 
@@ -64,6 +63,15 @@ The original date (`originalDate` of the entry) is the first available of:
 2. The modification date of the source file, always used for a text.
 
 A date in the file is ignored if it cannot be read, does not exist in the calendar, is before the year 1800 or more than a day in the future, or is within a day of zero in QuickTime (1904) or Unix (1970), which programs write for an unknown date. The system frameworks read the source in place and only the parts they need, and a video is not allowed to refer to other files or servers.
+
+The thumbnail is a JPEG in sRGB, at most 512 pixels wide and high, never enlarged, upright and with no metadata of the original, so also without the location:
+
+- Photo: the whole picture, not the preview some files carry in them.
+- Video: the picture at 1 second. In a shorter video, or when there is no picture at that time, the first one.
+- PDF: the first page on white.
+- A text, a PDF protected by a password and a damaged file have none.
+
+It is made by ImageIO, AVFoundation and PDFKit from the source in place and exists only in memory until it is sealed. QuickLook is never used, because it keeps previews of its own. With the first video a process renders, macOS 26 may store its own compiled programs for the graphics chip in the cache directory of the user (`com.apple.metal`); they are the same for every video and hold nothing of it. A test checks that nothing else is written. `thumbnail(of:)` returns it also when the content is only in iCloud or the file is in the trash, and nothing when it is missing or cannot be opened. Files imported before thumbnails existed have none.
 
 ### Release and the cache limit
 
@@ -112,13 +120,13 @@ Before the vault moves to a container shared with an extension (phase 5), the tw
 
 Somebody with access to the disk, but without the key, can see:
 
-- the number of entries and files, and the sizes of files and of sealed entries;
+- the number of entries, files and thumbnails, and the sizes of files, sealed entries and sealed thumbnails;
 - which random identifiers are pinned, uploaded or present on the device, and the order of their last use;
 - after the sync is set up, the identifier of the iCloud account, the zones, and which entries were sent or received;
 - which changes wait to be sent, which files wait to be downloaded and how urgently, the size of their chunks, and the times the system keeps for the files;
 - the header of the vault: its random identifier, the parameters and salt of the password derivation, and the vault key wrapped with the password and with the recovery key.
 
-Names, the folder structure, types, dates in the catalog, content and keys are not among it. No row connects an entry with its file identifier or says that it is a folder, but the rows of `entries` and `contents` are both in the order in which they were added, which hints at it: exactly for a single import, less so for many mixed with folders and changes from other devices. `AcceptanceTests` search every file of a vault for names, samples of content and the vault key after an import, rename, trash and release.
+Names, the folder structure, types, dates in the catalog, content and keys are not among it. No row connects an entry with its file identifier or says that it is a folder, but the rows of `entries` and `contents` are both in the order in which they were added, which hints at it: exactly for a single import, less so for many mixed with folders and changes from other devices. For a file with a thumbnail that was not sent yet, the `outbox` tells it exactly: the row of the thumbnail, named by the file, follows the one of the entry. `AcceptanceTests` search every file of a vault for names, samples of content and the vault key after an import, rename, trash and release.
 
 ## Room for phase 3 (sync)
 

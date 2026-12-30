@@ -643,7 +643,7 @@ Rules:
 - Consumes: `VaultKey.thumbnailKey()`, `FileID`, `CoreError`
 - Produces: `public struct ThumbnailCipher: Sendable { public init(vaultKey: VaultKey); public func seal(_ image: Data, for id: FileID) throws -> Data; public func open(_ sealed: Data, for id: FileID) throws -> Data }`
 
-Phase 1 defines the thumbnail key but no format. The format, approved by the owner on 30 December 2026, follows the catalog entry: `version (1 byte = 1) ‖ nonce (12 random bytes) ‖ ciphertext ‖ tag (16 bytes)`, AES-256-GCM, AAD = ASCII `sealedseal/v1/thumbnail/` followed by the 16 bytes of the `FileID`. The file `thumbnail-v1.json` and the test that reads it wait until the format is frozen after the measurements with CloudKit (issue #27). The existing vectors in `format-v1.json` do not change.
+Phase 1 defines the thumbnail key but no format. The format, approved by the owner on 30 December 2026, follows the catalog entry: `version (1 byte = 1) ‖ nonce (12 random bytes) ‖ ciphertext ‖ tag (16 bytes)`, AES-256-GCM, AAD = ASCII `sealedseal/v1/thumbnail/` followed by the 16 bytes of the `FileID`. The frozen vector is `sealedThumbnail` in `format-v1.json` (#27) instead of a separate file `thumbnail-v1.json`.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -672,13 +672,13 @@ Phase 1 defines the thumbnail key but no format. The format, approved by the own
 **Interfaces:**
 - Consumes: `ThumbnailCipher`, `PreparedImport`
 - Produces:
-  - `protocol ThumbnailRendering: Sendable { func render(_ source: URL, kind: EntryKind) async -> Data? }`, `struct SystemThumbnailRenderer: ThumbnailRendering`
+  - `protocol ThumbnailRendering: Sendable { func render(_ source: URL, named name: String, kind: EntryKind) async -> Data? }`, `struct SystemThumbnailRenderer: ThumbnailRendering`
   - `public func thumbnail(of id: FileID) throws -> Data?` on `VaultStore`
   - `PreparedImport` gains `sealedThumbnail: Data?`
 
 Rules:
 - JPEG, longest side at most 512 pixels, quality 0.8, never enlarged, orientation applied, no metadata of the original (location in particular). Created only in memory.
-- Photo: `CGImageSourceCreateThumbnailAtIndex` with caching off. PDF: the first page on white through PDFKit. Video: `AVAssetImageGenerator` at 1 second, or at 0 in a shorter video. Text, a protected PDF and anything that cannot be rendered: `nil`.
+- Photo: `CGImageSourceCreateThumbnailAtIndex` with caching off. PDF: the first page on white through PDFKit. Video: `AVAssetImageGenerator` at 1 second, or at 0 in a shorter video or when there is no picture at 1 second. Text, a protected PDF and anything that cannot be rendered: `nil`.
 - It is rendered during import, when the readable source is at hand anyway. No thumbnail never fails the import. The thumbnail and its outbox row go into the transaction of step 4.
 - A stored thumbnail that cannot be opened → `nil`; the catalog must stay browsable.
 
@@ -692,7 +692,7 @@ Rules:
 @Test func thumbnailIsStoredSealed() async throws { /* the row does not begin with FF D8 and opens to the same JPEG after reopening */ }
 @Test func thumbnailStaysAfterRelease() async throws { /* remove the content of the file → thumbnail(of:) still returns the image */ }
 @Test func permanentDeletionRemovesThumbnail() async throws { /* no row left; if Task 8 is not merged yet, it adds this test */ }
-@Test func renderingWritesNoFiles() async throws { /* the list of files in the temporary and cache directories is equal before and after */ }
+@Test func renderingWritesNoFiles() async throws { /* in a process of its own: the system counts no bytes written by it, except for its own graphics programs with the first video, an unrelated one */ }
 ```
 
 - [ ] **Step 2: Verify the tests fail** – Run: `ThumbnailTests`. Expected: compile error.

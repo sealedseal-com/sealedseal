@@ -1,15 +1,116 @@
 # Spike: moving gigabytes and first sync through CloudKit
 
-**Status: prepared, waiting for the measurement.** The app has only been built unsigned and its logic tested with a fake store. It has never been run or signed and never touched iCloud, so nothing below about the real behavior of CloudKit is confirmed.
+**Status: the two main measurements are done, see [Results](#results).** The owner decided on 30 December 2026 to freeze format version 1 with chunks of 4 MiB. Recommended: 6 uploads and 3 downloads at once, and thumbnails after the catalog. Interruptions, the background, full storage and 5 GB have not been measured.
 
-Two decisions wait for the measurement:
+The measurement was to answer two questions:
 
-1. **Chunk size** of the frozen format, now 4 MiB: how much speed do smaller chunks cost, and how long does one chunk take when a video seeks?
+1. **Chunk size** of the format to be frozen, 4 MiB before the measurement: how much speed do smaller chunks cost, and how long does one chunk take when a video seeks?
 2. **First sync:** is a catalog of 10,000 items with thumbnails browsable on a new device within 1 minute?
 
 The interruptions, the background and 5 GB from phase 0 of [build-plan.md](../build-plan.md) are [optional measurements](#optional-measurements) and can follow later.
 
 The app uses made-up data only and has its own App ID `com.sealedseal.cloudkit-test` and container `iCloud.com.sealedseal.cloudkit-test`, never those of the real app.
+
+## Results
+
+Measured by the owner on 30 December 2026: a Mac uploaded, an iPhone downloaded, both on the same Wi-Fi at home. Both series finished without an interruption, a retry or throttling, every downloaded chunk matched its hash and every load of the catalog was complete.
+
+### Chunk size
+
+Average speed of both rounds (256 MiB divided by the sum of both times), with the two rounds in brackets, in MiB/s:
+
+| Chunk | At once | Upload | Download | Download: seconds per chunk |
+| --- | --- | --- | --- | --- |
+| 1 MiB | 1 | 0.64 (0.65, 0.62) | 1.06 (1.61, 0.79) | 0.62, 1.26 |
+| 1 MiB | 3 | 1.54 (1.56, 1.53) | 4.13 (3.92, 4.37) | 0.77, 0.69 |
+| 1 MiB | 6 | 1.45 (1.39, 1.51) | 8.28 (7.98, 8.56) | 0.75, 0.70 |
+| 4 MiB | 1 | 1.25 (1.11, 1.42) | 3.72 (3.88, 3.57) | 1.03, 1.12 |
+| 4 MiB | 3 | 1.78 (1.57, 2.07) | 9.34 (8.87, 9.82) | 1.35, 1.22 |
+| 4 MiB | 6 | 2.17 (2.22, 2.13) | 10.20 (10.66, 9.79) | 2.25, 2.45 |
+| 16 MiB | 3 | 1.85 (1.67, 2.09) | 10.12 (9.72, 10.55) | 4.94, 4.55 |
+
+**Decided by the owner on 30 December 2026: format version 1 is frozen with chunks of 4 MiB (#27).** The measurement supports it:
+
+- **1 MiB is slower.** At the same number of chunks at once it was never faster, only equal in one case (upload, 3 at once, first round). With 6 at once it reached 67 % of the upload speed and 81 % of the download speed of 4 MiB. More than 6 at once was not measured and could narrow the difference.
+- **1 MiB does not make a seek clearly faster.** One chunk at a time took 0.62 and 1.26 s, against 1.03 and 1.12 s for a chunk four times as large. A large part of the time therefore does not depend on the size.
+- **16 MiB brings nothing.** At 3 at once it was about as fast as 4 MiB, and one chunk took almost four times as long, which a seek would have to wait for.
+- 2 and 8 MiB were not measured. Nothing in the results suggests that they would change the decision, but they do not rule it out either.
+
+**Chunks at once: 6 for uploads, 3 for downloads.** This is only a setting of the app and can change at any time.
+
+- **Uploads:** 6 was faster than 3 in both rounds, but by 41 % in the first one and only 3 % in the second one, so the gain is uncertain.
+- **Downloads:** 6 brought nothing certain, it was faster in the first round and equal in the second one. One chunk however took 2.3 s instead of 1.3 s, and a video waits for a particular chunk.
+
+**Consequence for video in iCloud only:** one chunk of 4 MiB took about 1.1 s, more than the 0.77 s simulated in [chunked-video.md](chunked-video.md), where a seek already did not reliably fit in 3 seconds. The viewer needs its loading state. Seeking itself was not measured with CloudKit.
+
+At the measured speeds 5 GB would take about 39 minutes up and 9 minutes down (calculated, not measured).
+
+### First sync
+
+| | First load | Second | Third | Goal |
+| --- | --- | --- | --- | --- |
+| First page | 1.0 s | 0.6 s | 0.6 s | |
+| All 10,000 entries | 41.0 s | 36.8 s | 32.6 s | 60 s: **met** |
+| With all thumbnails | 133.5 s | 115.6 s | 127.1 s | 60 s: **not met** |
+
+**Recommendation: entries first, thumbnails afterwards in the background, those on the screen first.** The complete list is there within a minute, everything in a little over two. This is what the [plan of the sync](../superpowers/plans/2026-12-30-sync.md) already does.
+
+- Only the first load is certainly without a local cache, so 41 s is the number to count with.
+- **The remaining 19 s are the reserve for what was not measured:** decrypting the entries, merging them and writing them to the database. The goal is therefore met for the transfer, not yet for the app.
+- The entries are only about 6 MB, so their time comes from the number of records rather than from the speed of the line. If it grows evenly, about 14,600 entries would take a minute (calculated).
+- Creating the catalog took 239 s on the Mac.
+
+### Limits of the measurement
+
+- One network, one Mac that only uploaded and one iPhone that only downloaded.
+- Two short rounds of 128 MiB for each setting. The same setting differed between the rounds by up to a factor of two (download, 1 MiB, 1 at once), so small differences mean nothing.
+- **Not measured:** mobile data, interruptions of the network, a restart, the background, full storage, 5 GB, decryption and writing to the database. The [optional measurements](#optional-measurements) T1 to T9 remain open.
+- The sizes of an entry (600 B) and of a thumbnail (20 KiB) are estimates.
+
+### Raw data, upload: MacBookPro18,4, macOS 27.2, 16 of 16 steps
+
+| Chunk | At once | MiB | Seconds | MiB/s | Seconds per chunk | Retries: net/throttled/other | Runs | Network |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 MiB | 1 | 128 | 197.7 | 0.65 | 1.54 | 0/0/0 | 1 | Wi-Fi |
+| 1 MiB | 3 | 128 | 82.3 | 1.56 | 1.93 | 0/0/0 | 1 | Wi-Fi |
+| 1 MiB | 6 | 128 | 92.3 | 1.39 | 4.33 | 0/0/0 | 1 | Wi-Fi |
+| 4 MiB | 1 | 128 | 115.0 | 1.11 | 3.59 | 0/0/0 | 1 | Wi-Fi |
+| 4 MiB | 3 | 128 | 81.8 | 1.57 | 7.67 | 0/0/0 | 1 | Wi-Fi |
+| 4 MiB | 6 | 128 | 57.7 | 2.22 | 10.81 | 0/0/0 | 1 | Wi-Fi |
+| 16 MiB | 3 | 128 | 76.8 | 1.67 | 28.80 | 0/0/0 | 1 | Wi-Fi |
+| 16 MiB | 3 | 128 | 61.4 | 2.09 | 23.02 | 0/0/0 | 1 | Wi-Fi |
+| 4 MiB | 6 | 128 | 60.2 | 2.13 | 11.29 | 0/0/0 | 1 | Wi-Fi |
+| 4 MiB | 3 | 128 | 61.8 | 2.07 | 5.79 | 0/0/0 | 1 | Wi-Fi |
+| 4 MiB | 1 | 128 | 90.2 | 1.42 | 2.82 | 0/0/0 | 1 | Wi-Fi |
+| 1 MiB | 6 | 128 | 84.7 | 1.51 | 3.97 | 0/0/0 | 1 | Wi-Fi |
+| 1 MiB | 3 | 128 | 83.9 | 1.53 | 1.97 | 0/0/0 | 1 | Wi-Fi |
+| 1 MiB | 1 | 128 | 205.3 | 0.62 | 1.60 | 0/0/0 | 1 | Wi-Fi |
+| catalog of 10000 | 3 | 201 | 239.0 | 0.84 | 2.77 | 0/0/0 | 1 | Wi-Fi |
+
+### Raw data, download: iPhone16,2, iOS 27.2, 17 of 17 steps
+
+| Chunk | At once | MiB | Seconds | MiB/s | Seconds per chunk | Retries: net/throttled/other | Runs | Network |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 MiB | 1 | 128 | 79.7 | 1.61 | 0.62 | 0/0/0 | 1 | Wi-Fi |
+| 1 MiB | 3 | 128 | 32.7 | 3.92 | 0.77 | 0/0/0 | 1 | Wi-Fi |
+| 1 MiB | 6 | 128 | 16.0 | 7.98 | 0.75 | 0/0/0 | 1 | Wi-Fi |
+| 4 MiB | 1 | 128 | 33.0 | 3.88 | 1.03 | 0/0/0 | 1 | Wi-Fi |
+| 4 MiB | 3 | 128 | 14.4 | 8.87 | 1.35 | 0/0/0 | 1 | Wi-Fi |
+| 4 MiB | 6 | 128 | 12.0 | 10.66 | 2.25 | 0/0/0 | 1 | Wi-Fi |
+| 16 MiB | 3 | 128 | 13.2 | 9.72 | 4.94 | 0/0/0 | 1 | Wi-Fi |
+| 16 MiB | 3 | 128 | 12.1 | 10.55 | 4.55 | 0/0/0 | 1 | Wi-Fi |
+| 4 MiB | 6 | 128 | 13.1 | 9.79 | 2.45 | 0/0/0 | 1 | Wi-Fi |
+| 4 MiB | 3 | 128 | 13.0 | 9.82 | 1.22 | 0/0/0 | 1 | Wi-Fi |
+| 4 MiB | 1 | 128 | 35.8 | 3.57 | 1.12 | 0/0/0 | 1 | Wi-Fi |
+| 1 MiB | 6 | 128 | 14.9 | 8.56 | 0.70 | 0/0/0 | 1 | Wi-Fi |
+| 1 MiB | 3 | 128 | 29.3 | 4.37 | 0.69 | 0/0/0 | 1 | Wi-Fi |
+| 1 MiB | 1 | 128 | 161.5 | 0.79 | 1.26 | 0/0/0 | 1 | Wi-Fi |
+
+| First sync | First page | All entries | With thumbnails | Pages | Complete | Retries: net/throttled/other | Network |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 10000 items | 1.0 s | 41.0 s | 133.5 s | 100 | yes | 0/0/0 | Wi-Fi |
+| 10000 items | 0.6 s | 36.8 s | 115.6 s | 100 | yes | 0/0/0 | Wi-Fi |
+| 10000 items | 0.6 s | 32.6 s | 127.1 s | 100 | yes | 0/0/0 | Wi-Fi |
 
 ## Measurement for the two decisions
 
@@ -150,14 +251,12 @@ For T7 also write down how long after freeing the space CloudKit accepts data ag
 
 ## Conclusion
 
-**Waiting for the measurement.** To be filled in from the results:
+From the [results](#results) of 30 December 2026:
 
-- 5 GB transferred without loss, in what time:
-- Behavior after a network interruption and a restart:
-- Behavior in the background:
-- Behavior with full storage:
-- Throttling:
-- Chunk size and number of parallel chunks for phase 3:
-- First sync with and without thumbnails:
-- Main or fallback approach (smaller chunks, uploading only in the foreground; catalog in batches, thumbnails on demand):
-- Changes to the specification:
+- **Chunk size:** 4 MiB. The owner decided on 30 December 2026 to freeze format version 1 with it (#27).
+- **Chunks at once in phase 3:** 6 for uploads, 3 for downloads.
+- **First sync:** all entries in 41 s, with thumbnails in 133.5 s. The catalog comes first, thumbnails follow in the background.
+- **Throttling:** none in about 2 GB up and 2.5 GB down.
+- **Changes to the specification:** none.
+
+Still open, see T1 to T9: 5 GB without loss, the behavior after an interruption and a restart, in the background and with full storage, and so also whether uploading has to stay in the foreground.

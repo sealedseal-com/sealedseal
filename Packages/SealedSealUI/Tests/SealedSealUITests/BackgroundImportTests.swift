@@ -210,12 +210,61 @@ import Testing
         await model.beginLocking().value
         #expect(browser.isLocked && time.isHeld)
         await time.pass(seconds: 25)
-        #expect(!browser.isImportInterrupted)
         release.yield()
         await importing.value
         #expect(!time.isHeld && browser.importOutcome == nil && browser.importProgress == nil)
         try await service.unlock(password: "made-up password")
         #expect(try await service.children(of: nil).map(\.name) == ["1.txt"])
+    }
+
+    private func unlock() async throws -> VaultBrowser {
+        guard case .locked(let unlock) = model.phase else { throw VaultError.storage(code: -1) }
+        unlock.password = "made-up password"
+        await unlock.submit()
+        return try browser()
+    }
+
+    /// While the vault is locked, only the number of the files is known.
+    @Test(arguments: [true, false]) func stoppedImportIsReportedAfterLock(endsBeforeLock: Bool) async throws {
+        weak var locked: VaultBrowser?
+        do {
+            let browser = try browser()
+            locked = browser
+            let importing = await startImport(browser)
+            backgroundImport.sceneChanged(to: .background)
+            await time.pass(seconds: 25)
+            #expect(browser.isImportInterrupted)
+            if endsBeforeLock {
+                release.yield()
+                await importing.value
+                #expect(browser.importOutcome?.failures.count == 2)
+            }
+            await model.beginLocking().value
+            #expect(browser.importOutcome == nil && browser.importQueue.isEmpty && browser.importProgress == nil)
+            release.yield()
+            await importing.value
+        }
+        #expect(model.unreportedFileCount == 2)
+        // The names are gone with everything that could hold them.
+        for _ in 0..<200 where locked != nil { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(locked == nil)
+
+        backgroundImport.sceneChanged(to: .active)
+        let next = try await unlock()
+        #expect(next.notImportedCount == 2 && next.importOutcome == nil)
+        #expect(model.unreportedFileCount == 0)
+        // Another error must not replace the message.
+        await service.setFailure(.storage(code: 5), for: .children)
+        await next.reload()
+        #expect(next.problem == .vault(.storage(code: 5)) && next.notImportedCount == 2)
+        await service.setFailure(nil, for: .children)
+        // Another lock before the user has confirmed the message.
+        await model.lock()
+        let last = try await unlock()
+        #expect(last.notImportedCount == 2)
+        last.notImportedCount = 0
+        await model.lock()
+        #expect(try await unlock().notImportedCount == 0)
     }
 
     @Test(arguments: [false, true]) func importStartedInBackgroundNeedsTimeToo(isRefused: Bool) async throws {

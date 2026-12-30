@@ -44,6 +44,10 @@ public final class AppModel {
     /// Lets an import finish in the background. Only iPhone and iPad set it, when the app starts.
     var backgroundImport: BackgroundImport?
 
+    /// Files that an import ended by a lock, or stopped in the background before it, has not imported and the user does
+    /// not know about yet. Only the number, because names must not stay in memory while the vault is locked.
+    @ObservationIgnored private(set) var unreportedFileCount = 0
+
     let sharing: SharingGuard
     private let gate: VaultGate
     private let clipboard: RecoveryKeyClipboard
@@ -181,10 +185,23 @@ public final class AppModel {
             // The Lock button.
             onLocked: { [weak self] in self?.beginLocking(isByHand: true) })
         browser.backgroundImport = backgroundImport
+        browser.onImportProgress = { [weak self] in self?.autoLock?.importDidProgress() }
+        browser.onUnreportedFiles = { [weak self] in self?.addUnreportedFiles($0) }
+        browser.notImportedCount = unreportedFileCount
+        unreportedFileCount = 0
         phase = .unlocked(browser)
         keys.vaultDidOpen()
         // The vault can be opened without an event that counts as activity, for example with VoiceOver.
         autoLock?.registerActivity()
+    }
+
+    /// The import may end only after the next unlock.
+    private func addUnreportedFiles(_ count: Int) {
+        if case .unlocked(let browser) = phase, !browser.isLocked {
+            browser.notImportedCount += count
+        } else {
+            unreportedFileCount += count
+        }
     }
 
     private func openViewer(for entry: CatalogEntry) {
