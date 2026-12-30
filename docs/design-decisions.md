@@ -66,6 +66,7 @@ Decisions of the owner of 30 December 2026:
 
 - The cover of an inactive window is opaque on all devices. The first version of the specification asked for a blur, but large text and pictures can be recognized through it.
 - A playing video holds off the lock for inactivity, because nobody touches the device while watching. So that a video in the background never does that, covering the content pauses it, and only the user continues.
+- A running import holds off the lock for inactivity too, because a large one takes longer than the limit and nobody touches the device meanwhile. Only real progress counts, so that an import that hangs cannot keep the vault open.
 
 ## 7. Organization of the vault
 
