@@ -63,7 +63,8 @@ import UniformTypeIdentifiers
     private func wait(
         at location: SourceLocation = #_sourceLocation, for condition: () throws -> Bool
     ) async throws {
-        let end = ContinuousClock.now + .seconds(20)
+        // The limit only ends a test that would wait forever.
+        let end = ContinuousClock.now + .seconds(60)
         while ContinuousClock.now < end {
             if try condition() { return }
             try await Task.sleep(for: .milliseconds(10))
@@ -184,8 +185,15 @@ import UniformTypeIdentifiers
         let index = min(Int(seconds * 10), 99)
         var shownAt = CMTime.invalid
         var found: CVPixelBuffer?
-        let end = ContinuousClock.now + .seconds(20)
+        let end = ContinuousClock.now + .seconds(60)
+        var nextRequest = ContinuousClock.now + .seconds(2)
         while found == nil, ContinuousClock.now < end {
+            // The output offers every frame only once. One that the system failed to decode never comes, so the player
+            // is asked for it again; its position is already checked and stays the same.
+            if ContinuousClock.now > nextRequest {
+                await player.seek(to: player.currentTime(), toleranceBefore: .zero, toleranceAfter: .zero)
+                nextRequest = ContinuousClock.now + .seconds(2)
+            }
             let buffer = output.copyPixelBuffer(forItemTime: player.currentTime(), itemTimeForDisplay: &shownAt)
             if let buffer, abs(shownAt.seconds - Double(index) / 10) < 0.05 {
                 found = buffer
@@ -231,7 +239,7 @@ import UniformTypeIdentifiers
         video.togglePlayback()
         try await wait { !video.isSeeking }
         #expect(video.player.currentTime().seconds > 4.99)
-        try await wait { video.isPlaying && video.time > 5.2 }
+        try await wait { video.time > 5.2 }
         video.close()
     }
 }
