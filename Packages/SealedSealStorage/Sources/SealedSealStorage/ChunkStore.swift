@@ -5,18 +5,34 @@ import Synchronization
 extension FileID {
     /// 32 lowercase hex digits, the name of the file in the database, on the disk and in iCloud.
     public var hex: String {
-        bytes.map { String($0 >> 4, radix: 16) + String($0 & 0xf, radix: 16) }.joined()
+        String(unsafeUninitializedCapacity: 2 * bytes.count) { digits in
+            for (index, byte) in bytes.enumerated() {
+                digits[2 * index] = Self.hexDigits[Int(byte >> 4)]
+                digits[2 * index + 1] = Self.hexDigits[Int(byte & 0xf)]
+            }
+            return 2 * bytes.count
+        }
     }
 
     /// Accepts only the form `hex` returns.
     public init?(hex: String) {
-        let digits = hex.compactMap(\.hexDigitValue)
-        guard digits.count == 32 else { return nil }
-        let bytes = stride(from: 0, to: digits.count, by: 2).map { UInt8(digits[$0] << 4 | digits[$0 + 1]) }
-        // The comparison refuses capital letters and any other characters.
-        guard let id = try? FileID(bytes: Data(bytes)), id.hex == hex else { return nil }
+        var bytes: [UInt8] = []
+        var high: UInt8?
+        for character in hex.utf8 {
+            let digit: UInt8
+            switch character {
+            case UInt8(ascii: "0")...UInt8(ascii: "9"): digit = character - UInt8(ascii: "0")
+            case UInt8(ascii: "a")...UInt8(ascii: "f"): digit = character - UInt8(ascii: "a") + 10
+            default: return nil
+            }
+            if let first = high { bytes.append(first << 4 | digit) }
+            high = high == nil ? digit : nil
+        }
+        guard high == nil, let id = try? FileID(bytes: Data(bytes)) else { return nil }
         self = id
     }
+
+    private static let hexDigits = Array("0123456789abcdef".utf8)
 }
 
 /// The directory of one running import. It is locked until `unlock` or deinit; the system releases the lock also when
@@ -58,8 +74,8 @@ final class StagingArea: Sendable {
 /// lock closes the gap between creating a staging directory and locking it, and between a move and the commit, even
 /// against another process.
 struct ChunkStore: Sendable {
-    private let root: URL
-    private let fileSystem: any FileSystem
+    let root: URL
+    let fileSystem: any FileSystem
 
     init(root: URL, fileSystem: any FileSystem) {
         self.root = root

@@ -59,8 +59,12 @@ final class TestVaults: Sendable {
 
     func makeSource(_ name: String, chunks: Int) throws -> URL {
         let url = directory.appending(path: "\(UUID().uuidString)-\(name)")
-        try Data((0..<chunks * Self.chunkSize).map { UInt8(truncatingIfNeeded: $0 / 7) }).write(to: url)
+        try Self.content(chunks: chunks).write(to: url)
         return url
+    }
+
+    static func content(chunks: Int) -> Data {
+        Data((0..<chunks * chunkSize).map { UInt8(truncatingIfNeeded: $0 / 7) })
     }
 }
 
@@ -77,22 +81,26 @@ struct Device: Sendable {
     init(
         _ name: String, _ vaults: TestVaults, _ cloud: FakeCloud,
         configuration: SyncConfiguration = SyncConfiguration(),
-        failsOnce: Bool = false, clock: TestClock = TestClock(), vaultClock: TestClock? = nil
+        failsOnce: Bool = false, clock: TestClock = TestClock(), vaultClock: TestClock? = nil,
+        retry: RetryPolicy? = nil, freeBytes: (@Sendable () -> Int64?)? = nil
     ) async throws {
         self.name = name
         vault = try vaults.open(name, clock: vaultClock)
         store = try SyncStore(root: vaults.directory.appending(path: name))
         self.cloud = await cloud.device()
-        let retry = RetryPolicy(sleep: { _ in
-            if failsOnce { throw CancellationError() }
-            await Task.yield()
-        })
+        let retry =
+            retry
+            ?? RetryPolicy(sleep: { _ in
+                if failsOnce { throw CancellationError() }
+                await Task.yield()
+            })
         engine = SyncEngine(
-            store: store, cloud: self.cloud, configuration: configuration, retry: retry, now: { clock.now })
+            store: store, cloud: self.cloud, configuration: configuration, retry: retry, now: { clock.now },
+            freeBytes: freeBytes)
         await engine.attach(vault)
     }
 
-    /// Cycles and uploads until nothing is left to do.
+    /// Cycles and transfers until nothing is left to do.
     func sync() async {
         await engine.syncNow()
         await engine.waitUntilIdle()

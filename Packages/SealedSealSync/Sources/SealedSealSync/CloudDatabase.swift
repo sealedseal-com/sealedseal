@@ -33,6 +33,9 @@ public protocol CloudDatabase: Sendable {
     /// Returns a temporary file with the sealed chunk; the caller moves it away at once.
     func loadChunk(_ name: String, progress: @escaping @Sendable (Double) -> Void) async throws -> URL
 
+    /// One record, `nil` when the zone does not have it. Not for chunks.
+    func record(_ name: String, in zone: CloudZone) async throws -> CloudRecord?
+
     /// Which of the records exist. Loads no content.
     func existing(_ names: [String], in zone: CloudZone) async throws -> Set<String>
 

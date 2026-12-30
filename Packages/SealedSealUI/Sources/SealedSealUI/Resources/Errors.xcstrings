@@ -300,6 +300,96 @@
           }
         }
       }
+    },
+    "The file is only in iCloud and this device is offline. Connect to the internet and try again." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soubor je jen v iCloudu a toto zařízení je offline. Připojte se k internetu a zkuste to znovu."
+          }
+        }
+      }
+    },
+    "Sign in to iCloud in the system settings and try again." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Přihlaste se k iCloudu v nastavení systému a zkuste to znovu."
+          }
+        }
+      }
+    },
+    "iCloud is not available now. Check your connection and try again." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud teď není dostupný. Zkontrolujte připojení a zkuste to znovu."
+          }
+        }
+      }
+    },
+    "There is no vault in iCloud." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "V iCloudu není žádný trezor."
+          }
+        }
+      }
+    },
+    "Could not synchronize (code %lld)." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synchronizace se nezdařila (kód %lld)."
+          }
+        }
+      }
+    },
+    "The password and the recovery key of a synchronized vault cannot be changed yet." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heslo a obnovovací klíč synchronizovaného trezoru zatím nelze změnit."
+          }
+        }
+      }
+    },
+    "The file is not in iCloud yet. It stays on this device until it is uploaded." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soubor ještě není v iCloudu. Zůstane v tomto zařízení, dokud se nenahraje."
+          }
+        }
+      }
+    },
+    "It is being checked that the file is still in iCloud. Try again in a moment." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ověřuje se, že je soubor stále v iCloudu. Zkuste to za chvíli znovu."
+          }
+        }
+      }
+    },
+    "The item is kept on this device by a folder it is in." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Položku ponechává v tomto zařízení složka, ve které je."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

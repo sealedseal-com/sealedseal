@@ -12,6 +12,7 @@ struct StoredEntry: Sendable, Equatable {
 /// The stored `parentID` of an entry can be unusable: the folder is missing or is not a folder, or the entries form
 /// a cycle after concurrent moves on two devices. Such an entry is shown in the root and its `parentID` is not changed.
 /// In a cycle it is the member with the smallest identifier, so every device shows the same tree.
+/// While the catalog is still arriving, entries with an unusable folder are not shown in the root.
 struct CatalogIndex: Sendable {
     private static let maximumNameLength = 255
 
@@ -23,8 +24,11 @@ struct CatalogIndex: Sendable {
     /// The member of each cycle that is shown in the root.
     private var cycleRoots: Set<FileID> = []
 
+    var hidesOrphans: Bool
+
     /// If an identifier repeats, the last entry wins.
-    init(_ entries: [StoredEntry] = []) {
+    init(_ entries: [StoredEntry] = [], hidesOrphans: Bool = false) {
+        self.hidesOrphans = hidesOrphans
         for stored in entries { self.entries[stored.entry.id] = stored }
         for (id, stored) in self.entries { childrenByParent[stored.entry.parentID, default: []].insert(id) }
         for case let parent? in childrenByParent.keys where !isFolder(parent) { unusableParents.insert(parent) }
@@ -41,6 +45,9 @@ struct CatalogIndex: Sendable {
     }
 
     subscript(id: FileID) -> StoredEntry? { entries[id] }
+
+    /// Entries whose folder is missing or is not a folder.
+    var orphans: Set<FileID> { unusableParents.reduce(into: []) { $0.formUnion(childrenByParent[$1, default: []]) } }
 
     /// All entries in no particular order.
     var all: [StoredEntry] { Array(entries.values) }
@@ -68,14 +75,17 @@ struct CatalogIndex: Sendable {
         return result
     }
 
-    /// Everything inside the item, including items in the trash, in no particular order.
-    func descendants(of id: FileID) -> [StoredEntry] {
+    /// Everything inside the item, in no particular order. `includingTrash: false` leaves out what was moved to the trash
+    /// from inside it; the item itself may be in the trash.
+    func descendants(of id: FileID, includingTrash: Bool = true) -> [StoredEntry] {
         var result: [StoredEntry] = []
         var pending = [id]
         while let parent = pending.popLast() {
-            let children = shownChildren(of: parent)
-            result.append(contentsOf: children.compactMap { entries[$0] })
-            pending.append(contentsOf: children)
+            for child in shownChildren(of: parent) {
+                guard let stored = entries[child], includingTrash || stored.entry.trashedAt == nil else { continue }
+                result.append(stored)
+                if stored.entry.kind == .folder { pending.append(child) }
+            }
         }
         return result
     }
@@ -179,8 +189,7 @@ extension CatalogIndex {
             guard isFolder(parent) else { return [] }
             return childrenByParent[parent, default: []].filter { !cycleRoots.contains($0) }
         }
-        return Array(childrenByParent[nil, default: []]) + unusableParents.flatMap { childrenByParent[$0, default: []] }
-            + cycleRoots
+        return Array(childrenByParent[nil, default: []]) + (hidesOrphans ? [] : orphans) + cycleRoots
     }
 
     private func liveChildren(of parent: FileID?) -> [CatalogEntry] {

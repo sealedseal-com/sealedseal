@@ -1,4 +1,5 @@
 import Foundation
+import SealedSealCore
 
 /// Why the vault refused or failed to do something. It never carries names, paths or content.
 public enum VaultError: Error, Equatable, Sendable {
@@ -25,9 +26,25 @@ public enum VaultError: Error, Equatable, Sendable {
     case importInterrupted
     case itemNotFound, notAFolder, invalidName, wouldCreateCycle
     case contentNotLocal
+    /// The content is only in iCloud and there is no connection.
+    case notAvailableOffline
+    /// This many files cannot be removed from this device, because they are not safely in iCloud.
+    case notInCloudYet(files: Int)
+    /// Whether the file is still in iCloud has yet to be checked.
+    case cloudNotChecked
+    /// This folder keeps the item on this device.
+    case pinnedByFolder(FileID)
     case contentDamaged(chunk: Int)
     case invalidRange
     case exportFailed
+    case noCloudAccount
+    /// There is no answer from iCloud.
+    case cloudUnavailable
+    case cloudVaultNotFound
+    /// Any other failure of iCloud, with its code for a bug report.
+    case cloud(code: Int)
+    /// The change could not reach the other devices with the vault.
+    case keysCannotChangeYet
     /// Any other failure of the storage, with its code for a bug report.
     case storage(code: Int32)
 
@@ -71,9 +88,22 @@ public enum VaultError: Error, Equatable, Sendable {
         case .invalidName: .error("This name cannot be used. It must not be empty, too long or contain a slash.")
         case .wouldCreateCycle: .error("A folder cannot be moved into itself.")
         case .contentNotLocal: .error("The content of the file is not on this device.")
+        case .notAvailableOffline:
+            .error("The file is only in iCloud and this device is offline. Connect to the internet and try again.")
+        case .notInCloudYet:
+            .error("The file is not in iCloud yet. It stays on this device until it is uploaded.")
+        case .cloudNotChecked:
+            .error("It is being checked that the file is still in iCloud. Try again in a moment.")
+        case .pinnedByFolder: .error("The item is kept on this device by a folder it is in.")
         case .contentDamaged: .error("The content of the file is damaged.")
         case .invalidRange: .error("The file could not be read.")
         case .exportFailed: .error("The file could not be exported.")
+        case .noCloudAccount: .error("Sign in to iCloud in the system settings and try again.")
+        case .cloudUnavailable: .error("iCloud is not available now. Check your connection and try again.")
+        case .cloudVaultNotFound: .error("There is no vault in iCloud.")
+        case .cloud(let code): .error("Could not synchronize (code \(code)).")
+        case .keysCannotChangeYet:
+            .error("The password and the recovery key of a synchronized vault cannot be changed yet.")
         case .storage(let code): .error("The storage of the vault reported an error (code \(code)).")
         }
     }

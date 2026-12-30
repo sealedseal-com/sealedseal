@@ -1,12 +1,14 @@
 import Foundation
 import SealedSealCore
 import SealedSealUI
+import Synchronization
 
 /// A vault that lives only in memory, for tests and previews. It encrypts nothing and forgets everything on exit.
 /// It follows the rules of the storage plan, so that view models tested against it work with the real vault.
 public actor InMemoryVaultService: VaultService {
     public enum Operation: Hashable, Sendable {
-        case vaultExists, createVault, unlock, biometrics, changeKeys, children, change, importFile, export, trash,
+        case vaultExists, createVault, unlock, cloud, biometrics, changeKeys, children, change, importFile, export,
+            trash,
             openContent,
             read
     }
@@ -23,13 +25,20 @@ public actor InMemoryVaultService: VaultService {
     private var contents: [FileID: Data] = [:]
     private var thumbnails: [FileID: Data] = [:]
     private var damagedChunks: [FileID: Set<Int>] = [:]
-    private var statuses: [FileID: ItemStatus] = [:]
+    private var states: [FileID: ItemState] = [:]
+    /// How many first chunks of a file that is not whole are on the device.
+    private var localChunks: [FileID: Int] = [:]
+    private var pins: Set<FileID> = []
     private var failures: [Operation: VaultError] = [:]
     private var biometrics = BiometricStatus.unavailable
     private var isHoldingPrompts = false
     private var promptWaiters: [CheckedContinuation<Void, Never>] = []
     /// How many prompts have appeared.
     public private(set) var promptCount = 0
+
+    private var cloudState = CloudVaultState.noAccount
+    private var cloudKeys: (password: String?, recoveryKey: RecoveryKeyCode?)
+    private let syncing = Mutex((state: SyncState(), watchers: [AsyncStream<SyncState>.Continuation]()))
 
     /// With `password` the vault already exists and is locked.
     public init(
@@ -48,9 +57,11 @@ public actor InMemoryVaultService: VaultService {
         failures[operation] = error
     }
 
-    /// Also decides which chunks can be read; those of a partial file are the first ones.
-    public func setStatus(_ status: ItemStatus, of id: FileID) {
-        statuses[id] = status
+    /// Also decides which chunks can be read: all, or none when the content is not on the device. In the states in between
+    /// they are the first `localChunks`. A pin is set only by `setKeptOnDevice`.
+    public func setState(_ state: ItemState, of id: FileID, localChunks: Int = 0) {
+        states[id] = state
+        self.localChunks[id] = localChunks
     }
 
     /// Files have no thumbnail until one is set.
@@ -65,6 +76,21 @@ public actor InMemoryVaultService: VaultService {
 
     /// No recovery key opens the vault until it is replaced.
     public func damageRecoveryPart() { isRecoveryPartDamaged = true }
+
+    /// For `.found`, `password` and `recoveryKey` open the vault that is joined.
+    public func setCloudVault(
+        _ state: CloudVaultState, password: String? = nil, recoveryKey: RecoveryKeyCode? = nil
+    ) {
+        cloudState = state
+        cloudKeys = (password, recoveryKey)
+    }
+
+    public nonisolated func setSyncState(_ state: SyncState) {
+        syncing.withLock {
+            $0.state = state
+            for watcher in $0.watchers { watcher.yield(state) }
+        }
+    }
 
     public func setBiometrics(_ status: BiometricStatus) { biometrics = status }
 
@@ -224,7 +250,42 @@ public actor InMemoryVaultService: VaultService {
 
     public func status(of id: FileID) throws -> ItemStatus {
         _ = try item(id)
-        return statuses[id] ?? ItemStatus(state: .onDevice)
+        return ItemStatus(state: states[id] ?? .onDevice, pin: pinState(of: id))
+    }
+
+    /// Turned on, it downloads the content at once.
+    public func setKeptOnDevice(_ isKept: Bool, _ id: FileID) throws -> Int {
+        try failIfAsked(.change)
+        let isFolder = try item(id).kind == .folder
+        let files = contents.keys.filter { file in file == id || ancestors(of: file).contains { $0.id == id } }
+        guard !isKept else {
+            pins.insert(id)
+            for file in files where [.inCloudOnly, .partial].contains(states[file]) { states[file] = .onDevice }
+            return 0
+        }
+        if !pins.contains(id), case .byFolder(let folder) = pinState(of: id) { throw VaultError.pinnedByFolder(folder) }
+        let isPinned = pins.remove(id) != nil
+        var stayingCount = 0
+        for file in files where pinState(of: file) == .none {
+            switch states[file] ?? .onDevice {
+            case .onDevice, .partial, .downloading: states[file] = .inCloudOnly
+            case .inCloudOnly, .notUploadedYet: break
+            case .missing where localChunkCount(of: file) == 0: break
+            case .missing, .uploading, .waitingForUpload, .onlyOnThisDevice:
+                guard isFolder else {
+                    if isPinned { pins.insert(id) }
+                    throw VaultError.notInCloudYet(files: 1)
+                }
+                if !isInTrash(file) { stayingCount += 1 }
+            }
+        }
+        return stayingCount
+    }
+
+    private func pinState(of id: FileID) -> PinState {
+        guard !isInTrash(id) else { return .none }
+        if let folder = ancestors(of: id).first(where: { pins.contains($0.id) }) { return .byFolder(folder.id) }
+        return pins.contains(id) ? .own : .none
     }
 
     public func usage() throws -> StorageUsage {
@@ -300,46 +361,6 @@ public actor InMemoryVaultService: VaultService {
         do { try content.write(to: target, options: .atomic) } catch { throw VaultError.exportFailed }
     }
 
-    // MARK: Trash
-
-    public func moveToTrash(_ id: FileID) throws {
-        try failIfAsked(.trash)
-        guard try item(id).trashedAt == nil else { return }
-        let date = now()
-        _ = try update(id) { $0.trashedAt = date }
-    }
-
-    public func trash() throws -> [CatalogEntry] {
-        try failIfAsked(.trash)
-        try checkUnlocked()
-        return entries.values.filter { $0.trashedAt != nil }
-            .sorted { ($0.trashedAt ?? .distantPast) > ($1.trashedAt ?? .distantPast) }
-    }
-
-    public func restore(_ id: FileID) throws -> CatalogEntry {
-        try failIfAsked(.trash)
-        let entry = try item(id)
-        guard entry.trashedAt != nil else { throw VaultError.itemNotFound }
-        let parent = entry.parentID.flatMap { isInTrash($0) ? nil : $0 }
-        return try update(id) {
-            $0.trashedAt = nil
-            $0.parentID = parent
-        }
-    }
-
-    public func deletePermanently(_ id: FileID) throws {
-        try failIfAsked(.trash)
-        guard try item(id).trashedAt != nil else { throw VaultError.itemNotFound }
-        let removed = entries.keys.filter { key in key == id || ancestors(of: key).contains { $0.id == id } }
-        for key in removed {
-            entries[key] = nil
-            contents[key] = nil
-            thumbnails[key] = nil
-            statuses[key] = nil
-            damagedChunks[key] = nil
-        }
-    }
-
     // MARK: Content
 
     public func openContent(_ id: FileID) throws -> any ContentReader {
@@ -386,10 +407,10 @@ public actor InMemoryVaultService: VaultService {
     }
 
     private func localChunkCount(of id: FileID) -> Int {
-        switch statuses[id]?.state {
-        case .onDevice, nil: entries[id]?.layout?.chunkCount ?? 0
-        case .partial(let localChunks, _): localChunks
-        case .inCloudOnly, .missing: 0
+        switch states[id] {
+        case .onDevice, .onlyOnThisDevice, .waitingForUpload, .uploading, nil: entries[id]?.layout?.chunkCount ?? 0
+        case .partial, .downloading, .missing: localChunks[id] ?? 0
+        case .inCloudOnly, .notUploadedYet: 0
         }
     }
 
@@ -462,5 +483,110 @@ private struct InMemoryContentReader: ContentReader {
 
     func read(_ range: Range<Int64>) async throws -> Data {
         try await service.read(range, of: entry, session: session)
+    }
+}
+
+// MARK: - iCloud
+
+extension InMemoryVaultService {
+    public func cloudVault() throws -> CloudVaultState {
+        try failIfAsked(.cloud)
+        return cloudState
+    }
+
+    public func joinVault(password: String) throws {
+        try checkCanJoin()
+        guard password == cloudKeys.password else { throw VaultError.wrongPassword }
+        finishJoining(password: password)
+    }
+
+    public func joinVault(recoveryKey: RecoveryKeyCode, newPassword: String) throws {
+        try checkCanJoin()
+        guard recoveryKey == cloudKeys.recoveryKey else { throw VaultError.wrongRecoveryKey }
+        finishJoining(password: newPassword)
+    }
+
+    public func startSync() throws {
+        try checkUnlocked()
+        try failIfAsked(.cloud)
+        guard cloudState != .noAccount else { throw VaultError.noCloudAccount }
+        startSyncing()
+    }
+
+    public nonisolated var syncStates: AsyncStream<SyncState> {
+        let (stream, continuation) = AsyncStream<SyncState>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        syncing.withLock {
+            continuation.yield($0.state)
+            $0.watchers.append(continuation)
+        }
+        return stream
+    }
+
+    private func checkCanJoin() throws {
+        try failIfAsked(.cloud)
+        guard password == nil else { throw VaultError.vaultAlreadyExists }
+        switch cloudState {
+        case .none: throw VaultError.cloudVaultNotFound
+        case .unknown: throw VaultError.cloudUnavailable
+        case .noAccount: throw VaultError.noCloudAccount
+        case .found: break
+        }
+    }
+
+    private func finishJoining(password: String) {
+        self.password = password
+        recoveryKey = cloudKeys.recoveryKey
+        isUnlocked = true
+        startSyncing()
+    }
+
+    private func startSyncing() {
+        var state = syncing.withLock { $0.state }
+        state.phase = .idle
+        setSyncState(state)
+    }
+}
+
+// MARK: - Trash
+
+extension InMemoryVaultService {
+    public func moveToTrash(_ id: FileID) throws {
+        try failIfAsked(.trash)
+        guard try item(id).trashedAt == nil else { return }
+        let date = now()
+        _ = try update(id) { $0.trashedAt = date }
+    }
+
+    public func trash() throws -> [CatalogEntry] {
+        try failIfAsked(.trash)
+        try checkUnlocked()
+        return entries.values.filter { $0.trashedAt != nil }
+            .sorted { ($0.trashedAt ?? .distantPast) > ($1.trashedAt ?? .distantPast) }
+    }
+
+    public func restore(_ id: FileID) throws -> CatalogEntry {
+        try failIfAsked(.trash)
+        let entry = try item(id)
+        guard entry.trashedAt != nil else { throw VaultError.itemNotFound }
+        let parent = entry.parentID.flatMap { isInTrash($0) ? nil : $0 }
+        return try update(id) {
+            $0.trashedAt = nil
+            $0.parentID = parent
+        }
+    }
+
+    public func deletePermanently(_ id: FileID) throws {
+        try failIfAsked(.trash)
+        guard try item(id).trashedAt != nil else { throw VaultError.itemNotFound }
+        let removed = entries.keys.filter { key in key == id || ancestors(of: key).contains { $0.id == id } }
+        for key in removed {
+            entries[key] = nil
+            contents[key] = nil
+            states[key] = nil
+            localChunks[key] = nil
+            pins.remove(key)
+            thumbnails[key] = nil
+            damagedChunks[key] = nil
+        }
     }
 }

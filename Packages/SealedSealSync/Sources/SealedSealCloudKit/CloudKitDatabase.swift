@@ -132,6 +132,19 @@ public struct CloudKitDatabase: CloudDatabase {
         }
     }
 
+    public func record(_ name: String, in zone: CloudZone) async throws -> CloudRecord? {
+        guard zone != .chunks else { throw CloudError(.invalidArguments) }
+        let id = CloudKitRecords.recordID(name, in: zone)
+        do {
+            return try await request(Self.quality(of: zone)) { database in
+                guard let result = try await database.records(for: [id])[id] else { throw CloudError(.internalError) }
+                return try CloudKitRecords.cloudRecord(result.get())
+            }
+        } catch CloudError.notFound {
+            return nil
+        }
+    }
+
     public func existing(_ names: [String], in zone: CloudZone) async throws -> Set<String> {
         guard !names.isEmpty else { return [] }
         let ids = Set(names).map { CloudKitRecords.recordID($0, in: zone) }

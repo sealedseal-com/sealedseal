@@ -25,10 +25,10 @@ SQLite from the system, in the write-ahead log mode. Every commit is flushed to 
 
 | Table | One row is | Columns |
 | --- | --- | --- |
-| `meta` | A value of the whole vault: the header needed to unlock it with no network, the identifier of the iCloud account, and for each zone in iCloud its identifier and the token of the last fetch | `key`, `value` |
+| `meta` | A value of the whole vault: the header needed to unlock it with no network, the identifier of the iCloud account, and for each zone in iCloud its identifier and the token of the last fetch; `joining` until a vault joined from iCloud has its whole catalog | `key`, `value` |
 | `entries` | One sealed catalog entry, a file or a folder | `record_name` (a random UUID), `sealed`; the version iCloud confirmed last: `base_sealed`, `system_fields`, `cloud_content` (0 uploading, 1 complete, 2 removed), all null for an entry that is not there |
 | `thumbnails` | One sealed thumbnail; a file from which none can be made has no row | `file_id`, `sealed` |
-| `contents` | A file whose content this device has or had | `file_id`, `chunk_count` (of the whole file), `uploaded` (safely in iCloud), `last_use` (a growing counter, not a time), `checked` (whether the confirmation in `uploaded` holds now), `release_when_uploaded`\* |
+| `contents` | A file whose content this device has or had | `file_id`, `chunk_count` (of the whole file), `uploaded` (safely in iCloud), `last_use` (a growing counter, not a time), `checked` (whether the confirmation in `uploaded` holds now), `release_when_uploaded` (the user has released it, but it could not be removed yet) |
 | `chunks` | A chunk present on this device; goes with its row in `contents` | `file_id`, `idx`, `size` (sealed), `uploaded` (confirmed by iCloud), `verified` (0 for a chunk downloaded without the key, until it is checked) |
 | `pins` | A pinned file or folder, on this device only | `file_id` |
 | `outbox` | A change to send to iCloud. Content to upload is not here: it is what `contents` has with `uploaded` = 0 | `sequence` (random), `kind` (`header`, `entry`, `thumbnail`, `content`), `key`, `operation` (`save`, `delete`), `chunk_count` (of a file whose content is to be deleted from iCloud; 0 for a waiting tombstone of an item that expired by itself) |
@@ -83,7 +83,23 @@ The interface asks for a thumbnail only when its row or tile is on the screen, a
 1. In one transaction the pin is removed (only by a release) and so are the rows in `chunks` of the released files. The row in `contents` stays, so the content is known to be in iCloud.
 2. After the commit the files are removed. Another transaction holds the write lock meanwhile, so that a chunk stored again by another process is not lost.
 
-Files that are not uploaded, are open, or are still pinned are skipped. The cache limit counts only uploaded content that is not pinned and releases whole files from the least recently used one. With "keep everything local" nothing is released.
+Content is removed only when it is safely in iCloud: `uploaded` and `checked` are both 1, read in the same transaction as the removal. A single file that is not is refused and keeps its pin; with none of its chunks on this device there is nothing to lose and only the pin is removed. In a folder such files stay and get `release_when_uploaded`, and so does an open file. The release is finished after the confirmation, after the last reader is gone, or at the next opening, only while no other handle of the vault is open. Pinning the file or a folder with it cancels the wait, and so do moving it into a pinned folder, even for a while and before the confirmation, and "keep everything local".
+
+The cache limit counts only content safely in iCloud that is not pinned and releases whole files from the least recently used one; open files are skipped. With "keep everything local" nothing is released.
+
+### Status
+
+The status of an item is not stored. It follows from `contents`, `chunks`, `downloads`, `cloud_content` of the entry and from whether the vault belongs to an iCloud account; the table is in the [plan of the sync](superpowers/plans/2026-12-30-sync.md#2-status-and-progress). What is being transferred right now is known only to the sync, which passes it in. For a single file the disk is checked too, so a lost chunk is seen at once; the status of its folder shows it after the file was opened.
+
+A vault that does not synchronize keeps everything on every device. Once it synchronizes, the limit is 5 GB on iPhone and iPad; on the Mac everything stays by default, and without that option the limit is 20 GB. This applies at once when a device joins a vault or turns the sync on.
+
+### Downloads
+
+- Files to be kept on this device wait in the table `downloads` and are downloaded whole, also while the vault is locked.
+- What a reader needs is requested from `SyncEngine.requestChunks` and only in memory: just those chunks are downloaded, before everything with a lower priority, and nothing is left in the queue when the reader stops waiting or the app ends. They belong to the cache.
+- Downloads leave at least 100 MB free on the device. When there is less, only they are paused.
+- A chunk that iCloud does not have is tried twice. It is then a damage, but only if the account and the zones are still those of the vault.
+- A reader without a connection gets an error after the second attempt, about a second later. Files to be kept wait for the network.
 
 ### Trash and permanent deletion
 
@@ -150,4 +166,5 @@ Names, the folder structure, types, dates in the catalog, content and keys are n
 - **Deleted items.** An unsent tombstone is a row `delete` of the kind `entry` in the `outbox`. `nextDeletion` prepares the requests and finds what was deleted together from the sealed tombstones: deletions that fit go whole, of a larger one first its folders are moved to the trash in iCloud and then the items go from the deepest ones up. `confirmDeletion` removes what is left on this device and queues the content; `SyncStore.contentToRemove` lists the files whose thumbnail and chunks are to be deleted from iCloud, and `confirmContentRemoval` queues the entry with `content = 2`. A device that receives a tombstone removes its copy in `applyInbox`, and if it was still uploading the file, it queues the content too. Content that nobody removed 7 days after the deletion is queued by `expireTrash` of any device.
 - **Cancelled deletions.** A newer restore on another device cancels a deletion that was not confirmed: the items return to the version iCloud has. A file whose content is neither complete in iCloud nor on this device stays deleted. An expiration is cancelled by any change of the item.
 - **Time of a change.** `modifiedAt` is the current time, but always at least 1 ms after the previous one, so a device whose clock is behind can still change what it has seen.
-- **State of the sync.** `SyncStore` has its own connection to the database and no key, so it works also while the vault is locked. A page of received changes and its token are stored in one transaction. When a zone in iCloud is lost, only what was confirmed in it is dropped. `SyncEngine` of the package `SealedSealSync` runs the cycles and uploads content, so far only in tests: the app does not make it yet.
+- **A joined vault.** `VaultStore.create(joining:)` stores the header from iCloud together with the account and the mark `joining`. While the mark is there, an entry whose folder has not arrived is hidden instead of shown in the root. `finishFetchingJoinedVault` notes the last page and the next `applyInbox` removes the mark, so it works also when the vault is locked in between.
+- **State of the sync.** `SyncStore` has its own connection to the database and no key, so it works also while the vault is locked. A page of received changes and its token are stored in one transaction. When a zone in iCloud is lost, only what was confirmed in it is dropped. `SyncEngine` of the package `SealedSealSync` runs the cycles and transfers content, made by `StoredVaultService` for a vault with an account, whose readers download through it what is missing; the app does not connect any vault yet.

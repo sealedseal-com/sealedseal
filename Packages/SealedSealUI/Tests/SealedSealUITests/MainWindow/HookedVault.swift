@@ -59,6 +59,13 @@ actor HookedVault: VaultService {
     func replaceRecoveryKey(password: String) async throws -> RecoveryKeyCode {
         try await vault.replaceRecoveryKey(password: password)
     }
+    func cloudVault() async throws -> CloudVaultState { try await vault.cloudVault() }
+    func joinVault(password: String) async throws { try await vault.joinVault(password: password) }
+    func joinVault(recoveryKey: RecoveryKeyCode, newPassword: String) async throws {
+        try await vault.joinVault(recoveryKey: recoveryKey, newPassword: newPassword)
+    }
+    func startSync() async throws { try await vault.startSync() }
+    nonisolated var syncStates: AsyncStream<SyncState> { vault.syncStates }
     func needsNewRecoveryKey() async throws -> Bool { try await vault.needsNewRecoveryKey() }
     func biometricStatus() async throws -> BiometricStatus { try await vault.biometricStatus() }
     func turnOnBiometrics(password: String) async throws { try await vault.turnOnBiometrics(password: password) }
@@ -72,6 +79,9 @@ actor HookedVault: VaultService {
     }
     func path(to id: FileID) async throws -> [CatalogEntry] { try await vault.path(to: id) }
     func status(of id: FileID) async throws -> ItemStatus { try await vault.status(of: id) }
+    func setKeptOnDevice(_ isKept: Bool, _ id: FileID) async throws -> Int {
+        try await vault.setKeptOnDevice(isKept, id)
+    }
     func usage() async throws -> StorageUsage { try await vault.usage() }
     func thumbnail(of id: FileID) async throws -> Data? {
         thumbnailCount += 1

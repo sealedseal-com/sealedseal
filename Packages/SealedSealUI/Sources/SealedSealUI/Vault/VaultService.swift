@@ -6,8 +6,8 @@ import SealedSealCore
 /// Implementations do their work outside the main actor, so every method may be called from it.
 /// Methods throw `VaultError`. Only `importFile` can be cancelled: it then throws `CancellationError`. The other
 /// methods ignore the cancellation of the calling task, so a change either happens or throws a `VaultError`.
-/// Everything except `vaultExists`, `createVault`, the `unlock` methods, `biometricStatus` and `lock` throws `VaultError.locked`
-/// while the vault is locked. A folder of `nil` is the top level of the vault.
+/// Everything except `vaultExists`, `createVault`, the `unlock` methods, `biometricStatus`, `lock`, `cloudVault`, the
+/// `joinVault` methods and `syncStates` throws `VaultError.locked` while the vault is locked. A folder of `nil` is the top level of the vault.
 public protocol VaultService: Sendable {
     // MARK: Setup and lock
 
@@ -24,11 +24,35 @@ public protocol VaultService: Sendable {
     /// biometrics; its answer is dropped.
     func lock() async
 
+    // MARK: iCloud
+
+    /// Whether iCloud has a vault, asked once without waiting for the network. Ask before offering to create a vault, and
+    /// offer `startSync` only when there is an account.
+    func cloudVault() async throws -> CloudVaultState
+    /// Makes the vault from iCloud available on this device and leaves it unlocked. Returns before the catalog arrives;
+    /// `syncStates` tells how far it is. On any error nothing is stored on this device.
+    ///
+    /// Besides the errors of `createVault` and `unlock` throws `.noCloudAccount`, `.cloudUnavailable`,
+    /// `.cloudVaultNotFound` and `.cloud`.
+    func joinVault(password: String) async throws
+    /// Also replaces the forgotten password, first in iCloud. After an error the new password may already be valid there.
+    /// The recovery key does not change, so the same call can be repeated.
+    func joinVault(recoveryKey: RecoveryKeyCode, newPassword: String) async throws
+    /// Connects the unlocked vault with the account that is signed in now, for good. Returns before anything is sent.
+    /// When the account already has another vault, nothing is sent and `syncStates` says so. Does nothing for a vault that
+    /// is already synchronized.
+    func startSync() async throws
+    /// Every use starts with the current state. A slow reader gets only the newest one.
+    nonisolated var syncStates: AsyncStream<SyncState> { get }
+
     // MARK: Keys
 
     /// Replaces the password of the unlocked vault, which stays unlocked. The files are not encrypted again and the
     /// recovery key does not change. Returns only when the change is stored durably; on any error the old password
     /// stays valid. A wrong `current` is `.wrongPassword`.
+    ///
+    /// For a synchronized vault this, `replaceRecoveryKey` and `unlock(recoveryKey:newPassword:)` throw
+    /// `.keysCannotChangeYet` until such a change can reach all devices (#134).
     func changePassword(from current: String, to new: String) async throws
     /// Replaces the recovery key of the unlocked vault. Returns only when the change is stored durably; the old key
     /// then no longer works. On any error the old key stays valid. The returned key cannot be obtained again, so it
@@ -58,6 +82,13 @@ public protocol VaultService: Sendable {
     /// The folders above an item, from the top level down, without the item itself.
     func path(to id: FileID) async throws -> [CatalogEntry]
     func status(of id: FileID) async throws -> ItemStatus
+    /// The switch Keep on This Device. On: the content is downloaded and stays, of a folder also everything added later.
+    /// Off: it is removed from this device at once, unless a pinned folder or the settings keep it.
+    ///
+    /// Returns how many files in a folder stay until they are uploaded; each is then removed by itself, unless the
+    /// switch is turned on again. For a single file that is not safely in iCloud it throws `.notInCloudYet` or
+    /// `.cloudNotChecked` and the switch stays on, unless nothing of the file is on this device. `.pinnedByFolder` when only a folder above keeps the item.
+    func setKeptOnDevice(_ isKept: Bool, _ id: FileID) async throws -> Int
     func usage() async throws -> StorageUsage
     /// A small picture of a file as JPEG, at most 512 pixels wide and high, decrypted only into memory. Also when the
     /// content is not on this device or the file is in the trash. `nil` when there is none or it is damaged.
@@ -111,6 +142,7 @@ public protocol ContentReader: Sendable {
     var entry: CatalogEntry { get }
     /// `range` must lie within `0..<length`; otherwise `VaultError.invalidRange`.
     /// Throws `VaultError.locked` once the vault is locked and `.contentDamaged` for a damaged chunk.
+    /// Content that is only in iCloud is downloaded first; without a connection it is `.notAvailableOffline`.
     func read(_ range: Range<Int64>) async throws -> Data
 }
 
@@ -119,24 +151,42 @@ extension ContentReader {
     public var length: Int64 { entry.layout?.plaintextLength ?? 0 }
 }
 
-/// Where the content of an item is stored.
-public enum LocalState: Sendable, Equatable {
-    case onDevice
-    case partial(localChunks: Int, totalChunks: Int)
-    case inCloudOnly
-    /// The content is neither on this device nor in iCloud: a damage the user must see.
+/// Where the content of an item is. A folder has the first of the states up to `downloading` that applies to any file in
+/// it, otherwise one by the sum of its files. Files in the trash do not count.
+public enum ItemState: Sendable, Equatable {
+    /// The content is neither in iCloud nor complete on this device: a damage the user must see.
     case missing
+    /// At most 99 until iCloud confirms the content.
+    case uploading(percent: Int)
+    case waitingForUpload
+    /// The vault does not synchronize.
+    case onlyOnThisDevice
+    /// Another device has yet to upload it.
+    case notUploadedYet
+    case downloading(percent: Int)
+    /// These three are also safely in iCloud.
+    case onDevice
+    case partial
+    case inCloudOnly
+}
+
+/// Why an item is kept on this device.
+public enum PinState: Sendable, Equatable {
+    case none
+    case own
+    /// By this folder above it, so the switch of the item cannot be turned off.
+    case byFolder(FileID)
+    /// By the setting that keeps everything.
+    case everything
 }
 
 public struct ItemStatus: Sendable, Equatable {
-    public let state: LocalState
-    public let isPinned: Bool
-    public let isWaitingForUpload: Bool
+    public let state: ItemState
+    public let pin: PinState
 
-    public init(state: LocalState, isPinned: Bool = false, isWaitingForUpload: Bool = false) {
+    public init(state: ItemState, pin: PinState = .none) {
         self.state = state
-        self.isPinned = isPinned
-        self.isWaitingForUpload = isWaitingForUpload
+        self.pin = pin
     }
 }
 

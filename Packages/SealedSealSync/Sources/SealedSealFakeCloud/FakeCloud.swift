@@ -20,7 +20,7 @@ public actor FakeCloud {
 
     public struct Call: Equatable, Sendable {
         public enum Operation: Sendable {
-            case accountID, zoneIDs, createZones, changes, save, saveChunk, loadChunk, existing, delete
+            case accountID, zoneIDs, createZones, changes, save, saveChunk, loadChunk, record, existing, delete
         }
 
         /// The order of the call among those of all devices, from 1.
@@ -210,6 +210,13 @@ public actor FakeCloud {
             let file = try staging.store(chunk.sealed)
             progress(1)
             return file
+        }
+    }
+
+    func record(_ name: String, in zone: CloudZone, for device: FakeDevice) async throws -> CloudRecord? {
+        try await perform(.record, by: device, zone: zone, names: [name]) { account, _ in
+            guard zone != .chunks else { throw CloudError.invalidArguments }
+            return try account.existingZone(zone).records[name]?.record(named: name)
         }
     }
 
