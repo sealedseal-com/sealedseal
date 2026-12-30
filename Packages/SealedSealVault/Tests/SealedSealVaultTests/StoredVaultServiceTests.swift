@@ -35,7 +35,7 @@ struct FastHasher: PasswordHashing {
     }
 }
 
-@Suite struct StoredVaultServiceTests {
+@Suite(.timeLimit(.minutes(5)), .watchdog) struct StoredVaultServiceTests {
     private let password = "correct horse battery"
     private let place = TemporaryPlace()
 
