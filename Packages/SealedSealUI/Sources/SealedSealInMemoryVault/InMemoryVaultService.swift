@@ -22,7 +22,10 @@ public actor InMemoryVaultService: VaultService {
     private var entries: [FileID: CatalogEntry] = [:]
     private var contents: [FileID: Data] = [:]
     private var damagedChunks: [FileID: Set<Int>] = [:]
-    private var statuses: [FileID: ItemStatus] = [:]
+    private var states: [FileID: ItemState] = [:]
+    /// How many first chunks of a file that is not whole are on the device.
+    private var localChunks: [FileID: Int] = [:]
+    private var pins: Set<FileID> = []
     private var failures: [Operation: VaultError] = [:]
     private var biometrics = BiometricStatus.unavailable
     private var isHoldingPrompts = false
@@ -47,9 +50,11 @@ public actor InMemoryVaultService: VaultService {
         failures[operation] = error
     }
 
-    /// Also decides which chunks can be read; those of a partial file are the first ones.
-    public func setStatus(_ status: ItemStatus, of id: FileID) {
-        statuses[id] = status
+    /// Also decides which chunks can be read: all, or none when the content is not on the device. In the states in between
+    /// they are the first `localChunks`. A pin is set only by `setKeptOnDevice`.
+    public func setState(_ state: ItemState, of id: FileID, localChunks: Int = 0) {
+        states[id] = state
+        self.localChunks[id] = localChunks
     }
 
     /// Reading any range that touches the chunk fails from now on.
@@ -218,7 +223,41 @@ public actor InMemoryVaultService: VaultService {
 
     public func status(of id: FileID) throws -> ItemStatus {
         _ = try item(id)
-        return statuses[id] ?? ItemStatus(state: .onDevice)
+        return ItemStatus(state: states[id] ?? .onDevice, pin: pinState(of: id))
+    }
+
+    /// Turned on, it downloads the content at once.
+    public func setKeptOnDevice(_ isKept: Bool, _ id: FileID) throws -> Int {
+        try failIfAsked(.change)
+        let isFolder = try item(id).kind == .folder
+        let files = contents.keys.filter { file in file == id || ancestors(of: file).contains { $0.id == id } }
+        guard !isKept else {
+            pins.insert(id)
+            for file in files where [.inCloudOnly, .partial].contains(states[file]) { states[file] = .onDevice }
+            return 0
+        }
+        if !pins.contains(id), case .byFolder(let folder) = pinState(of: id) { throw VaultError.pinnedByFolder(folder) }
+        let isPinned = pins.remove(id) != nil
+        var stayingCount = 0
+        for file in files where pinState(of: file) == .none {
+            switch states[file] ?? .onDevice {
+            case .onDevice, .partial, .downloading: states[file] = .inCloudOnly
+            case .inCloudOnly, .notUploadedYet: break
+            case .missing, .uploading, .waitingForUpload, .onlyOnThisDevice:
+                guard isFolder else {
+                    if isPinned { pins.insert(id) }
+                    throw VaultError.notInCloudYet(files: 1)
+                }
+                if !isInTrash(file) { stayingCount += 1 }
+            }
+        }
+        return stayingCount
+    }
+
+    private func pinState(of id: FileID) -> PinState {
+        guard !isInTrash(id) else { return .none }
+        if let folder = ancestors(of: id).first(where: { pins.contains($0.id) }) { return .byFolder(folder.id) }
+        return pins.contains(id) ? .own : .none
     }
 
     public func usage() throws -> StorageUsage {
@@ -323,7 +362,9 @@ public actor InMemoryVaultService: VaultService {
         for key in removed {
             entries[key] = nil
             contents[key] = nil
-            statuses[key] = nil
+            states[key] = nil
+            localChunks[key] = nil
+            pins.remove(key)
             damagedChunks[key] = nil
         }
     }
@@ -374,10 +415,10 @@ public actor InMemoryVaultService: VaultService {
     }
 
     private func localChunkCount(of id: FileID) -> Int {
-        switch statuses[id]?.state {
-        case .onDevice, nil: entries[id]?.layout?.chunkCount ?? 0
-        case .partial(let localChunks, _): localChunks
-        case .inCloudOnly, .missing: 0
+        switch states[id] {
+        case .onDevice, .onlyOnThisDevice, .waitingForUpload, .uploading, nil: entries[id]?.layout?.chunkCount ?? 0
+        case .partial, .downloading, .missing: localChunks[id] ?? 0
+        case .inCloudOnly, .notUploadedYet: 0
         }
     }
 

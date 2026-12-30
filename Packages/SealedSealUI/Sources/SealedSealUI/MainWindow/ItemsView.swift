@@ -306,14 +306,16 @@ private struct ItemSize: View {
 private struct ItemStatusLabel: View {
     let model: VaultBrowser
     let id: FileID
-    @State private var state: LocalState?
+    @State private var state: ItemState?
 
     var body: some View {
         Group {
             switch state {
-            case .onDevice: label(.mainWindow("On device"), icon: "checkmark.circle")
-            case .partial: label(.mainWindow("Partly on device"), icon: "circle.dotted")
-            case .inCloudOnly: label(.mainWindow("Not on device"), icon: "circle.dotted")
+            // The states of the sync get their own texts together with the switch.
+            case .onDevice, .onlyOnThisDevice, .waitingForUpload, .uploading:
+                label(.mainWindow("On device"), icon: "checkmark.circle")
+            case .partial, .downloading: label(.mainWindow("Partly on device"), icon: "circle.dotted")
+            case .inCloudOnly, .notUploadedYet: label(.mainWindow("Not on device"), icon: "circle.dotted")
             case .missing:
                 label(.mainWindow("Content is missing"), icon: "exclamationmark.triangle", color: Theme.Colors.error)
             case nil: Text(verbatim: " ")

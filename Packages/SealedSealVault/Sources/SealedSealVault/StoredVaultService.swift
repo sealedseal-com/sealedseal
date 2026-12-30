@@ -295,17 +295,17 @@ public actor StoredVaultService: VaultService {
 
     // MARK: Status
 
-    /// Without iCloud a file that is not whole on this device is damaged. The status of a folder says nothing about
-    /// the files in it yet. `VaultStore.status(of:)` is for a vault with iCloud: it would not see a chunk lost from the
-    /// disk and would call a file that is waiting for upload missing as soon as one chunk is.
     public func status(of id: FileID) async throws -> SealedSealUI.ItemStatus {
         let store = try openStore()
+        return try await mappingErrors { SealedSealUI.ItemStatus(try await store.status(of: id)) }
+    }
+
+    public func setKeptOnDevice(_ isKept: Bool, _ id: FileID) async throws -> Int {
+        let store = try openStore()
         return try await mappingErrors {
-            guard try await store.item(id).kind != .folder else { return SealedSealUI.ItemStatus(state: .onDevice) }
-            let count = try await store.chunkCounts(of: id)
-            if count.local == count.total { return SealedSealUI.ItemStatus(state: .onDevice) }
-            guard count.local > 0 else { return SealedSealUI.ItemStatus(state: .missing) }
-            return SealedSealUI.ItemStatus(state: .partial(localChunks: count.local, totalChunks: count.total))
+            guard isKept else { return try await store.release(id) }
+            try await store.pin(id)
+            return 0
         }
     }
 

@@ -29,7 +29,7 @@ struct MainWindowRenderings {
         let lease = try #require(browser.items.first { $0.name == "najem-byt.pdf" })
         let video = try #require(browser.items.first { $0.kind == .video })
         browser.select(lease.id)
-        await service.setStatus(ItemStatus(state: .missing), of: video.id)
+        await service.setState(.missing, of: video.id)
         try await OffscreenRenderer.render(
             MainWindowView(model: browser, layout: .constant(.list)).environment(AutoLock {}), named: "main-1-list")
         browser.importProgress = ImportProgress(

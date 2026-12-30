@@ -1,4 +1,5 @@
 import Foundation
+import SealedSealCore
 import Testing
 
 @testable import SealedSealUI
@@ -54,7 +55,8 @@ import Testing
                 .notAFolder, .invalidName, .wouldCreateCycle, .contentNotLocal, .contentDamaged(chunk: 1),
                 .invalidRange,
                 .exportFailed, .storage(code: 13), .inUse, .sharing, .biometricsUnavailable, .biometricsCancelled,
-                .biometricsNotRecognized, .sourceDownloadFailed, .importInterrupted,
+                .biometricsNotRecognized, .sourceDownloadFailed, .importInterrupted, .notInCloudYet(files: 1),
+                .cloudNotChecked, .pinnedByFolder(FileID()),
             ] + BiometricLoss.allCases.map { .biometricKeyLost($0) }
         for error in errors { #expect(catalog.strings[error.message.key] != nil, "\(error)") }
         #expect(Set(errors.map(\.message.key)) == Set(catalog.strings.keys))

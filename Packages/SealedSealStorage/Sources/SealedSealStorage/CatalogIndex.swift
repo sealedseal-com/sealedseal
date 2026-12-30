@@ -68,14 +68,17 @@ struct CatalogIndex: Sendable {
         return result
     }
 
-    /// Everything inside the item, including items in the trash, in no particular order.
-    func descendants(of id: FileID) -> [StoredEntry] {
+    /// Everything inside the item, in no particular order. `includingTrash: false` leaves out what was moved to the trash
+    /// from inside it; the item itself may be in the trash.
+    func descendants(of id: FileID, includingTrash: Bool = true) -> [StoredEntry] {
         var result: [StoredEntry] = []
         var pending = [id]
         while let parent = pending.popLast() {
-            let children = shownChildren(of: parent)
-            result.append(contentsOf: children.compactMap { entries[$0] })
-            pending.append(contentsOf: children)
+            for child in shownChildren(of: parent) {
+                guard let stored = entries[child], includingTrash || stored.entry.trashedAt == nil else { continue }
+                result.append(stored)
+                if stored.entry.kind == .folder { pending.append(child) }
+            }
         }
         return result
     }

@@ -113,16 +113,36 @@ import Testing
 
     @Test func usageFollowsStatus() async throws {
         let vault = try await unlockedVault()
-        let states: [LocalState] = [.onDevice, .partial(localChunks: 2, totalChunks: 3), .inCloudOnly, .missing]
+        let states: [ItemState] = [.onDevice, .partial, .inCloudOnly, .missing]
         for state in states {
             let file = try await vault.addFile(named: "a.mov", content: Data(count: 3000))
-            await vault.setStatus(ItemStatus(state: state), of: file.id)
+            await vault.setState(state, of: file.id, localChunks: state == .partial ? 2 : 0)
         }
         #expect(try await vault.usage() == StorageUsage(vaultBytes: 12_000, localBytes: 3000 + 2048))
         let partial = try #require(try await vault.children(of: nil).first { $0.name == "a 2.mov" })
         let reader = try await vault.openContent(partial.id)
         #expect(try await reader.read(0..<2048).count == 2048)
         await #expect(throws: VaultError.contentNotLocal) { try await reader.read(0..<2049) }
+    }
+
+    @Test func switchFollowsRulesOfStorage() async throws {
+        let vault = try await unlockedVault()
+        let folder = try await vault.createFolder(named: "A", in: nil)
+        let safe = try await vault.addFile(named: "a.mov", content: Data(count: 10), into: folder.id)
+        let waiting = try await vault.addFile(named: "b.mov", content: Data(count: 10), into: folder.id)
+        await vault.setState(.waitingForUpload, of: waiting.id)
+        #expect(try await vault.setKeptOnDevice(true, waiting.id) == 0)
+        await #expect(throws: VaultError.notInCloudYet(files: 1)) {
+            try await vault.setKeptOnDevice(false, waiting.id)
+        }
+        #expect(try await vault.status(of: waiting.id) == ItemStatus(state: .waitingForUpload, pin: .own))
+        #expect(try await vault.setKeptOnDevice(true, folder.id) == 0)
+        await #expect(throws: VaultError.pinnedByFolder(folder.id)) { try await vault.setKeptOnDevice(false, safe.id) }
+        #expect(try await vault.setKeptOnDevice(false, waiting.id) == 0)
+        #expect(try await vault.setKeptOnDevice(false, folder.id) == 1)
+        #expect(try await vault.status(of: safe.id) == ItemStatus(state: .inCloudOnly))
+        #expect(try await vault.setKeptOnDevice(true, safe.id) == 0)
+        #expect(try await vault.status(of: safe.id) == ItemStatus(state: .onDevice, pin: .own))
     }
 
     @Test func damagedFileIsNotExported() async throws {

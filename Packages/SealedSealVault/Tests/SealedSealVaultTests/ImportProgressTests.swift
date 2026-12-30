@@ -211,6 +211,9 @@ private struct PacedVault: VaultService {
     func children(of folder: FileID?) async throws -> [CatalogEntry] { try await vault.children(of: folder) }
     func path(to id: FileID) async throws -> [CatalogEntry] { try await vault.path(to: id) }
     func status(of id: FileID) async throws -> ItemStatus { try await vault.status(of: id) }
+    func setKeptOnDevice(_ isKept: Bool, _ id: FileID) async throws -> Int {
+        try await vault.setKeptOnDevice(isKept, id)
+    }
     func usage() async throws -> StorageUsage { try await vault.usage() }
     func createFolder(named name: String, in parent: FileID?) async throws -> CatalogEntry {
         try await vault.createFolder(named: name, in: parent)

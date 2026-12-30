@@ -175,6 +175,33 @@ struct FastHasher: PasswordHashing {
         #expect(try Data(contentsOf: database) == data)
     }
 
+    @Test func switchKeepsItemOnDevice() async throws {
+        let configuration = StorageConfiguration(cacheLimitBytes: 0, keepEverythingLocal: false)
+        let service = StoredVaultService(root: place.root, hasher: FastHasher(), configuration: configuration)
+        _ = try await service.createVault(password: password)
+        let folder = try await service.createFolder(named: "A", in: nil)
+        let source = place.directory.appending(path: "a.txt")
+        try Data("text".utf8).write(to: source)
+        let file = try await service.importFile(at: source, into: folder.id) { _ in }
+
+        #expect(try await service.setKeptOnDevice(true, file.id) == 0)
+        #expect(try await service.status(of: file.id) == .init(state: .onlyOnThisDevice, pin: .own))
+        await #expect(throws: VaultError.notInCloudYet(files: 1)) {
+            try await service.setKeptOnDevice(false, file.id)
+        }
+        #expect(try await service.status(of: file.id).pin == .own)
+
+        #expect(try await service.setKeptOnDevice(true, folder.id) == 0)
+        #expect(try await service.status(of: file.id).pin == .byFolder(folder.id))
+        #expect(try await service.setKeptOnDevice(false, file.id) == 0)
+        await #expect(throws: VaultError.pinnedByFolder(folder.id)) {
+            try await service.setKeptOnDevice(false, file.id)
+        }
+        #expect(try await service.setKeptOnDevice(false, folder.id) == 1)
+        #expect(try await service.status(of: folder.id) == .init(state: .onlyOnThisDevice))
+        #expect(VaultError(mapping: StorageError.cloudNotChecked) == .cloudNotChecked)
+    }
+
     @Test func errorsOfStorageAreTranslated() async throws {
         let service = service()
         _ = try await service.createVault(password: password)

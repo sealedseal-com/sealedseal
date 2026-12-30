@@ -58,6 +58,13 @@ public protocol VaultService: Sendable {
     /// The folders above an item, from the top level down, without the item itself.
     func path(to id: FileID) async throws -> [CatalogEntry]
     func status(of id: FileID) async throws -> ItemStatus
+    /// The switch Keep on This Device. On: the content is downloaded and stays, of a folder also everything added later.
+    /// Off: it is removed from this device at once, unless a pinned folder or the settings keep it.
+    ///
+    /// Returns how many files in a folder stay until they are uploaded; each is then removed by itself, unless the
+    /// switch is turned on again. For a single file that is not safely in iCloud it throws `.notInCloudYet` or
+    /// `.cloudNotChecked` and the switch stays on. `.pinnedByFolder` when only a folder above keeps the item.
+    func setKeptOnDevice(_ isKept: Bool, _ id: FileID) async throws -> Int
     func usage() async throws -> StorageUsage
 
     // MARK: Changes
@@ -116,24 +123,42 @@ extension ContentReader {
     public var length: Int64 { entry.layout?.plaintextLength ?? 0 }
 }
 
-/// Where the content of an item is stored.
-public enum LocalState: Sendable, Equatable {
-    case onDevice
-    case partial(localChunks: Int, totalChunks: Int)
-    case inCloudOnly
-    /// The content is neither on this device nor in iCloud: a damage the user must see.
+/// Where the content of an item is. A folder has the first of the states up to `downloading` that applies to any file in
+/// it, otherwise one by the sum of its files. Files in the trash do not count.
+public enum ItemState: Sendable, Equatable {
+    /// The content is neither in iCloud nor complete on this device: a damage the user must see.
     case missing
+    /// At most 99 until iCloud confirms the content.
+    case uploading(percent: Int)
+    case waitingForUpload
+    /// The vault does not synchronize.
+    case onlyOnThisDevice
+    /// Another device has yet to upload it.
+    case notUploadedYet
+    case downloading(percent: Int)
+    /// These three are also safely in iCloud.
+    case onDevice
+    case partial
+    case inCloudOnly
+}
+
+/// Why an item is kept on this device.
+public enum PinState: Sendable, Equatable {
+    case none
+    case own
+    /// By this folder above it, so the switch of the item cannot be turned off.
+    case byFolder(FileID)
+    /// By the setting that keeps everything.
+    case everything
 }
 
 public struct ItemStatus: Sendable, Equatable {
-    public let state: LocalState
-    public let isPinned: Bool
-    public let isWaitingForUpload: Bool
+    public let state: ItemState
+    public let pin: PinState
 
-    public init(state: LocalState, isPinned: Bool = false, isWaitingForUpload: Bool = false) {
+    public init(state: ItemState, pin: PinState = .none) {
         self.state = state
-        self.isPinned = isPinned
-        self.isWaitingForUpload = isWaitingForUpload
+        self.pin = pin
     }
 }
 
