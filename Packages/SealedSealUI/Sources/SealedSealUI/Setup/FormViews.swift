@@ -164,7 +164,7 @@ struct CenteredPictureColumn: Layout {
     func seal(formHeight: CGFloat) -> CGRect {
         let room = area.height - 2 * Self.margin - Self.spacing - formHeight
         let sides = PictureColumn.sides
-        let side = min(max(room, sides.lowerBound), sides.upperBound)
+        let side = min(max(room, sides.lowerBound), sides.upperBound, max(area.width - 2 * Self.sideMargin, 0))
         let middle = CGPoint(
             x: (area.width + insets.trailing - insets.leading) / 2,
             y: (area.height + insets.bottom - insets.top) / 2)

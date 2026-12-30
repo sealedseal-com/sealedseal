@@ -404,7 +404,8 @@ private struct PDFControls: View {
         } else {
             search
             zoom
-            pages
+            // On iPhone in landscape the field gives way first.
+            pages.layoutPriority(1)
         }
     }
 
@@ -425,7 +426,8 @@ private struct PDFControls: View {
             text: $model.query, prompt: .viewers("Search in Document"), focus: searchFocus
         ) { model.search() }
         .padding(.horizontal, 10)
-        .frame(width: isNarrow ? nil : 200, height: isTouch ? Theme.Metrics.controlHeight : 32)
+        .frame(minWidth: isTouch || isNarrow ? nil : 200, maxWidth: isNarrow ? nil : 200)
+        .frame(height: isTouch ? Theme.Metrics.controlHeight : 32)
         .background(Theme.Colors.control, in: RoundedRectangle(cornerRadius: Theme.Metrics.controlRadius))
         .background {
             Button("") { searchFocus.take() }.keyboardShortcut("f").opacity(0).accessibilityHidden(true)

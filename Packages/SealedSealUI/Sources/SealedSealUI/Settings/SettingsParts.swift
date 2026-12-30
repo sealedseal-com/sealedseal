@@ -133,7 +133,12 @@ struct DamagedRecoveryKeyBanner: View {
     /// Used only on iPhone and iPad. The Mac opens the window with the settings.
     let onOpenSettings: () -> Void
     @Environment(\.isTouch) private var isTouch
-    @Environment(\.isNarrow) private var isNarrow
+    @Environment(\.isNarrow) private var isNarrowWindow
+    @Environment(\.verticalSizeClass) private var heightClass
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// On iPhone in landscape two rows would leave no room for the items.
+    private var isNarrow: Bool { isNarrowWindow && (heightClass != .compact || typeSize.isAccessibilitySize) }
 
     var body: some View {
         let layout = isNarrow ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 16))

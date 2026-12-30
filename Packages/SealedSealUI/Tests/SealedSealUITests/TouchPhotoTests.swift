@@ -203,8 +203,10 @@ import Testing
         viewer.isFullScreen = true
         let host = host(RootView(model: app), width: size.width, height: size.height)
         func hasPhoto() throws -> Bool {
+            // One point in the red and one in the green quarter.
             let pixels = try Pixels(of: host)
-            return pixels.all.contains { $0.distance(to: Sample.colors[0]) < 0.1 }
+            return Sample.isColor(0, pixels.color(atX: 0.4, y: 0.45))
+                || Sample.isColor(1, pixels.color(atX: 0.6, y: 0.45))
         }
         try await wait { try hasPhoto() }
         app.isCovered = true

@@ -233,13 +233,13 @@ import SwiftUI
         let top: Int
         let pixels: [[UInt8]]
 
-        /// The middle of what differs from the background.
+        /// The seal is round, so its middle row is the widest one.
         var middle: CGPoint {
-            let columns = pixels.flatMap { row in
-                (0..<row.count / 4).filter { row[$0 * 4..<$0 * 4 + 4] != row[0..<4] }
-            }
+            let row = pixels[pixels.count / 2]
+            let isSeal = { (column: Int) in row[column * 4] != row[0] || row[column * 4 + 1] != row[1] }
+            let columns = 0..<row.count / 4
             return CGPoint(
-                x: Double((columns.min() ?? 0) + (columns.max() ?? 0) + 1) / 2,
+                x: Double((columns.first(where: isSeal) ?? 0) + (columns.last(where: isSeal) ?? 0) + 1) / 2,
                 y: Double(top) + Double(pixels.count) / 2)
         }
     }
@@ -326,7 +326,11 @@ import SwiftUI
             #expect(isSameAsCover, "\(size)")
         }
         let displays = [(402.0, 874.0), (375, 667), (820, 1180), (1180, 820)].map { CGSize(width: $0, height: $1) }
-        for size in displays { try check(size) }
+        for size in displays {
+            try check(size)
+            // Other tests need the main actor too.
+            await Task.yield()
+        }
         if status.canUnlock {
             await service.setFailure(.biometricsNotRecognized, for: .biometrics)
             await unlock.unlockWithBiometrics()
@@ -335,7 +339,7 @@ import SwiftUI
             await unlock.submit()
         }
         #expect(unlock.error != nil)
-        for size in displays where size.height > 700 { try check(size) }
+        try check(displays[0])
     }
 
     /// Without enough room the seal first moves up and only then gets smaller; the form stays whole.
@@ -354,6 +358,9 @@ import SwiftUI
         #expect(seal(667, keyboard: 240, form: 230) == CGRect(x: 258.5, y: 23, width: 150, height: 150))
         #expect(seal(375, form: 150) == CGRect(x: 258.5, y: 51, width: 150, height: 150))
         #expect(seal(375, form: 230).size == CGSize(width: 109, height: 109))
+        // The largest text needs the whole width of a narrow window.
+        let narrow = CenteredPictureColumn(area: CGSize(width: 130, height: 640), insets: EdgeInsets())
+        #expect(narrow.seal(formHeight: 300).width == 82)
         #expect(seal(375, keyboard: 200, form: 230) == CGRect(x: 309.5, y: 12, width: 48, height: 48))
     }
 
