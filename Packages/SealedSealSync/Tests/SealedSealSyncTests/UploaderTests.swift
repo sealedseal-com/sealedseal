@@ -115,8 +115,8 @@ struct UploaderTests {
         #expect(try await isWaiting(file, on: mac))
         #expect(try await mac.state.progress[file.id].map { (1...99).contains($0) } == true)
 
-        // Receiving and deletions go on, and no chunk is tried without a reason.
-        await cloud.setQuota(await cloud.usedBytes())
+        // Receiving and deletions go on, and one chunk is tried after the removal.
+        await cloud.setQuota(0)
         _ = try await phone.vault.rename(old.id, to: "b.jpg")
         await phone.sync()
         try await mac.vault.moveToTrash(old.id)
@@ -125,12 +125,15 @@ struct UploaderTests {
         await mac.engine.startCycle()
         await mac.engine.waitUntilIdle()
         #expect(await cloud.records(in: .thumbnails).isEmpty)
-        #expect(await cloud.sentChunks().count == sent)
+        #expect(await cloud.sentChunks().count == sent + 1)
         #expect(try await mac.state.pause == .storageFull)
 
-        // One chunk after an hour.
+        // Then none without a reason, and one after an hour.
+        sent = await cloud.sentChunks().count
+        await mac.engine.startCycle()
+        await mac.engine.waitUntilIdle()
+        #expect(await cloud.sentChunks().count == sent)
         clock.advance(by: 3600)
-        await cloud.setQuota(0)
         await mac.engine.startCycle()
         await mac.engine.waitUntilIdle()
         #expect(await cloud.sentChunks().count == sent + 1)
@@ -140,7 +143,7 @@ struct UploaderTests {
         await mac.sync()
         #expect(try await mac.state.pause == nil)
         #expect(try await !isWaiting(file, on: mac))
-        #expect(await cloud.records(in: .chunks).count == 21 && sent < 21)
+        #expect(await cloud.records(in: .chunks).count == 20 && sent < 20)
     }
 
     @Test func lockedVaultStillUploads() async throws {
@@ -261,7 +264,7 @@ struct UploaderTests {
         try await mac.vault.deletePermanently(file.id)
         await mac.engine.startCycle()
         await mac.engine.waitUntilIdle()
-        #expect(try await mac.state.pause == .storageFull)
+        #expect(try await mac.state.pause == nil)
         #expect(try await mac.state.progress.isEmpty)
     }
 

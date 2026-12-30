@@ -46,7 +46,7 @@ extension VaultStore {
     /// Throws `StorageError.itemNotFound` for an item that is not in the trash.
     public func deletePermanently(_ id: FileID) throws {
         let stored = try trashedEntry(id)
-        _ = try delete([[stored] + catalog().descendants(of: id)], keepsContent: false)
+        try delete([[stored] + catalog().descendants(of: id)], keepsContent: false)
     }
 
     /// Permanently deletes what has been in the trash for `trashRetention`. An item with a date in the future stays. An
@@ -58,7 +58,8 @@ extension VaultStore {
         try session.check()
         guard try !Self.isSynchronized(openDatabase()) else { return 0 }
         let (expired, kept) = try expiredItems(skipping: [])
-        return try delete(expired, keeping: kept, keepsContent: false)
+        try delete(expired, keeping: kept, keepsContent: false)
+        return expired.reduce(0) { $0 + $1.count }
     }
 
     /// As `removeExpiredTrash`, for a synchronized vault right after a fetch and `applyInbox`: the items are only hidden,
@@ -66,17 +67,24 @@ extension VaultStore {
     /// that cannot be read, wait for the next call.
     ///
     /// Also queues the removal of content whose deletion another device has not finished in `abandonedContentDelay`.
-    public func expireTrash() throws -> Int {
+    public func expireTrash() throws -> CatalogChanges {
         try session.check()
         let database = try openDatabase()
-        guard try Self.isSynchronized(database) else { return try removeExpiredTrash() }
+        guard try Self.isSynchronized(database) else {
+            _ = try removeExpiredTrash()
+            return CatalogChanges()
+        }
         try removeAbandonedContent(in: database)
         let changing = try database.rows(
             "SELECT key FROM outbox WHERE kind = 'entry' UNION SELECT record_name FROM inbox")
         let (expired, kept) = try expiredItems(skipping: Set(changing.compactMap(\.first)))
-        let count = try delete(expired, keeping: kept, keepsContent: true)
+        guard !expired.isEmpty else { return CatalogChanges() }
+        try delete(expired, keeping: kept, keepsContent: true)
         refreshDownloads()
-        return count
+        var changes = CatalogChanges()
+        changes.deleted = Set(expired.joined().map(\.entry.id))
+        changes.changed = Set(kept.map(\.entry.id))
+        return changes
     }
 
     private func trashedEntry(_ id: FileID) throws -> StoredEntry {
@@ -123,8 +131,8 @@ extension VaultStore {
     /// Either all of it is stored, or nothing.
     private func delete(
         _ groups: [[StoredEntry]], keeping kept: [StoredEntry] = [], keepsContent: Bool
-    ) throws -> Int {
-        guard !groups.isEmpty else { return 0 }
+    ) throws {
+        guard !groups.isEmpty else { return }
         let database = try openDatabase()
         let cipher = CatalogCipher(vaultKey: try vaultKey())
         let time = now()
@@ -160,7 +168,6 @@ extension VaultStore {
             if !keepsContent, stored.entry.kind != .folder { try? chunks.remove(stored.entry.id) }
         }
         for stored in kept { index.upsert(stored) }
-        return groups.reduce(0) { $0 + $1.count }
     }
 
     /// Seals a new version of a stored entry and queues it. To be called in a transaction.
@@ -237,11 +244,14 @@ extension VaultStore {
     /// Deletions that fit are returned whole, in an atomic request. Of a larger one, first its folders that are not in the
     /// trash in iCloud are sent there, then the tombstones from the deepest items up. An interruption then leaves the
     /// rest in the trash. Everything is found from the sealed entries, so it continues also after a restart.
-    public func nextDeletion(limit: Int) throws -> DeletionRequest? {
+    ///
+    /// Deletions with a record in `refused`, which the server did not accept, are left out, so that they do not block the
+    /// others.
+    public func nextDeletion(limit: Int, skipping refused: Set<String> = []) throws -> DeletionRequest? {
         let cipher = CatalogCipher(vaultKey: try vaultKey())
         let waiting = try waitingDeletions(in: openDatabase(), cipher: cipher)
         let groups = Dictionary(grouping: waiting.values) { $0.tombstone.modifiedAt }
-            .filter { !$0.value.contains(where: \.isInInbox) }
+            .filter { !$0.value.contains { $0.isInInbox || refused.contains($0.recordName) } }
             .sorted { $0.key < $1.key }.map(\.value)
         guard let first = groups.first else { return nil }
         guard first.count <= limit else {
