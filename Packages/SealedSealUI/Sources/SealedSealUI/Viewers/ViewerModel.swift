@@ -9,6 +9,7 @@ public final class ViewerModel {
     enum Content {
         case loading
         case photo(CGImage)
+        case pdf(PDFViewerModel)
         case text(String)
         case failed(ViewerProblem)
         case closed
@@ -59,6 +60,7 @@ public final class ViewerModel {
         loading = nil
         switch result {
         case .success(.photo(let image)): content = .photo(image)
+        case .success(.pdf(let document)): content = .pdf(PDFViewerModel(document: document))
         case .success(.text(let text)): content = .text(text)
         case .failure(VaultError.locked):
             close()
@@ -75,6 +77,7 @@ public final class ViewerModel {
         loadNumber += 1
         loading?.cancel()
         loading = nil
+        if case .pdf(let pdf) = content { pdf.close() }
         content = .closed
     }
 

@@ -14,8 +14,10 @@ struct ViewerRenderings {
         try await vault.unlock(password: "made up")
         try await vault.addFile(named: "1.jpg", content: ViewerTests.photo(width: 1200, height: 800))
         try await vault.addFile(named: "2.jpg", content: Data("damaged".utf8))
+        let pages = ["Made up contract", "Second page"]
+        try await vault.addFile(named: "3.pdf", content: ViewerTests.pdf(pages: pages))
         let text = String(repeating: "Příliš žluťoučký kůň úpěl ďábelské ódy. ", count: 100)
-        try await vault.addFile(named: "3.txt", content: Data(text.utf8))
+        try await vault.addFile(named: "4.txt", content: Data(text.utf8))
         let items = try await vault.children(of: nil)
         for entry in items {
             // A viewer that disappeared stays empty, so every image needs a new one.

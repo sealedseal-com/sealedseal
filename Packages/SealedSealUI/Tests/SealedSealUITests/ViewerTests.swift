@@ -1,8 +1,10 @@
 #if os(macOS)
 import AppKit
 import ImageIO
+import PDFKit
 import SealedSealCore
 import SealedSealInMemoryVault
+import SwiftUI
 import Testing
 import UniformTypeIdentifiers
 
@@ -49,6 +51,23 @@ import UniformTypeIdentifiers
         let properties = [kCGImagePropertyOrientation: orientation.rawValue] as CFDictionary
         CGImageDestinationAddImage(target, image, properties)
         try #require(CGImageDestinationFinalize(target))
+        return data as Data
+    }
+
+    static func pdf(pages: [String], options: CFDictionary? = nil) throws -> Data {
+        let data = NSMutableData()
+        var box = CGRect(x: 0, y: 0, width: 595, height: 842)
+        let consumer = try #require(CGDataConsumer(data: data))
+        let context = try #require(CGContext(consumer: consumer, mediaBox: &box, options))
+        for text in pages {
+            context.beginPDFPage(nil)
+            let line = CTLineCreateWithAttributedString(
+                NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: 24)]))
+            context.textPosition = CGPoint(x: 60, y: 700)
+            CTLineDraw(line, context)
+            context.endPDFPage()
+        }
+        context.closePDF()
         return data as Data
     }
 
@@ -155,6 +174,141 @@ import UniformTypeIdentifiers
         #expect(zoom.chosen == nil)
         zoom.change(by: 1000, fit: fit)
         #expect(zoom.scale(fit: fit) == PhotoZoom.maximum)
+    }
+
+    // MARK: PDF
+
+    @Test func searchesPDFAndReleasesIt() async throws {
+        let vault = try await unlockedVault()
+        let pages = (1...300).map { $0.isMultiple(of: 100) ? "Nájemní smlouva \($0)" : "Page \($0)" }
+        let model = viewer(try await vault.addFile(named: "a.pdf", content: Self.pdf(pages: pages)), in: vault)
+        await model.load()
+        weak var document: PDFDocument?
+        do {
+            guard case .pdf(let pdf) = model.content else { return #expect(Bool(false), "\(model.content)") }
+            document = pdf.document
+            #expect(pdf.pageCount == 300)
+            pdf.query = "SMLOUVA"
+            pdf.search()
+            while pdf.isSearching { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(pdf.matches.count == 3)
+            #expect(pdf.currentMatch == 0)
+            pdf.search()
+            #expect(pdf.currentMatch == 1)
+            pdf.showMatch(by: -2)
+            #expect(pdf.currentMatch == 2)
+            pdf.query = "missing"
+            pdf.search()
+            while pdf.isSearching { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(pdf.matches.isEmpty && pdf.currentMatch == nil)
+            pdf.query = "page"
+            pdf.search()
+        }
+        #expect(document != nil)
+        model.close()
+        // PDFKit may hold the document until the running step of the search ends.
+        for _ in 0..<200 where document != nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(document == nil)
+    }
+
+    @Test func pdfViewShowsPagesAndLetsDocumentGo() throws {
+        let model = PDFViewerModel(document: try #require(PDFDocument(data: Self.pdf(pages: ["a", "b", "c"]))))
+        let host = NSHostingView(rootView: PDFDocumentView(model: model).frame(width: 600, height: 800))
+        host.frame = CGRect(x: 0, y: 0, width: 600, height: 800)
+        host.layoutSubtreeIfNeeded()
+        let view = try #require(model.view)
+        #expect(view.document === model.document)
+        model.showPage(by: 1)
+        model.updatePage()
+        #expect(model.page == 1)
+        model.close()
+        #expect(view.document == nil && model.document == nil)
+    }
+
+    @Test func damagedOrProtectedPDFEndsInMessage() async throws {
+        let vault = try await unlockedVault()
+        let protected = try Self.pdf(
+            pages: ["a"],
+            options: [kCGPDFContextUserPassword: "made up", kCGPDFContextOwnerPassword: "other"] as CFDictionary)
+        let cases: [(Data, ViewerProblem)] = [
+            (Data(), .unreadable), (Data("%PDF-1.7 nothing".utf8), .unreadable), (protected, .passwordProtected),
+        ]
+        for (content, expected) in cases {
+            let model = viewer(try await vault.addFile(named: "a.pdf", content: content), in: vault)
+            await model.load()
+            #expect(problem(model) == expected)
+        }
+    }
+
+    @Test func pdfViewGivesNothingToClipboard() throws {
+        let document = try #require(ProtectedPDFDocument(data: Self.pdf(pages: ["Secret text"])))
+        let view = ProtectedPDFView(frame: CGRect(x: 0, y: 0, width: 600, height: 800))
+        view.document = document
+        view.layoutDocumentView()
+        view.setCurrentSelection(document.selectionForEntireDocument, animate: false)
+        let before = NSPasteboard.general.changeCount
+        view.copy(nil)
+        let click = try #require(
+            NSEvent.mouseEvent(
+                with: .rightMouseDown, location: CGPoint(x: 300, y: 400), modifierFlags: [], timestamp: 0,
+                windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        var target = view.hitTest(CGPoint(x: 300, y: 400))
+        #expect(target != nil)
+        while let current = target, current !== view.superview {
+            if current.responds(to: #selector(NSText.copy(_:))) {
+                current.perform(#selector(NSText.copy(_:)), with: nil)
+            }
+            #expect(current.menu(for: click) == nil, "\(type(of: current))")
+            #expect(current.validRequestor(forSendType: .string, returnType: nil) == nil, "\(type(of: current))")
+            target = current.superview
+        }
+        #expect(NSPasteboard.general.changeCount == before)
+    }
+
+    @Test func searchFieldGivesNothingToClipboard() throws {
+        let field = NSTextField()
+        let cell = ProtectedTextFieldCell(textCell: "")
+        field.cell = cell
+        let editor = try #require(cell.fieldEditor(for: field))
+        editor.string = "Secret text"
+        editor.selectAll(nil)
+        let before = NSPasteboard.general.changeCount
+        let find = NSPasteboard(name: .find).changeCount
+        editor.copy(nil)
+        editor.cut(nil)
+        let useSelection = NSMenuItem()
+        useSelection.tag = NSTextFinder.Action.setSearchString.rawValue
+        editor.performFindPanelAction(useSelection)
+        editor.performTextFinderAction(useSelection)
+        #expect(NSPasteboard.general.changeCount == before)
+        #expect(NSPasteboard(name: .find).changeCount == find)
+        let other = NSPasteboard.withUniqueName()
+        defer { other.releaseGlobally() }
+        #expect(!editor.writeSelection(to: other, types: [.string, .rtf]))
+        #expect(other.string(forType: .string) == nil)
+        #expect(editor.validRequestor(forSendType: .string, returnType: nil) == nil)
+        #expect(editor.string == "Secret text")
+    }
+
+    @Test func searchFieldPassesTextAndSubmits() throws {
+        let model = PDFViewerModel(document: try #require(PDFDocument(data: Self.pdf(pages: ["a"]))))
+        var submitted = 0
+        let host = NSHostingView(
+            rootView: ProtectedSearchField(
+                text: Binding(get: { model.query }, set: { model.query = $0 }), prompt: .viewers("Search in Document"),
+                focus: ProtectedSearchField.Focus()
+            ) { submitted += 1 })
+        host.frame = CGRect(x: 0, y: 0, width: 200, height: 32)
+        host.layoutSubtreeIfNeeded()
+        func find(in view: NSView) -> NSTextField? {
+            view as? NSTextField ?? view.subviews.lazy.compactMap { find(in: $0) }.first
+        }
+        let field = try #require(find(in: host))
+        field.stringValue = "word"
+        NotificationCenter.default.post(name: NSControl.textDidChangeNotification, object: field)
+        #expect(model.query == "word")
+        #expect(field.sendAction(field.action, to: field.target))
+        #expect(submitted == 1)
     }
 
     // MARK: Text
