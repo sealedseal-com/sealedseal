@@ -28,7 +28,9 @@ struct MainWindowView: View {
                 Theme.Colors.border.frame(width: 1)
             }
             VStack(spacing: 0) {
-                if isNarrow {
+                if model.isSelecting {
+                    SelectionHeaderView(model: model, onPrompt: show)
+                } else if isNarrow {
                     NarrowHeaderView(model: model, layout: $layout, onPrompt: show, onSettings: onSettings)
                 } else {
                     HeaderView(model: model, layout: $layout, onPrompt: show) { isChoosingFiles = true }

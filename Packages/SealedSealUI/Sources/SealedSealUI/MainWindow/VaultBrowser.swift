@@ -60,6 +60,8 @@ public final class VaultBrowser {
     /// Changes when thumbnails have arrived, so that rows without one ask again.
     var thumbnailVersion = 0
     public private(set) var selection: Set<FileID> = []
+    /// iPhone and iPad: taps select and deselect items instead of opening them.
+    public internal(set) var isSelecting = false
     /// The item the keyboard moves from.
     public private(set) var cursor: FileID?
     public private(set) var isLocked = false
@@ -181,7 +183,7 @@ public final class VaultBrowser {
             items = []
             isLoaded = false
             loadFailed = false
-            clearSelection()
+            endSelecting()
         }
         await reload()
     }
@@ -215,6 +217,8 @@ public final class VaultBrowser {
             // A newer load, or a lock, has replaced this one.
             guard number == loadNumber else { return }
             folders = newFolders
+            // The open folder is gone.
+            if newLocation != location { endSelecting() }
             location = newLocation
             items = newItems
             isSynchronized = newIsSynchronized
@@ -360,6 +364,6 @@ public final class VaultBrowser {
         isLoaded = false
         loadFailed = false
         location = .folder(nil)
-        clearSelection()
+        endSelecting()
     }
 }

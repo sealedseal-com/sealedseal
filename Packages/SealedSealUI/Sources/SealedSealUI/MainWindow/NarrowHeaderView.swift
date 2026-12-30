@@ -58,6 +58,8 @@ struct NarrowHeaderView: View {
     }
 
     @ViewBuilder private var menu: some View {
+        StartSelectingButton(model: model)
+        Divider()
         let selected = model.selectedItems
         if !selected.isEmpty {
             ItemMenu(
