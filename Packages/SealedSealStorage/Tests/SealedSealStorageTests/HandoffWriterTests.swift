@@ -194,6 +194,30 @@ struct TestHandoff {
         expectNothingLeft()
     }
 
+    /// `close` may come after the last check of the writer. It must not return before a file that will still be shown.
+    @Test func closeWaitsForFileBeingFinished() async throws {
+        let source = try handoff.makeSource("a.txt", content)
+        let fileSystem = FaultyFileSystem()
+        let writer = handoff.writer(fileSystem: fileSystem)
+        let closed = DispatchSemaphore(value: 0)
+        let returnedEarly = Mutex(false)
+        fileSystem.beforeMove.withLock {
+            $0 = {
+                Thread.detachNewThread {
+                    writer.close()
+                    closed.signal()
+                }
+                // Long enough for a `close` that does not wait; one that does can never return here.
+                let isEarly = closed.wait(timeout: .now() + 0.2) == .success
+                returnedEarly.withLock { $0 = isEarly }
+            }
+        }
+        try await writer.write(source)
+        #expect(!returnedEarly.withLock { $0 })
+        #expect(try handoff.open(try #require(handoff.names(in: "ready").first)).content == content)
+        await #expect(throws: StorageError.closed) { try await writer.write(source) }
+    }
+
     @Test func closedWriterHasNoKey() async throws {
         let writer = handoff.writer()
         writer.close()
