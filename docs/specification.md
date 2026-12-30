@@ -42,7 +42,7 @@ All data is encrypted with one random 256-bit vault key that never leaves a devi
 1.  Vault key: 256 random bits, created when the vault is set up.
 2.  Separate keys for the catalog, the thumbnails and each individual file are derived from it.
 3.  The vault key is stored wrapped twice: with a key derived from the password and with the recovery key. Both wrapped forms live in CloudKit.
-4.  Recovery key: 256 random bits, shown once at setup to be written down or printed. In the settings it can be replaced by a new one after entering the password; the old one then stops working. The app offers this by itself when the stored recovery part is damaged.
+4.  Recovery key: 256 random bits, shown once at setup to be written down, printed or copied. In the settings it can be replaced by a new one after entering the password; the old one then stops working. The app offers this by itself when the stored recovery part is damaged.
 5.  Each device also keeps a copy of the vault key in its Keychain, not synced, bound to the current biometric enrollment and the device passcode.
 
 ### Unlocking
@@ -64,8 +64,16 @@ All data is encrypted with one random 256-bit vault key that never leaves a devi
 
 ### What must never happen
 
-- Readable data or a key anywhere outside the running app's memory: temporary files, system previews, the clipboard, logs.
+- Readable data or a key anywhere outside the running app's memory: temporary files, system previews, the clipboard, logs. The single exception is copying a new recovery key, described below.
 - Readable file names, folder names or thumbnails on the iCloud side.
+
+**Copying a new recovery key:** a button next to a newly created recovery key, at setup and after a replacement, copies it to the clipboard, for example for a password manager. Contents, names and the password never get there.
+
+- The copy stays on this device and is not passed on by Universal Clipboard.
+- It is removed after 60 seconds: on iPhone and iPad by the system, on Mac by the app, also when it quits, and only when nothing else was copied meanwhile. Locking the vault or closing the window does not stop the removal.
+- On Mac it is marked as a secret (`org.nspasteboard.ConcealedType`), so that clipboard managers that respect the mark do not store it.
+- The shown key cannot be selected, because an ordinary copy would not have this protection.
+- It does not protect against another app that reads the clipboard during that minute, against a clipboard manager that ignores the mark, or, on Mac, against a crash or a forced quit before the removal.
 
 **What Apple can still see:** the number of records, their approximate size and the times they changed.
 
@@ -137,6 +145,7 @@ Everything is displayed from memory; no readable form is ever written to disk.
 - iPhone and iPad: pick from Photos, pick from Files, and a "Save to vault" item in other apps' share sheet.
 - Mac: drag and drop into the window, and a file picker.
 - After an import the app asks whether to delete the original. For Photos it reminds the user that the picture stays in Recently Deleted for 30 days.
+- The vault remembers the original date: when a photo or video was taken or a PDF made, otherwise when the file was last changed.
 - An unsupported file type is refused with a clear message.
 
 ### Exporting from the vault

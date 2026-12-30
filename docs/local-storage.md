@@ -42,12 +42,20 @@ The folder tree is not in the database. It is built in memory from the decrypted
 ### Import
 
 1. The name, type, target folder and free space are checked, and a locked staging directory is created.
-2. The source is read by chunks. Each one is sealed in memory and written to staging. The source is only ever read.
-3. The size, date and identity of the source are compared with the state before reading. If anything differs, the import fails.
-4. In one transaction the staging directory is flushed and moved to `chunks`, the move is flushed, and the rows in `entries`, `contents`, `chunks` and `outbox` are written.
-5. After the commit the entry is added to the tree in memory and the import reports success. Only now may the original be deleted.
+2. The original date is read from the source, see below. Missing or damaged metadata never stop the import.
+3. The source is read by chunks. Each one is sealed in memory and written to staging. The source is only ever read.
+4. The size, date and identity of the source are compared with the state before reading. If anything differs, the import fails.
+5. In one transaction the staging directory is flushed and moved to `chunks`, the move is flushed, and the rows in `entries`, `contents`, `chunks` and `outbox` are written.
+6. After the commit the entry is added to the tree in memory and the import reports success. Only now may the original be deleted.
 
 An error, a cancellation or closing the vault before the commit adds nothing.
+
+The original date (`originalDate` of the entry) is the first available of:
+
+1. The date in the file. Photo: EXIF `DateTimeOriginal` with `OffsetTimeOriginal`. Video: the creation date in its metadata. PDF: its creation date. A photo or PDF without an offset is taken to be in the current time zone of the device.
+2. The modification date of the source file, always used for a text.
+
+A date in the file is ignored if it cannot be read, does not exist in the calendar, is before the year 1800 or more than a day in the future, or is within a day of zero in QuickTime (1904) or Unix (1970), which programs write for an unknown date. The system frameworks read the source in place and only the parts they need, and a video is not allowed to refer to other files or servers.
 
 ### Release and the cache limit
 

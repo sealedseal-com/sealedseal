@@ -7,7 +7,8 @@ import Foundation
 /// Now: 14 groups of 4 characters. The 280 bits are the 32 bytes of the key followed by the first 3 bytes of their
 /// SHA-256, which reveal a typing mistake. The alphabet has no I, L, O and U; reading accepts them as 1, 1 and 0.
 ///
-/// It must never be stored, logged or put on the clipboard; its description hides the key.
+/// It must never be stored or logged; its description hides the key. Only `RecoveryKeyClipboard` may put it on the
+/// clipboard, when the user asks for a copy of a newly created key.
 public struct RecoveryKeyCode: Sendable, Equatable, CustomStringConvertible, CustomReflectable {
     public enum ParsingError: Error, Equatable, Sendable {
         case incomplete, tooLong, invalidCharacter, mistyped
