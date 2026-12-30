@@ -204,7 +204,7 @@ import Testing
         #expect(try await phone.store.children(of: nil).isEmpty)
         #expect(try await phone.store.trash().map(\.id) == [folder.id])
         phone.clock.advance(by: 30 * Self.day)
-        #expect(try await phone.store.expireTrash() == 302)
+        #expect(try await phone.store.expireTrash().deleted.count == 302)
         while try await cloud.sendDeletion(phone) != nil {}
         #expect(try await phone.store.catalog().all.isEmpty)
         #expect(try await removals(phone).count == 500)
@@ -232,10 +232,10 @@ import Testing
         try await mac.store.moveToTrash(file.id)
         mac.clock.advance(by: 30 * Self.day)
         // The move to the trash was not sent yet.
-        #expect(try await mac.store.expireTrash() == 0)
+        #expect(try await mac.store.expireTrash().isEmpty)
         try await cloud.sync(mac)
         #expect(try await mac.store.removeExpiredTrash() == 0)
-        #expect(try await mac.store.expireTrash() == 1)
+        #expect(try await mac.store.expireTrash().deleted.count == 1)
         #expect(try await mac.store.trash().isEmpty)
         #expect(try vaultNames(mac) == [file.id.hex])
         _ = try await cloud.sendDeletion(mac)
@@ -251,7 +251,7 @@ import Testing
         // Before the expiration, but it arrives after it.
         _ = try await phone.store.restore(folder.id)
         mac.clock.advance(by: 30 * Self.day)
-        #expect(try await mac.store.expireTrash() == 2)
+        #expect(try await mac.store.expireTrash().deleted.count == 2)
         try await cloud.sync(phone)
         try await cloud.sync(mac)
         #expect(try await mac.store.nextDeletion(limit: 200) == nil)
@@ -268,7 +268,7 @@ import Testing
         _ = try await mac.store.rename(file.id, to: "changed.pdf")
         try await syncBoth()
         mac.clock.advance(by: 25 * Self.day)
-        #expect(try await mac.store.expireTrash() == 2)
+        #expect(try await mac.store.expireTrash().deleted.count == 2)
         _ = try await cloud.sendDeletion(mac)
         try await syncBoth()
         for device in [mac, phone] {
