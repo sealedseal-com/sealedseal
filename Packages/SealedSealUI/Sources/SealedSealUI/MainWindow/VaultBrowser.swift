@@ -106,6 +106,15 @@ public final class VaultBrowser {
         return path
     }
 
+    /// Where the way back leads: from a folder one level up, from the trash to the top level. `nil` at the top level.
+    public var parentLocation: VaultLocation? {
+        switch location {
+        case .trash: .folder(nil)
+        case .folder(nil): nil
+        case .folder(let id?): .folder(folder(id)?.parent)
+        }
+    }
+
     public func folder(_ id: FileID) -> FolderNode? {
         folders.first { $0.id == id }
     }

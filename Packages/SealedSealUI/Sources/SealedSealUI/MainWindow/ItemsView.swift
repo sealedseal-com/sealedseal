@@ -11,6 +11,7 @@ struct ItemsView: View {
     private static let tileSpacing: CGFloat = 12
     @FocusState private var isFocused: Bool
     @State private var width: CGFloat = 0
+    @Environment(\.isTouch) private var isTouch
 
     var body: some View {
         content
@@ -43,7 +44,7 @@ struct ItemsView: View {
         } else if !model.items.isEmpty {
             ScrollViewReader { scroll in
                 VStack(spacing: 0) {
-                    if layout == .list { ListHeading() }
+                    if layout == .list, !isTouch { ListHeading() }
                     ScrollView { items.padding(.bottom, 16) }
                 }
                 .padding(EdgeInsets(top: 8, leading: 16, bottom: 0, trailing: 16))
@@ -58,10 +59,14 @@ struct ItemsView: View {
                 icon: "folder",
                 title: model.folders.isEmpty ? .mainWindow("The vault is empty") : .mainWindow("This folder is empty")
             ) {
-                Text(.mainWindow("Drop files here or choose Import. You can add photos, videos, PDF and text files."))
+                if !isTouch {
+                    Text(
+                        .mainWindow("Drop files here or choose Import. You can add photos, videos, PDF and text files.")
+                    )
                     .foregroundStyle(Theme.Colors.textSecondary)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 320)
+                }
             }
         }
     }
@@ -194,17 +199,53 @@ private struct ItemRow: View {
     let model: VaultBrowser
     let entry: CatalogEntry
     let isSelected: Bool
+    @Environment(\.isTouch) private var isTouch
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        Columns {
-            HStack(spacing: 10) {
-                Image(systemName: entry.kind.icon).font(.system(size: 15))
-                    .foregroundStyle(Theme.Colors.textSecondary)
-                    .frame(width: 18)
-                    .accessibilityHidden(true)
-                Text(verbatim: entry.name).truncationMode(.middle)
-                    .font(isSelected ? Theme.Fonts.bodyEmphasized : Theme.Fonts.body)
+        Group {
+            if isTouch { lines } else { columns.frame(height: 45) }
+        }
+        .background(isSelected ? Theme.Colors.rowSelection : .clear, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(alignment: .top) { Theme.Colors.rowSeparator.frame(height: 1) }
+    }
+
+    /// The columns of the Mac do not fit iPhone, and with large text not even iPad.
+    private var lines: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            name.lineLimit(2)
+            // One layout of the same views, because the label would lose its status in a new one.
+            detailsLayout {
+                ItemSize(model: model, entry: entry)
+                ItemStatusLabel(model: model, id: entry.id)
             }
+            .font(Theme.Fonts.caption)
+            .padding(.leading, 28)
+        }
+        .padding(.vertical, 10)
+        .padding(.horizontal, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var detailsLayout: AnyLayout {
+        typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
+    }
+
+    private var name: some View {
+        HStack(spacing: 10) {
+            Image(systemName: entry.kind.icon).font(.system(size: 15))
+                .foregroundStyle(Theme.Colors.textSecondary)
+                .frame(width: 18)
+                .accessibilityHidden(true)
+            Text(verbatim: entry.name).truncationMode(.middle)
+                .font(isSelected ? Theme.Fonts.bodyEmphasized : Theme.Fonts.body)
+        }
+    }
+
+    private var columns: some View {
+        Columns {
+            name
         } kind: {
             Text(entry.kind.title).foregroundStyle(Theme.Colors.textSecondary)
         } size: {
@@ -212,9 +253,6 @@ private struct ItemRow: View {
         } status: {
             ItemStatusLabel(model: model, id: entry.id)
         }
-        .frame(height: 45)
-        .background(isSelected ? Theme.Colors.rowSelection : .clear, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(alignment: .top) { Theme.Colors.rowSeparator.frame(height: 1) }
     }
 }
 

@@ -38,6 +38,21 @@ import Testing
 
     // MARK: Browsing
 
+    @Test func wayBackLeadsOneLevelUp() async throws {
+        let fixture = try await makeFixture()
+        let browser = fixture.browser
+        #expect(browser.parentLocation == nil)
+        for id in [fixture.documents, fixture.contracts, fixture.year] { await browser.open(id) }
+        var visited: [VaultLocation] = []
+        while let parent = browser.parentLocation {
+            visited.append(parent)
+            await browser.go(to: parent)
+        }
+        #expect(visited == [.folder(fixture.contracts), .folder(fixture.documents), .folder(nil)])
+        await browser.go(to: .trash)
+        #expect(browser.parentLocation == .folder(nil))
+    }
+
     @Test func treeListsEveryFolderBelowItsParent() async throws {
         let browser = try await makeFixture().browser
         #expect(browser.folders.map(\.entry.name) == ["Documents", "Contracts", "2025", "Photos"])
