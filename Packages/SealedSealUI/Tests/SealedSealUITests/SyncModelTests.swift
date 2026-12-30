@@ -175,6 +175,8 @@ import Testing
         await viewer.load()
         browser.rowAppeared(file)
         await wait { model.sync.status == .synchronized && viewer.status?.state == .inCloudOnly }
+        // The start of the sync loads the list, which may still run; a newer load replaces it.
+        await browser.reload()
         let revision = browser.revision
         for (version, expected) in [ItemState.partial(percent: 12), .partial(percent: 25), .onDevice].enumerated() {
             await service.setState(expected, of: file)
@@ -185,6 +187,36 @@ import Testing
         await service.setState(.inCloudOnly, of: file)
         service.setSyncState(state { ($0.contentVersion, $0.cacheVersion) = (3, 1) })
         await wait { viewer.status?.state == .inCloudOnly && browser.statuses[file]?.state == .inCloudOnly }
+        #expect(browser.revision == revision)
+    }
+
+    /// The size on this device in the sidebar.
+    @Test func totalFollowsContentWithoutLoadingList() async throws {
+        let service = InMemoryVaultService(password: password, chunkSize: 1000)
+        let model = try await unlockedModel(service)
+        guard case .unlocked(let browser) = model.phase else { throw WrongPhase() }
+        browser.pauseUsageUpdates = { _ in await Task.yield() }
+        await service.setSynchronized(true)
+        let file = try await service.addFile(named: "a.mov", content: Data(count: 3500)).id
+        await service.setState(.inCloudOnly, of: file)
+        service.setSyncState(state { _ in })
+        await wait { model.sync.status == .synchronized && browser.usage != nil }
+        await browser.reload()
+        #expect(browser.usage == StorageUsage(vaultBytes: 3500, localBytes: 0))
+        let revision = browser.revision
+
+        // Without any row on the screen.
+        for (version, chunks) in [1, 3].enumerated() {
+            await service.setState(.downloading(percent: 20), of: file, localChunks: chunks)
+            service.setSyncState(state { ($0.contentVersion, $0.downloadProgress) = (version + 1, [file: 20]) })
+            await wait { browser.usage?.localBytes == Int64(chunks * 1000) }
+        }
+        await service.setState(.onDevice, of: file)
+        service.setSyncState(state { $0.contentVersion = 3 })
+        await wait { browser.usage?.localBytes == 3500 }
+        await service.setState(.inCloudOnly, of: file)
+        service.setSyncState(state { ($0.contentVersion, $0.cacheVersion) = (3, 1) })
+        await wait { browser.usage?.localBytes == 0 }
         #expect(browser.revision == revision)
     }
 

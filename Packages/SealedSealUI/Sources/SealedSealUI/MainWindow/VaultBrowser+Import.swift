@@ -222,6 +222,7 @@ extension VaultBrowser {
             outcome.originals.append(original)
             // Also a file without any bytes.
             if !isLocked { onImportProgress() }
+            contentDidMove()
         } catch is CancellationError {
             // The user knows about a file they have cancelled.
             if !isCurrentFileCancelled {

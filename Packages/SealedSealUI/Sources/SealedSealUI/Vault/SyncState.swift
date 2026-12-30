@@ -78,9 +78,9 @@ public struct SyncState: Sendable, Equatable {
     public var catalogVersion = 0
     /// Grows whenever thumbnails arrived, which is after the items they belong to.
     public var thumbnailVersion = 0
-    /// Grows whenever a part of a file was downloaded only because somebody reads it, so that its status is read again.
+    /// Grows whenever a part of a file was downloaded, so that its status and the size on this device are read again.
     public var contentVersion = 0
-    /// Grows whenever content was removed from this device to fit the limit of the cache.
+    /// Grows whenever content was removed from this device, by the user or to fit the limit of the cache.
     public var cacheVersion = 0
 
     public init() {}

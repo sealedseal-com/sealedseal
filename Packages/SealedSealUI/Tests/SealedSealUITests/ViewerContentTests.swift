@@ -12,12 +12,12 @@ import UniformTypeIdentifiers
 
 /// The viewers really draw what is in the file. Checked on pixels, without a window and without sound.
 @MainActor @Suite(.serialized) struct ViewerContentTests {
-    static func photo() throws -> Data {
-        let size = CGSize(width: 4032, height: 3024)
+    static func photo(width: Int = 4032, height: Int = 3024) throws -> Data {
+        let size = CGSize(width: width, height: height)
         let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
         let context = try #require(
             CGContext(
-                data: nil, width: 4032, height: 3024, bitsPerComponent: 8, bytesPerRow: 0,
+                data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                 space: space,
                 bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
         Sample.draw(in: context, size: size)

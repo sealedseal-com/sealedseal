@@ -89,6 +89,9 @@ public final class AppModel {
         sync = SyncModel(service: service)
         shareOut = ShareOut(service: service, copies: copies)
         sync.onCatalogChange = { [weak self] in await self?.vaultDidChange() }
+        sync.onContentMove = { [weak self] in
+            if case .unlocked(let browser) = self?.phase { browser.contentDidMove() }
+        }
         sync.onProgress = { [weak self] in await self?.contentDidMove() }
         shareOut.onLocked = { [weak self] in self?.beginLocking() }
         sharing.start { [weak self] in self?.beginLocking() }

@@ -55,10 +55,21 @@ struct FormScreen<Content: View>: View {
             case .seal:
                 // The software keyboard makes the area smaller too.
                 GeometryReader { area in
-                    screen {
-                        PictureColumn(availableHeight: area.size.height - 2 * padding) {
-                            Image("LockSeal", bundle: .module).resizable().accessibilityHidden(true)
-                            form
+                    if isTouch {
+                        ScrollView {
+                            CenteredPictureColumn(area: area.size, insets: area.safeAreaInsets) {
+                                Image("LockSeal", bundle: .module).resizable().accessibilityHidden(true)
+                                styled(form)
+                            }
+                        }
+                        .scrollBounceBehavior(.basedOnSize)
+                        .scrollDismissesKeyboard(.interactively)
+                    } else {
+                        screen {
+                            PictureColumn(availableHeight: area.size.height - 2 * padding) {
+                                Image("LockSeal", bundle: .module).resizable().accessibilityHidden(true)
+                                form
+                            }
                         }
                     }
                 }
@@ -70,10 +81,7 @@ struct FormScreen<Content: View>: View {
     private var padding: CGFloat { isTouch ? 24 : 28 }
 
     private func screen(@ViewBuilder _ column: () -> some View) -> some View {
-        let column = column()
-            .font(Theme.Fonts.body)
-            .foregroundStyle(Theme.Colors.textPrimary)
-            .fixedSize(horizontal: false, vertical: true)
+        let column = styled(column())
         return Group {
             if isTouch {
                 // Scrolls when the text is large or the software keyboard takes half of the screen.
@@ -89,10 +97,24 @@ struct FormScreen<Content: View>: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    private func styled(_ column: some View) -> some View {
+        column
+            .font(Theme.Fonts.body)
+            .foregroundStyle(Theme.Colors.textPrimary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// The title is under the middle of the seal, which is in the middle of the display.
+    private var isCentered: Bool {
+        if case .seal = picture { isTouch } else { false }
+    }
+
     private var form: some View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 6) {
-                title.font(Theme.Fonts.title).accessibilityAddTraits(.isHeader)
+                title.multilineTextAlignment(isCentered ? .center : .leading)
+                    .frame(maxWidth: isCentered ? .infinity : nil)
+                    .font(Theme.Fonts.title).accessibilityAddTraits(.isHeader)
                 if let text { Text(text).foregroundStyle(Theme.Colors.textSecondary) }
             }
             content
@@ -123,6 +145,50 @@ struct PictureColumn: Layout {
         let side = pictureSide(width: bounds.width, rest: subviews[1].sizeThatFits(form).height)
         subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(width: side, height: side))
         subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.minY + side + Self.spacing), proposal: form)
+    }
+}
+
+/// The seal in the middle of the whole display and a form under it. Only when the form does not fit there, the seal
+/// moves up, and at the top it gets smaller. The rest scrolls.
+struct CenteredPictureColumn: Layout {
+    private static let spacing: CGFloat = 12
+    private static let margin: CGFloat = 12
+    private static let sideMargin: CGFloat = 24
+    private static let maximumWidth: CGFloat = 440
+
+    /// The part of the display that nothing covers, and what covers the rest: also the software keyboard.
+    let area: CGSize
+    let insets: EdgeInsets
+
+    /// The place of the seal in the area.
+    func seal(formHeight: CGFloat) -> CGRect {
+        let room = area.height - 2 * Self.margin - Self.spacing - formHeight
+        let sides = PictureColumn.sides
+        let side = min(max(room, sides.lowerBound), sides.upperBound, max(area.width - 2 * Self.sideMargin, 0))
+        let middle = CGPoint(
+            x: (area.width + insets.trailing - insets.leading) / 2,
+            y: (area.height + insets.bottom - insets.top) / 2)
+        let lowest = area.height - Self.margin - formHeight - Self.spacing - side
+        let top = max(min(middle.y - side / 2, lowest), Self.margin)
+        return CGRect(x: middle.x - side / 2, y: top, width: side, height: side)
+    }
+
+    private var formProposal: ProposedViewSize {
+        ProposedViewSize(width: max(min(area.width - 2 * Self.sideMargin, Self.maximumWidth), 0), height: nil)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let form = subviews[1].sizeThatFits(formProposal).height
+        let height = seal(formHeight: form).maxY + Self.spacing + form + Self.margin
+        return CGSize(width: area.width, height: max(height, area.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let seal = seal(formHeight: subviews[1].sizeThatFits(formProposal).height)
+            .offsetBy(dx: bounds.minX, dy: bounds.minY)
+        subviews[0].place(at: seal.origin, proposal: ProposedViewSize(seal.size))
+        let middle = bounds.minX + area.width / 2
+        subviews[1].place(at: CGPoint(x: middle, y: seal.maxY + Self.spacing), anchor: .top, proposal: formProposal)
     }
 }
 
