@@ -1,5 +1,6 @@
 import Foundation
 import SealedSealInMemoryVault
+import Synchronization
 import Testing
 
 @testable import SealedSealUI
@@ -62,6 +63,8 @@ import Testing
     private let files: [URL]
     private let started: AsyncStream<Void>
     private let release: AsyncStream<Void>.Continuation
+    /// Whether the second file goes on by itself once it is cancelled.
+    private let endsWhenCancelled = Atomic(false)
 
     init() async throws {
         let (started, start) = AsyncStream.makeStream(of: Void.self)
@@ -76,10 +79,15 @@ import Testing
             time: time, expirationLimit: .seconds(10), wait: { [time] in await time.wait($0) })
         model.backgroundImport = backgroundImport
         // The second file stops in the middle, whether it is cancelled or not, until the test lets it go on.
-        await hooked.setBeforeImport { number in
+        await hooked.setBeforeImport { [weak self] number in
             guard number == 2 else { return }
             start.yield()
-            await Task { for await _ in released { break } }.value
+            let waiting = Task { for await _ in released { break } }
+            await withTaskCancellationHandler {
+                await waiting.value
+            } onCancel: {
+                if self?.endsWhenCancelled.load(ordering: .sequentiallyConsistent) == true { release.yield() }
+            }
         }
         await model.start()
         guard case .locked(let unlock) = model.phase else { return }
@@ -94,8 +102,9 @@ import Testing
         return browser
     }
 
-    private func usesNoFile(_ browser: VaultBrowser) -> Bool {
-        browser.filesInUse.wait(timeout: .now()) == .success
+    /// With a timeout it blocks the main thread, so that nothing on the main actor learns about the end of the file.
+    private func usesNoFile(_ browser: VaultBrowser, timeout: DispatchTimeInterval = .seconds(0)) -> Bool {
+        browser.filesInUse.wait(timeout: .now() + timeout) == .success
     }
 
     /// Returns while the second file is being imported.
@@ -134,8 +143,9 @@ import Testing
             #expect(time.isHeld)
             release.yield()
         case .expiration:
-            // The estimate was wrong. When the handler returns, the app may be suspended.
-            release.yield()
+            // The estimate was wrong. When the handler returns, the app may be suspended. The file must not go on
+            // before it is cancelled: it could be finished sooner.
+            endsWhenCancelled.store(true, ordering: .sequentiallyConsistent)
             time.expire()
             #expect(browser.isImportInterrupted && !time.isHeld)
             #expect(usesNoFile(browser))
@@ -153,6 +163,23 @@ import Testing
         browser.keepOriginals()
         await browser.importFiles([files[1]], into: nil)
         #expect(browser.importOutcome?.originals.count == 1 && browser.importOutcome?.failures.isEmpty == true)
+    }
+
+    /// The warning can come when a file is already in the vault and the import does not know it yet.
+    @Test func nextFileDoesNotBeginAfterExpiration() async throws {
+        let browser = try browser()
+        let importing = await startImport(browser)
+        backgroundImport.sceneChanged(to: .background)
+        release.yield()
+        #expect(usesNoFile(browser, timeout: .seconds(30)))
+        time.expire()
+        #expect(browser.isImportInterrupted && !time.isHeld)
+        await importing.value
+        #expect(browser.items.map(\.name) == ["1.txt", "2.txt"])
+        let outcome = try #require(browser.importOutcome)
+        #expect(outcome.originals.map(\.url) == [files[0], files[1]])
+        #expect(outcome.failures.map(\.fileName) == ["3.txt"])
+        #expect(outcome.failures.allSatisfy { $0.error == .importInterrupted })
     }
 
     /// The system ends an app that keeps the time, so a file that cannot be let go of must not hold the handler.
@@ -246,8 +273,8 @@ import Testing
         }
         #expect(model.unreportedFileCount == 2)
         // The names are gone with everything that could hold them.
-        for _ in 0..<200 where locked != nil { try await Task.sleep(for: .milliseconds(5)) }
-        #expect(locked == nil)
+        // Without a limit of its own; the suite has one.
+        while locked != nil { try await Task.sleep(for: .milliseconds(5)) }
 
         backgroundImport.sceneChanged(to: .active)
         let next = try await unlock()
