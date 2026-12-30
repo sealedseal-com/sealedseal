@@ -46,7 +46,9 @@ import Testing
             #expect(try await device.store.status(of: file, transfers: transfers) == row.status)
             guard isInFolder else { continue }
             if row.isShownByFolder { try await device.store.markUploaded(device.importFile("z.jpg", into: folder.id)) }
-            #expect(try await device.store.status(of: folder.id, transfers: transfers).state == row.status.state)
+            #expect(
+                try await device.store.status(of: folder.id, transfers: transfers).state
+                    == row.folderState ?? row.status.state)
         }
     }
 
@@ -77,21 +79,65 @@ import Testing
         #expect(try await device.store.status(of: folder.id, transfers: [first: 0]).state == .uploading(percent: 50))
     }
 
+    /// By size: the last of the 5 chunks is smaller, and 4 chunks are not 80 percent.
+    @Test func partCountsSizeOfLastChunk() async throws {
+        let device = try StatusDevice()
+        for (index, percent) in [(0, 20), (4, 18)] {
+            let file = try await device.receiveFile(content: 1, into: nil)
+            try await device.downloadForReader(index, of: file)
+            #expect(try await device.store.status(of: file).state == .partial(percent: percent))
+        }
+    }
+
+    /// Never 0 while something is here and never 100 while something is missing.
+    @Test func partIsRoundedAwayFromBothEnds() async throws {
+        let device = try StatusDevice()
+        let chunkSize = TestVault.chunkSize
+        let almost = try await device.importFile("almost.jpg", length: 400 * chunkSize + 1, into: nil)
+        try await device.store.markUploaded(almost)
+        try await device.loseChunk(400, of: almost)
+        #expect(try await device.store.status(of: almost).state == .partial(percent: 99))
+
+        let long = try await device.receiveFile(content: 1, length: 400 * chunkSize, into: nil)
+        try await device.downloadForReader(0, size: chunkSize, of: long)
+        #expect(try await device.store.status(of: long).state == .partial(percent: 1))
+    }
+
+    /// Over all its files, also those complete here or only in iCloud.
+    @Test func folderShowsPartOverAllFiles() async throws {
+        let device = try StatusDevice()
+        let folder = try await device.store.createFolder(named: "A", in: nil)
+        let inner = try await device.store.createFolder(named: "B", in: folder.id)
+        try await device.store.markUploaded(device.importFile("a.jpg", length: 3000, into: folder.id))
+        _ = try await device.receiveFile(content: 1, length: 9000, into: inner.id)
+        // 3087 of 12,348 sealed bytes.
+        #expect(try await device.store.status(of: folder.id).state == .partial(percent: 25))
+        #expect(try await device.store.status(of: inner.id).state == .inCloudOnly)
+    }
+
+    /// A folder with a part of every file reads the most.
     @Test func statusOfLargeFolderIsFast() async throws {
         let device = try StatusDevice()
         let folder = try await device.store.createFolder(named: "A", in: nil)
         try await device.store.addDownloadedFiles(count: 10_000, chunksEach: 5, chunkBytes: 1000, into: folder.id)
-        let clock = ContinuousClock()
-        var times: [Duration] = []
-        for _ in 0..<5 {
-            let start = clock.now
-            #expect(try await device.store.status(of: folder.id).state == .onDevice)
-            times.append(clock.now - start)
+        for state in [ItemState.onDevice, .partial(percent: 75)] {
+            if state != .onDevice {
+                _ = try device.vault.query("UPDATE entries SET cloud_content = 1")
+                _ = try device.vault.query("DELETE FROM chunks WHERE idx = 2")
+            }
+            let clock = ContinuousClock()
+            var times: [Duration] = []
+            for _ in 0..<5 {
+                let start = clock.now
+                let found = try await device.store.status(of: folder.id).state
+                #expect(found == state)
+                times.append(clock.now - start)
+            }
+            let best = try #require(times.min())
+            print("Status of a folder with 10,000 files, \(state): \(best)")
+            // The goal is 100 ms, which a debug build meets when nothing else runs. Next to other tests it takes longer.
+            #expect(best < .seconds(1))
         }
-        let best = try #require(times.min())
-        print("Status of a folder with 10,000 files: \(best)")
-        // The goal is 100 ms, which a debug build meets when nothing else runs. Next to other tests it takes longer.
-        #expect(best < .seconds(1))
     }
 }
 
@@ -103,9 +149,11 @@ struct StatusRow: Sendable, CustomTestStringConvertible {
     var running: Double?
     /// Whether a folder shows it also next to a file that is on the device.
     var isShownByFolder = true
+    /// Of that folder, when it is not the same.
+    var folderState: ItemState?
     let make: @Sendable (StatusDevice, _ folder: FileID) async throws -> FileID
 
-    /// The files have 5 chunks: 4 with 1052 sealed bytes and one with 932, together 5140.
+    /// The files have 5 chunks: 4 with 1053 sealed bytes and one with 933, together 5145.
     static let all = [
         StatusRow(testDescription: "1 missing", status: .init(state: .missing, pin: .none), running: 0.5) {
             let file = try await $0.importFile("a.jpg", into: $1)
@@ -158,7 +206,10 @@ struct StatusRow: Sendable, CustomTestStringConvertible {
             try await $0.download(0..<5, of: file)
             return file
         },
-        StatusRow(testDescription: "9 partial", status: .init(state: .partial, pin: .none)) {
+        StatusRow(
+            testDescription: "9 partial", status: .init(state: .partial(percent: 79), pin: .none),
+            folderState: .partial(percent: 89)
+        ) {
             let file = try await $0.importFile("a.jpg", into: $1)
             try await $0.store.markUploaded(file)
             try await $0.loseChunk(3, of: file)
@@ -183,15 +234,15 @@ struct StatusDevice: Sendable {
         sync = try SyncStore(root: vault.root)
     }
 
-    func importFile(_ name: String, into folder: FileID) async throws -> FileID {
-        try await store.importFile(at: vault.makeSource(name, length: Self.length), into: folder).id
+    func importFile(_ name: String, length: Int = Self.length, into folder: FileID?) async throws -> FileID {
+        try await store.importFile(at: vault.makeSource(name, length: length), into: folder).id
     }
 
     /// An entry made on another device.
-    func receiveFile(content: Int, into folder: FileID) async throws -> FileID {
+    func receiveFile(content: Int, length: Int = Self.length, into folder: FileID?) async throws -> FileID {
         let entry = CatalogEntry(
             id: FileID(), parentID: folder, name: "received.jpg", kind: .photo,
-            layout: ChunkLayout(chunkSize: TestVault.chunkSize, plaintextLength: Int64(Self.length)),
+            layout: ChunkLayout(chunkSize: TestVault.chunkSize, plaintextLength: Int64(length)),
             createdAt: Date(), modifiedAt: Date())
         let name = VaultStore.newRecordName()
         let sealed = try CatalogCipher(vaultKey: vault.vaultKey).seal(entry, recordName: name)
@@ -210,11 +261,18 @@ struct StatusDevice: Sendable {
         }
     }
 
+    /// As a viewer does, so the other chunks do not wait for a download.
+    func downloadForReader(_ index: Int, size: Int? = nil, of file: FileID) async throws {
+        let size = (size ?? (index == 4 ? 904 : 1024)) + ChunkCipher.overhead
+        try await store.storeRequested(vault.makeDownload(Data(count: size)), index: index, of: file)
+    }
+
     /// The status of the file must show it at once, that of the folder after the file was opened.
     func loseChunk(_ index: Int, of file: FileID) async throws {
         try FileManager.default.removeItem(at: vault.root.appending(path: "chunks/\(file.hex)/\(index)"))
         let state = try await store.status(of: file).state
-        #expect(state == .missing || state == .partial)
+        let isPartial = if case .partial = state { true } else { false }
+        #expect(state == .missing || isPartial)
         _ = try await store.openContent(file)
     }
 }

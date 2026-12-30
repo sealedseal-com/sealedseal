@@ -140,7 +140,7 @@ The vault is a tree of folders holding files of four types; each type opens in a
 - Folders as in a file system, nested to any depth.
 - A folder is shown as a list or as a grid of thumbnails.
 - Actions on an item: open, pin to the device or release, rename, move, export, delete.
-- Status on every item: on device, pinned, in iCloud only, waiting for upload, transfer in progress with a percentage.
+- Status on every item: on device, on device in part with a percentage of the size, pinned, in iCloud only, waiting for upload, transfer in progress with a percentage.
 - Vault trash: deleted items are removed permanently after 30 days. On a device that is loading the vault from iCloud for the first time, folders cannot be deleted permanently until everything has arrived.
 
 ### Viewers

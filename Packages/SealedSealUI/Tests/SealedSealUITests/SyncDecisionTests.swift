@@ -75,7 +75,7 @@ import Testing
 
     @Test func otherAccountIsUsedAfterWarning() async throws {
         let files: [(String, ItemState)] = [
-            ("a.txt", .onDevice), ("b.txt", .inCloudOnly), ("c.txt", .partial), ("d.txt", .missing),
+            ("a.txt", .onDevice), ("b.txt", .inCloudOnly), ("c.txt", .partial(percent: 50)), ("d.txt", .missing),
             ("e.txt", .notUploadedYet),
         ]
         let sync = try await paused(.otherAccount, files: files).sync

@@ -113,7 +113,8 @@ struct MainWindowRenderings {
         await service.setSynchronized(true)
         let states: [(Int, ItemState)] = [
             (1, .missing), (2, .uploading(percent: 43)), (3, .waitingForUpload), (5, .notUploadedYet),
-            (6, .downloading(percent: 58)), (7, .onDevice), (8, .onDevice), (9, .partial), (10, .inCloudOnly),
+            (6, .downloading(percent: 58)), (7, .onDevice), (8, .onDevice), (9, .partial(percent: 12)),
+            (10, .inCloudOnly),
         ]
         for (number, state) in states {
             let file = try await service.addFile(named: "\(number)-smlouva.txt", content: Data("made up".utf8))

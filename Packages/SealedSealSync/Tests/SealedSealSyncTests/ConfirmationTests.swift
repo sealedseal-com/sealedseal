@@ -32,7 +32,7 @@ import Testing
         await device.sync()
         for file in [files.part, files.released] { #expect(try await device.vault.release(file.id) == 0) }
         try await device.engine.requestChunks([0], of: files.part.id, priority: .opened)
-        #expect(try await states(of: files, on: device) == [.onDevice, .partial, .inCloudOnly])
+        #expect(try await states(of: files, on: device) == [.onDevice, .partial(percent: 33), .inCloudOnly])
         return files
     }
 
@@ -92,7 +92,7 @@ import Testing
         await mac.sync()
         #expect(await checkedChunks(after: after).isEmpty)
 
-        #expect(try await states(of: files, on: mac) == [.onDevice, .partial, .inCloudOnly])
+        #expect(try await states(of: files, on: mac) == [.onDevice, .partial(percent: 33), .inCloudOnly])
         for file in [files.whole, files.part] { #expect(try await mac.vault.release(file.id) == 0) }
         #expect(try await states(of: files, on: mac) == [.inCloudOnly, .inCloudOnly, .inCloudOnly])
         #expect(await cloud.sentChunks().count == sent)
@@ -307,7 +307,8 @@ import Testing
         #expect(await cloud.calls.dropFirst(before).allSatisfy { [.accountID, .zoneIDs].contains($0.operation) })
         #expect(try await localChunks(of: files, on: mac) == [3, 1, 0])
         let expected: [ItemState] =
-            zone == .thumbnails ? [.onDevice, .partial, .inCloudOnly] : [.onlyOnThisDevice, .missing, .missing]
+            zone == .thumbnails
+            ? [.onDevice, .partial(percent: 33), .inCloudOnly] : [.onlyOnThisDevice, .missing, .missing]
         #expect(try await states(of: files, on: mac) == expected)
         let missing = zone == .thumbnails ? [] : [files.part.id, files.released.id]
         #expect(try await mac.vault.itemsWithMissingContent().map(\.id) == missing)
@@ -412,7 +413,7 @@ import Testing
         #expect(try await mac.isSettled)
         #expect(await cloud.sentChunks().count == sent)
         #expect(await cloud.contents().values.sorted() == [1, 1, 1])
-        #expect(try await states(of: files, on: mac) == [.onDevice, .partial, .inCloudOnly])
+        #expect(try await states(of: files, on: mac) == [.onDevice, .partial(percent: 33), .inCloudOnly])
         #expect(try await mac.vault.release(files.whole.id) == 0)
         try await download(files.released, on: mac)
     }
