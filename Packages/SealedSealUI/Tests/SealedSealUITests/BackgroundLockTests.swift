@@ -27,9 +27,7 @@ import Testing
     private static let password = "correct horse battery"
 
     private func withDefaults(_ body: @MainActor (UserDefaults) async throws -> Void) async throws {
-        let name = "SealedSealTests-\(UUID().uuidString)"
-        defer { UserDefaults.standard.removePersistentDomain(forName: name) }
-        try await body(try #require(UserDefaults(suiteName: name)))
+        try await body(MemoryDefaults())
     }
 
     /// An unlocked vault. By default the timer never ends during a test, as when the system suspends the app.
