@@ -133,6 +133,16 @@
         }
       }
     },
+    "Not enough space on this device" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Na zařízení není dost místa"
+          }
+        }
+      }
+    },
     "Offline. Changes will be sent later." : {
       "localizations" : {
         "cs" : {
@@ -219,6 +229,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "V iCloudu už je jiný trezor. Tento zůstává jen v tomto zařízení."
+          }
+        }
+      }
+    },
+    "There is not enough free space on this device. Downloading is paused. Free some space and try again." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Na tomto zařízení není dost volného místa. Stahování je pozastavené. Uvolněte místo a zkuste to znovu."
           }
         }
       }

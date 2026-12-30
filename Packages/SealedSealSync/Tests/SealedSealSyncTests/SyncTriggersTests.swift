@@ -285,6 +285,34 @@ private actor FakeTarget: SyncTarget {
         await mac.close()
     }
 
+    @Test func pauseStopsDownloadsToo() async throws {
+        let mac = try await Device("Mac", vaults, cloud)
+        let file = try await mac.importFile("a.txt", chunks: 10, vaults)
+        await mac.sync()
+        await mac.close()
+        let phone = try await Device("Phone", vaults, cloud)
+        await phone.sync()
+        try await phone.vault.pin(file.id)
+        let started = AsyncStream<Void>.makeStream()
+        await cloud.setBeforeCall { call in
+            guard call.operation == .loadChunk else { return }
+            started.continuation.yield()
+            while !Task.isCancelled { await Task.yield() }
+        }
+        await phone.engine.syncNow()
+        for await _ in started.stream { break }
+        await phone.engine.pauseTransfers()
+        await phone.engine.waitUntilIdle()
+        await cloud.setBeforeCall(nil)
+        await phone.sync()
+        #expect(try await phone.vault.status(of: file.id).state == .inCloudOnly)
+
+        await phone.engine.resumeTransfers()
+        await phone.sync()
+        #expect(try await phone.vault.status(of: file.id).state == .onDevice)
+        await phone.close()
+    }
+
     private func largeState(requests: Int = 1, waiting: Int64 = 60_000_000) -> SyncState {
         var state = SyncState()
         (state.transferRequests, state.waitingBytes, state.phase) = (requests, waiting, .sending)

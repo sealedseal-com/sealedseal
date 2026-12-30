@@ -41,7 +41,8 @@ import Testing
         #expect(VaultSyncStatus(state { $0.loadedItems = 3 }) == .loadingCatalog(items: 3))
         #expect(VaultSyncStatus(state { $0.failure = .cloud(code: 1) }) == .failed(.cloud(code: 1)))
         let pauses: [(SyncState.Pause, VaultSyncStatus)] = [
-            (.offline, .offline), (.busy, .busy), (.storageFull, .storageFull), (.noAccount, .signedOut),
+            (.offline, .offline), (.busy, .busy), (.storageFull, .storageFull), (.deviceFull, .deviceFull),
+            (.noAccount, .signedOut),
             (.otherAccount, .otherAccount), (.otherVault, .otherVault), (.removedFromCloud, .removedFromCloud),
         ]
         for (pause, status) in pauses {

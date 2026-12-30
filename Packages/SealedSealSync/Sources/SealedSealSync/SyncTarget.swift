@@ -25,6 +25,8 @@ extension SyncEngine: SyncTarget {
     public func pauseTransfers() {
         isPaused = true
         cancelUploads()
+        // Somebody waits for the requested chunks.
+        if downloadState.waitingRequests == 0 { cancelDownloads(because: CancellationError()) }
     }
 
     public func resumeTransfers() { isPaused = false }

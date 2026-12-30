@@ -78,7 +78,8 @@ public final class BackgroundTransfer {
     /// `nil` while the transfer can go on.
     private static func result(of state: SyncState) -> Bool? {
         switch state.pause {
-        case nil, .offline, .busy: break
+        // A full device stops only downloads.
+        case nil, .offline, .busy, .deviceFull: break
         default: return false
         }
         guard state.waitingBytes == 0, state.phase == .idle else { return nil }

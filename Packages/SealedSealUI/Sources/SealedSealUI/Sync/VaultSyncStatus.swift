@@ -6,7 +6,7 @@ enum VaultSyncStatus: Equatable {
     case uploading(bytes: Int64)
     case waitingChanges(Int)
     case loadingCatalog(items: Int)
-    case offline, busy, storageFull, signedOut, otherAccount, otherVault, removedFromCloud
+    case offline, busy, storageFull, deviceFull, signedOut, otherAccount, otherVault, removedFromCloud
     case failed(VaultError)
 
     /// `nil` for a vault that is not synchronized.
@@ -32,6 +32,7 @@ enum VaultSyncStatus: Equatable {
         case .offline: .offline
         case .busy: .busy
         case .storageFull: .storageFull
+        case .deviceFull: .deviceFull
         case .noAccount: .signedOut
         case .otherAccount: .otherAccount
         case .otherVault: .otherVault
@@ -42,7 +43,7 @@ enum VaultSyncStatus: Equatable {
     /// Whether to offer Try Again. Everything else goes on by itself or needs something else first.
     var canTryAgain: Bool {
         switch self {
-        case .storageFull, .failed: true
+        case .storageFull, .deviceFull, .failed: true
         default: false
         }
     }
@@ -58,6 +59,7 @@ enum VaultSyncStatus: Equatable {
         case .offline: .sync("Waiting for a connection")
         case .busy: .sync("iCloud is busy")
         case .storageFull: .sync("iCloud storage is full")
+        case .deviceFull: .sync("Not enough space on this device")
         case .signedOut: .sync("iCloud is not available")
         case .otherAccount: .sync("Another Apple Account")
         case .otherVault: .sync("Only on this device")
@@ -75,6 +77,9 @@ enum VaultSyncStatus: Equatable {
             .sync(
                 "iCloud storage is full. Uploading is paused, nothing is lost. Free some space or get more storage in the iCloud settings."
             )
+        case .deviceFull:
+            .sync(
+                "There is not enough free space on this device. Downloading is paused. Free some space and try again.")
         case .signedOut:
             .sync(
                 "iCloud is not available. The vault stays on this device. Sign in to iCloud to continue synchronizing.")
@@ -94,7 +99,7 @@ enum VaultSyncStatus: Equatable {
         case .uploading, .waitingChanges: "icloud.and.arrow.up"
         case .offline, .signedOut: "icloud.slash"
         case .otherVault: "internaldrive"
-        case .busy, .storageFull, .otherAccount, .removedFromCloud, .failed: "exclamationmark.icloud"
+        case .busy, .storageFull, .deviceFull, .otherAccount, .removedFromCloud, .failed: "exclamationmark.icloud"
         }
     }
 }
