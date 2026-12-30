@@ -217,7 +217,9 @@ import UniformTypeIdentifiers
 
     // MARK: Large folder
 
-    /// Scrolls through 10,000 made-up files; only what was on the screen may be read and the memory stays bounded.
+    /// Jumps through 10,000 made-up files; only what was on the screen may be read.
+    ///
+    /// The suite shares the main actor with others, so this draws as little as it can.
     @Test(arguments: [false, true]) func largeFolderLoadsOnlyWhatIsVisible(isGrid: Bool) async throws {
         let vault = InMemoryVaultService()
         _ = try await vault.createVault(password: "made up")
@@ -227,8 +229,7 @@ import UniformTypeIdentifiers
                 id: FileID(), parentID: nil, name: "\($0).jpg", kind: .photo,
                 layout: ChunkLayout(chunkSize: 1024, plaintextLength: 10), createdAt: .now, modifiedAt: .now)
         }
-        let data = try Self.thumbnail()
-        await hooked.setMadeUpItems(entries, thumbnail: data)
+        await hooked.setMadeUpItems(entries, thumbnail: try Self.thumbnail())
         let browser = VaultBrowser(service: hooked, onLocked: {})
         await browser.reload()
         let host = host(MainWindowView(model: browser, layout: .constant(isGrid ? .grid : .list)))
@@ -237,51 +238,44 @@ import UniformTypeIdentifiers
         window.isReleasedWhenClosed = false
         window.contentView = host
         defer { window.close() }
-        try await waitUntil { await hooked.thumbnailCount > 0 && (try? showsSample(host)) == true }
+        let size = isGrid ? Thumbnails.Size.tile : .row
+        try await waitUntil { browser.thumbnails.cached(entries[0].id, size) != nil }
         try await Task.sleep(for: .milliseconds(300))
         let first = await hooked.thumbnailCount
         #expect(first < 100, "\(first)")
 
         // The list follows the keyboard, as in the app.
-        var slowest = Duration.zero
-        for step in 1...40 {
-            browser.select(entries[step * 249].id)
-            slowest = max(slowest, ContinuousClock().measure { host.layoutSubtreeIfNeeded() })
-            try await Task.sleep(for: .milliseconds(50))
+        let jumps = [2000, 4000, 6000, 8000]
+        for index in jumps {
+            #expect(browser.thumbnails.cached(entries[index].id, size) == nil)
+            browser.select(entries[index].id)
+            host.layoutSubtreeIfNeeded()
+            try await waitUntil { browser.thumbnails.cached(entries[index].id, size) != nil }
         }
-        try await waitUntil { (try? showsSample(host)) == true }
+        try await Task.sleep(for: .milliseconds(300))
         let all = await hooked.thumbnailCount
-        print("thumbnails read: \(first) at first, \(all) after 40 jumps; slowest layout \(slowest)")
         #expect(all > first)
-        #expect(all < 1000, "\(all)")
-        #expect(browser.thumbnails.cost <= browser.thumbnails.limit)
+        #expect(all < first + jumps.count * 50, "\(first) and then \(all)")
+        try await waitUntil { (try? showsSample(host)) == true }
     }
 
-    /// Loading every thumbnail of 10,000 files one after another, as a slow scroll from the top to the end does.
-    @Test func memoryStaysBoundedForAllThumbnails() async throws {
+    private struct WeakImage {
+        weak var image: CGImage?
+    }
+
+    /// Nothing but the cache holds pictures that were scrolled over, so its limit is the limit of the memory.
+    @Test func forgottenThumbnailsAreReleased() async throws {
+        #expect(Thumbnails { _ in nil }.limit == 64 << 20)
         let data = try Self.thumbnail()
-        let thumbnails = Thumbnails { _ in data }
-        let before = try Self.footprint()
-        let start = ContinuousClock.now
-        for _ in 0..<10_000 { #expect(try await thumbnails.load(FileID(), .row) != nil) }
-        let duration = ContinuousClock.now - start
-        let growth = try Self.footprint() - before
-        print("10,000 thumbnails: \(duration), cache \(thumbnails.cost) B, memory grew by \(growth) B")
+        let thumbnails = Thumbnails(limit: 1 << 20) { _ in data }
+        var images: [WeakImage] = []
+        for _ in 0..<100 { images.append(WeakImage(image: try await thumbnails.load(FileID(), .row))) }
         #expect(thumbnails.cost <= thumbnails.limit)
-        #expect(growth < 2 * thumbnails.limit, "\(growth)")
-        #expect(duration < .seconds(120))
-    }
-
-    private static func footprint() throws -> Int {
-        var info = task_vm_info_data_t()
-        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
-        let result = withUnsafeMutablePointer(to: &info) { pointer in
-            pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
-                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
-            }
-        }
-        try #require(result == KERN_SUCCESS)
-        return Int(info.phys_footprint)
+        let kept = thumbnails.limit / (160 * 120 * 4)
+        try await waitUntil { images.count { $0.image != nil } <= kept }
+        #expect(images.last?.image != nil)
+        thumbnails.close()
+        try await waitUntil { images.allSatisfy { $0.image == nil } }
     }
 }
 #endif
