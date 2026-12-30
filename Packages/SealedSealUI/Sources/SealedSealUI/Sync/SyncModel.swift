@@ -7,6 +7,9 @@ import SealedSealCore
 final class SyncModel {
     /// At most four changes a second reach the screen.
     static let refreshInterval = Duration.milliseconds(250)
+    /// After a part of a file has arrived for a reader or was removed. A video brings one after another, and its status
+    /// need not follow each of them.
+    static let contentInterval = Duration.seconds(1)
 
     private(set) var state = SyncState()
     private(set) var isUnlocked = false
@@ -37,7 +40,8 @@ final class SyncModel {
         // The stream keeps only the newest state, so nothing piles up during the sleep.
         Task { [weak self, states = service.syncStates] in
             for await state in states {
-                guard let change = self?.take(state) else { return }
+                guard let shown = self?.state, let change = self?.take(state) else { return }
+                let hasMoved = (state.contentVersion, state.cacheVersion) != (shown.contentVersion, shown.cacheVersion)
                 let start = ContinuousClock.now
                 switch change {
                 case .none: break
@@ -45,7 +49,8 @@ final class SyncModel {
                 case .progress: await self?.onProgress()
                 }
                 // A large folder takes longer, and the vault must have time for other work.
-                await sleep(max(Self.refreshInterval, start.duration(to: .now) * 4))
+                let interval = hasMoved ? Self.contentInterval : Self.refreshInterval
+                await sleep(max(interval, start.duration(to: .now) * 4))
             }
         }
     }

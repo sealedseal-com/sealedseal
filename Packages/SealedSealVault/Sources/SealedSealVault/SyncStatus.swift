@@ -73,6 +73,7 @@ final class SyncStatus: Sendable {
             var state = SealedSealUI.SyncState()
             // The status of every item may have changed.
             state.catalogVersion = $0.catalogVersion + 1
+            state.cacheVersion = $0.cacheVersion
             $0 = state
         }
     }

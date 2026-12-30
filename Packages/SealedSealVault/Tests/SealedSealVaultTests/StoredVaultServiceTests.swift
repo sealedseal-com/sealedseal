@@ -247,5 +247,8 @@ struct FastHasher: PasswordHashing {
         #expect(VaultError(mapping: StorageError.closed) == .locked)
         #expect(VaultError(mapping: CoreError.unsupportedVersion(9)) == .newerVersion)
         #expect(VaultError(mapping: CocoaError(.fileNoSuchFile)) == .storage(code: -1))
+        // Often only the app of the cloud service does not run.
+        let message = VaultError(mapping: StorageError.sourceDownloadFailed).message
+        #expect(message.key.contains("Check that the app of the service is running"))
     }
 }
