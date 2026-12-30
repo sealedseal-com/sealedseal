@@ -40,7 +40,10 @@ public struct RootView: View {
             if let viewer = model.viewer {
                 ViewerView(model: viewer).id(ObjectIdentifier(viewer))
             } else {
-                MainWindowView(model: browser, layout: $layout)
+                VStack(spacing: 0) {
+                    if model.keys.isRecoveryKeyDamaged { DamagedRecoveryKeyBanner() }
+                    MainWindowView(model: browser, layout: $layout)
+                }
             }
             #else
             MainWindowView(model: browser, layout: $layout)

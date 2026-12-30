@@ -26,7 +26,9 @@ struct SealedSealApp: App {
         .defaultSize(width: 1280, height: 800)
 
         Settings {
-            LockSettingsView(autoLock: autoLock)
+            SettingsView(model: model, autoLock: autoLock)
+                // A typed password must not wait in a closed window.
+                .onDisappear { model.keys.cancel() }
         }
     }
 }

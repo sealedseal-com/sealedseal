@@ -10,6 +10,10 @@ extension LocalizedStringResource {
         LocalizedStringResource(key, table: "MainWindow", bundle: .module)
     }
 
+    static func settings(_ key: String.LocalizationValue) -> LocalizedStringResource {
+        LocalizedStringResource(key, table: "Settings", bundle: .module)
+    }
+
     static func setup(_ key: String.LocalizationValue) -> LocalizedStringResource {
         LocalizedStringResource(key, table: "Setup", bundle: .module)
     }

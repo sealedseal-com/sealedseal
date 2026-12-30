@@ -4,7 +4,7 @@ import SealedSealInMemoryVault
 import SealedSealUI
 import Synchronization
 
-/// Creating and unlocking wait for `finish()`, so that a test can lock in the meantime. Locking waits only after
+/// Creating, unlocking and changing keys wait for `finish()`, so that a test can lock in the meantime. Locking waits only after
 /// `holdLocks()`.
 actor SlowVaultService: VaultService {
     final class Counter: Sendable {
@@ -27,6 +27,12 @@ actor SlowVaultService: VaultService {
 
     func waitUntilStarted() async {
         if !isStarted { await withCheckedContinuation { startWaiters.append($0) } }
+    }
+
+    /// The next operation waits again.
+    func reset() {
+        isStarted = false
+        isFinished = false
     }
 
     func finish() {
@@ -63,6 +69,17 @@ actor SlowVaultService: VaultService {
         await pause()
         try await vault.unlock(recoveryKey: recoveryKey, newPassword: newPassword)
     }
+    func changePassword(from current: String, to new: String) async throws {
+        await pause()
+        try await vault.changePassword(from: current, to: new)
+    }
+    func replaceRecoveryKey(password: String) async throws -> RecoveryKeyCode {
+        // The change is stored before the pause, so a lock during it comes too late.
+        let key = try await vault.replaceRecoveryKey(password: password)
+        await pause()
+        return key
+    }
+    func needsNewRecoveryKey() async throws -> Bool { try await vault.needsNewRecoveryKey() }
     func lock() async {
         if isHoldingLocks { await withCheckedContinuation { lockWaiters.append($0) } }
         await vault.lock()

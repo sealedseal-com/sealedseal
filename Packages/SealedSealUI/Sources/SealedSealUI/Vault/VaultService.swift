@@ -23,6 +23,19 @@ public protocol VaultService: Sendable {
     /// Wipes keys from memory. Open readers and a running import end with `VaultError.locked`.
     func lock() async
 
+    // MARK: Keys
+
+    /// Replaces the password of the unlocked vault, which stays unlocked. The files are not encrypted again and the
+    /// recovery key does not change. Returns only when the change is stored durably; on any error the old password
+    /// stays valid. A wrong `current` is `.wrongPassword`.
+    func changePassword(from current: String, to new: String) async throws
+    /// Replaces the recovery key of the unlocked vault. Returns only when the change is stored durably; the old key
+    /// then no longer works. On any error the old key stays valid. The returned key cannot be obtained again, so it
+    /// is returned even when the vault was locked meanwhile.
+    func replaceRecoveryKey(password: String) async throws -> RecoveryKeyCode
+    /// Whether the stored recovery part is visibly damaged, so that no recovery key opens the vault.
+    func needsNewRecoveryKey() async throws -> Bool
+
     // MARK: Browsing
 
     func item(_ id: FileID) async throws -> CatalogEntry
