@@ -1,4 +1,32 @@
 import Foundation
+import Synchronization
+
+/// How often something had to be repeated, by the reason.
+public struct RetryCount: Codable, Equatable, Sendable {
+    public internal(set) var network = 0
+    public internal(set) var throttled = 0
+    public internal(set) var other = 0
+
+    var text: String { "\(network)/\(throttled)/\(other)" }
+}
+
+/// Counts retries of operations that run at the same time.
+final class RetryCounter: Sendable {
+    private let count: Mutex<RetryCount>
+    var value: RetryCount { count.withLock { $0 } }
+
+    init(_ start: RetryCount = RetryCount()) { count = Mutex(start) }
+
+    func add(_ error: StoreError) {
+        count.withLock {
+            switch error {
+            case .network: $0.network += 1
+            case .throttled: $0.throttled += 1
+            default: $0.other += 1
+            }
+        }
+    }
+}
 
 public struct RetryPolicy: Sendable {
     /// Applies to `temporary` and `damaged`. Waiting for the network or for a throttled server is not limited.

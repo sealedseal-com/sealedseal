@@ -1,0 +1,63 @@
+import Foundation
+import SealedSealStorage
+import SealedSealSync
+import Synchronization
+
+/// The connection of one device to `FakeCloud`, with its own network and account.
+public final class FakeDevice: CloudDatabase {
+    private struct State {
+        var account: String?
+        var isOffline = false
+    }
+
+    private let cloud: FakeCloud
+    private let state: Mutex<State>
+
+    init(cloud: FakeCloud, account: String?) {
+        self.cloud = cloud
+        state = Mutex(State(account: account))
+    }
+
+    var account: String? { state.withLock { $0.account } }
+    var isOffline: Bool { state.withLock { $0.isOffline } }
+
+    /// Every call fails with `offline` until the network returns.
+    public func setOffline(_ isOffline: Bool) { state.withLock { $0.isOffline = isOffline } }
+
+    /// Each account has its own zones and records; `nil` signs out.
+    public func signIn(to account: String?) { state.withLock { $0.account = account } }
+
+    public func accountID() async throws -> String { try await cloud.accountID(for: self) }
+
+    public func zoneIDs() async throws -> [CloudZone: Data] { try await cloud.zoneIDs(for: self) }
+
+    public func createZones(_ zones: Set<CloudZone>) async throws { try await cloud.createZones(zones, for: self) }
+
+    public func changes(in zone: CloudZone, since token: Data?) async throws -> CloudPage {
+        try await cloud.changes(in: zone, since: token, for: self)
+    }
+
+    public func save(
+        _ records: [CloudRecord], in zone: CloudZone, policy: SavePolicy
+    ) async throws -> [String: Result<Data, CloudError>] {
+        try await cloud.save(records, in: zone, policy: policy, for: self)
+    }
+
+    public func saveChunk(
+        _ file: URL, name: String, progress: @escaping @Sendable (Double) -> Void
+    ) async throws {
+        try await cloud.saveChunk(file, name: name, progress: progress, for: self)
+    }
+
+    public func loadChunk(_ name: String, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
+        try await cloud.loadChunk(name, progress: progress, for: self)
+    }
+
+    public func existing(_ names: [String], in zone: CloudZone) async throws -> Set<String> {
+        try await cloud.existing(names, in: zone, for: self)
+    }
+
+    public func delete(_ names: [String], in zone: CloudZone) async throws {
+        try await cloud.delete(names, in: zone, for: self)
+    }
+}

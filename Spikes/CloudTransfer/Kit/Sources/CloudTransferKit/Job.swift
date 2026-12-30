@@ -15,6 +15,7 @@ public struct Job: Codable, Equatable, Sendable {
     public internal(set) var seconds: TimeInterval = 0
     /// How many times the job was started or resumed.
     public internal(set) var runs = 0
+    public internal(set) var retries = RetryCount()
 
     public init(_ work: Work) { self.work = work }
 

@@ -1,5 +1,7 @@
-// Placeholders that are enough for an unsigned build. Real values belong only to Signing.local.xcconfig.
-SPIKE_BUNDLE_ID = com.example.cloudtransfer
-CLOUD_CONTAINER = iCloud.com.example.cloudtransfer
+// The App ID and the container of this test only, never those of the real app. A container can be neither renamed nor
+// deleted, so change the names, if at all, before the first signed build.
+SPIKE_BUNDLE_ID = com.sealedseal.cloudkit-test
+CLOUD_CONTAINER = iCloud.com.sealedseal.cloudkit-test
 
-#include? "Signing.local.xcconfig"
+// DEVELOPMENT_TEAM comes from the same ignored file as for the real app.
+#include? "../../../Config/Local.xcconfig"

@@ -18,26 +18,33 @@ struct SpikeView: View {
     var body: some View {
         Form {
             statusSection
-            transferSection
-            catalogSection
-            Section {
-                Button("Check iCloud account", action: model.checkAccount)
+            measurementSection
+            Section("Cleanup") {
                 Button("Delete everything in iCloud", role: .destructive) { asksToDelete = true }
                     .confirmationDialog("Delete everything the spike created in iCloud?", isPresented: $asksToDelete) {
                         Button("Delete everything in iCloud", role: .destructive, action: model.deleteEverything)
                     }
             }
             .disabled(model.isRunning)
+            transferSection
             logSection
         }
         .formStyle(.grouped)
         .monospacedDigit()
-        .onChange(of: scenePhase) { _, phase in model.note("app is \(phase)") }
+        .onChange(of: scenePhase) { _, phase in
+            model.note("app is \(phase)")
+            #if os(iOS)
+            if phase == .background { model.leftScreen() }
+            #endif
+        }
     }
 
     private var statusSection: some View {
         Section("Status") {
             Text(statusText).font(.headline).foregroundStyle(isProblem ? .red : .primary)
+            if let series = model.unfinishedSeries {
+                Text("Step \(series.results.count + 1) of \(series.steps.count)")
+            }
             if let job = model.job {
                 ProgressView(value: Double(job.done.count), total: Double(max(1, job.unitCount)))
                 LabeledContent("Transferred") {
@@ -48,16 +55,40 @@ struct SpikeView: View {
                     Text(Duration.seconds(job.seconds), format: .time(pattern: .hourMinuteSecond))
                 }
             }
+            ForEach(model.catalog?.parts ?? [], id: \.kind) { part in
+                LabeledContent(part.kind == .entries ? "Entries" : "Thumbnails") {
+                    Text(
+                        verbatim: "\(part.complete), \(part.seconds.formatted(.number.precision(.fractionLength(1)))) s"
+                    )
+                }
+            }
             if model.isRunning { Button("Pause", action: model.pause) }
             if model.canResume {
                 Button("Resume", action: model.resume)
-                Button("Discard the unfinished transfer", role: .destructive, action: model.discard)
+                Button("Discard the unfinished work", role: .destructive, action: model.discard)
             }
         }
     }
 
+    private var measurementSection: some View {
+        Section("Measurement") {
+            Group {
+                Button("1. Measure as the first device", action: model.measureAsFirstDevice)
+                Button("2. Measure as the second device", action: model.measureAsSecondDevice)
+            }
+            .disabled(model.isRunning || model.canResume)
+            Group {
+                Button("Copy the results", action: model.copyResults)
+                ShareLink("Share the results", item: model.results)
+            }
+            .disabled(model.measurements.isEmpty)
+        }
+    }
+
     private var transferSection: some View {
-        Section("Transfer") {
+        Section("Optional") {
+            Button("Measure only the first sync", action: model.measureFirstSync)
+            Button("Check iCloud account", action: model.checkAccount)
             Picker("Total size", selection: $model.totalMegabytes) {
                 ForEach([20, 100, 500, 1024, 2048, 5120], id: \.self) { Text(verbatim: bytes($0 << 20)).tag($0) }
             }
@@ -76,22 +107,6 @@ struct SpikeView: View {
         .disabled(model.isRunning || model.canResume)
     }
 
-    private var catalogSection: some View {
-        Section("First sync") {
-            Button("Create a catalog of 10,000 items", action: model.createCatalog)
-            Toggle("Including thumbnails", isOn: $model.withThumbnails)
-            Button("Load the catalog", action: model.loadCatalog)
-            ForEach(model.catalog?.parts ?? [], id: \.kind) { part in
-                LabeledContent(part.kind == .entries ? "Entries" : "Thumbnails") {
-                    Text(
-                        verbatim: "\(part.complete), \(part.seconds.formatted(.number.precision(.fractionLength(1)))) s"
-                    )
-                }
-            }
-        }
-        .disabled(model.isRunning || model.canResume)
-    }
-
     private var logSection: some View {
         Section("Log") {
             ShareLink("Share the log", item: model.log.joined(separator: "\n"))
@@ -102,7 +117,7 @@ struct SpikeView: View {
         }
     }
 
-    private var isProblem: Bool { model.status == .failed || model.status == .storageFull }
+    private var isProblem: Bool { [.failed, .storageFull, .notReady, .noAccount].contains(model.status) }
 
     private var statusText: LocalizedStringKey {
         switch model.status {
@@ -110,6 +125,8 @@ struct SpikeView: View {
         case .running: "Running"
         case .paused: "Paused"
         case .storageFull: "iCloud storage is full. Nothing was lost, free some space and resume."
+        case .notReady: "The first device has not finished its part yet"
+        case .noAccount: "Turn on iCloud on this device first"
         case .failed: "Failed, see the log"
         case .finished: "Finished"
         }

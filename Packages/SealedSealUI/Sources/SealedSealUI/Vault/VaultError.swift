@@ -21,6 +21,8 @@ public enum VaultError: Error, Equatable, Sendable {
     case unsupportedType, notARegularFile, sourceUnreadable, sourceChanged
     /// The file is only in the cloud and could not be downloaded.
     case sourceDownloadFailed
+    /// The time the system gives the app in the background ran out.
+    case importInterrupted
     case itemNotFound, notAFolder, invalidName, wouldCreateCycle
     case contentNotLocal
     case contentDamaged(chunk: Int)
@@ -62,6 +64,8 @@ public enum VaultError: Error, Equatable, Sendable {
                 "The file could not be downloaded from the cloud. Check your connection and your sign-in to the service."
             )
         case .sourceChanged: .error("The file changed while it was being imported. Try again.")
+        case .importInterrupted:
+            .error("The import stopped because the app was in the background for too long. Import the file again.")
         case .itemNotFound: .error("The item is no longer in the vault.")
         case .notAFolder: .error("Items can only be moved into a folder.")
         case .invalidName: .error("This name cannot be used. It must not be empty, too long or contain a slash.")

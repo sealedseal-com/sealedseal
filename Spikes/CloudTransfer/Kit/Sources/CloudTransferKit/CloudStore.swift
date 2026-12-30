@@ -7,6 +7,8 @@ public protocol CloudStore: Sendable {
     func loadChunk(name: String) async throws -> Data
     /// Marks the upload as complete for other devices.
     func saveManifest(_ plan: TransferPlan) async throws
+    /// Tells the other device that everything for its measurement is ready.
+    func saveTestSet(_ set: TestSet) async throws
     func saveRecords(_ records: [SmallRecord], kind: RecordKind) async throws
     /// Loads the next page; `nil` starts from the beginning.
     func loadPage(kind: RecordKind, after cursor: Data?) async throws -> RecordPage

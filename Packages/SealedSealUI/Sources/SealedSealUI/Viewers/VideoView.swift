@@ -23,6 +23,11 @@ struct VideoView<Info: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             picture
+                // In full screen it would otherwise be hidden with the controls.
+                .onChange(of: model.isDamaged) {
+                    pointerRests = false
+                    pointerMoves += 1
+                }
                 .overlay { if !model.isReady { ProgressView() } }
                 .contentShape(Rectangle())
                 .onTapGesture { tapPicture() }
@@ -82,6 +87,11 @@ struct VideoView<Info: View>: View {
         VStack(spacing: 12) {
             // Full screen has no header.
             if isFullScreen { MemoryLabel() }
+            if model.isDamaged {
+                WarningBox(text: .viewers("A part of the file is damaged. The player skips it."))
+                    .font(Theme.Fonts.body)
+                    .foregroundStyle(Theme.Colors.textPrimary)
+            }
             HStack(spacing: 12) {
                 timeText(model.time)
                 Slider(
