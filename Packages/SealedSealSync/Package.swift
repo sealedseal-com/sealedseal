@@ -7,6 +7,8 @@ let package = Package(
     platforms: [.iOS("26.0"), .macOS("26.0")],
     products: [
         .library(name: "SealedSealSync", targets: ["SealedSealSync"]),
+        // For tests and previews only.
+        .library(name: "SealedSealFakeCloud", targets: ["SealedSealFakeCloud"]),
     ],
     dependencies: [
         .package(path: "../SealedSealCore"),
@@ -17,9 +19,13 @@ let package = Package(
             name: "SealedSealSync",
             dependencies: ["SealedSealCore", "SealedSealStorage"]
         ),
+        .target(
+            name: "SealedSealFakeCloud",
+            dependencies: ["SealedSealSync", "SealedSealStorage"]
+        ),
         .testTarget(
             name: "SealedSealSyncTests",
-            dependencies: ["SealedSealSync"]
+            dependencies: ["SealedSealSync", "SealedSealFakeCloud", "SealedSealStorage"]
         ),
     ]
 )
