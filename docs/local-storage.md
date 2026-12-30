@@ -1,0 +1,97 @@
+# SealedSeal – Local Storage
+
+How the package `SealedSealStorage` keeps a vault on the device. What the app must do is in [specification.md](specification.md), sections 3 to 5. The formats of the sealed data belong to `SealedSealCore`; the storage never seals anything under a format of its own.
+
+Thumbnails are not implemented yet: their format waits for the owner's approval. The database already has a place for them, marked below, which stays empty.
+
+## Principles
+
+- The disk holds only sealed data and bookkeeping under random identifiers. Names, the folder structure, types, dates, content and keys are readable only in memory, between opening and closing the vault.
+- One actor, `VaultStore`, is the only writer in a process. Encryption during an import and reading of content run outside it, so the vault can be browsed meanwhile.
+- Files are created before the database rows that refer to them, and removed after those rows. An interruption can therefore leave a file nobody refers to, but not a row whose file was never stored.
+- Content that has not been uploaded is removed only by a permanent deletion, never by a release or the cache limit.
+
+## Directory of the vault
+
+| Path | Content |
+| --- | --- |
+| `catalog.sqlite`, with `-wal` and `-shm` | The database |
+| `chunks/<file id>/<index>` | One sealed chunk of one file. The file identifier is 32 lowercase hex digits, the index is decimal and starts at 0. A chunk holds 4 MiB of the original, the last one the rest. |
+| `staging/<uuid>/<index>` | Sealed chunks of a running import or of a chunk being stored. The process that works with the directory holds a lock on it (`flock`), which the system releases when the process ends. |
+
+The directory is excluded from device backups. Files and directories the storage creates for chunks are accessible only to their owner.
+
+## Database
+
+SQLite from the system, in the write-ahead log mode. Every commit is flushed to the drive, deleted values are overwritten, and temporary data stay in memory. The version of the schema is in `user_version`, now 1. A database of a newer version is refused and left unchanged.
+
+| Table | One row is | Columns |
+| --- | --- | --- |
+| `meta` | A value of the whole vault, now only the header needed to unlock it with no network | `key`, `value` |
+| `entries` | One sealed catalog entry, a file or a folder | `record_name` (a random UUID), `sealed` |
+| `thumbnails` | One sealed thumbnail; not used yet | `file_id`, `sealed` |
+| `contents` | A file whose content this device has or had | `file_id`, `chunk_count` (of the whole file), `uploaded`, `last_use` (a growing counter, not a time) |
+| `chunks` | A chunk present on this device; goes with its row in `contents` | `file_id`, `idx`, `size` (sealed) |
+| `pins` | A pinned file or folder, on this device only | `file_id` |
+| `outbox` | A change to send to iCloud | `sequence`, `kind` (`entry`, `thumbnail`, `content`), `key`, `operation` (`save`, `delete`) |
+
+The folder tree is not in the database. It is built in memory from the decrypted entries when the vault is opened. An entry that cannot be opened, because it is damaged or written by a newer version of the app, stays in the database, is only counted, and does not prevent opening the rest. If the key opens no entry and some refuse it, the vault is not opened.
+
+## Order of steps
+
+### Import
+
+1. The name, type, target folder and free space are checked, and a locked staging directory is created.
+2. The source is read by chunks. Each one is sealed in memory and written to staging. The source is only ever read.
+3. The size, date and identity of the source are compared with the state before reading. If anything differs, the import fails.
+4. In one transaction the staging directory is flushed and moved to `chunks`, the move is flushed, and the rows in `entries`, `contents`, `chunks` and `outbox` are written.
+5. After the commit the entry is added to the tree in memory and the import reports success. Only now may the original be deleted.
+
+An error, a cancellation or closing the vault before the commit adds nothing.
+
+### Release and the cache limit
+
+1. In one transaction the pin is removed (only by a release) and so are the rows in `chunks` of the released files. The row in `contents` stays, so the content is known to be in iCloud.
+2. After the commit the files are removed. Another transaction holds the write lock meanwhile, so that a chunk stored again by another process is not lost.
+
+Files that are not uploaded, are open, or are still pinned are skipped. The cache limit counts only uploaded content that is not pinned and releases whole files from the least recently used one. With "keep everything local" nothing is released.
+
+### Trash and permanent deletion
+
+Moving to the trash only changes the entry; the content stays. After 30 days, or on request, the item is deleted permanently with everything in it:
+
+1. In one transaction its rows in `entries`, `thumbnails`, `contents`, `chunks` and `pins` are removed, and the deletions are written to `outbox`.
+2. After the commit the entries disappear from memory and the chunk files are removed.
+
+## Interruptions
+
+| Interrupted | What is left | What happens at the next opening |
+| --- | --- | --- |
+| Import before the move | A staging directory nobody locks | It is removed |
+| Import between the move and the commit | A directory in `chunks` without rows | It is removed |
+| Import after the commit | The whole file | Nothing to do |
+| Release or deletion before the commit | Everything as before | Nothing to do |
+| Release or deletion after the commit | Chunk files without rows | They are removed |
+
+The cleanup runs under the write lock, removes only what no row refers to, and leaves the staging of an import that still runs in another process. It also covers files that could not be removed because of an error.
+
+If chunk files disappear in another way, opening the content removes their rows. Uploaded content is then reported as partial or in iCloud only, and content that was not uploaded as missing, a damage the user must see.
+
+## What stays readable on the disk
+
+Somebody with access to the disk, but without the key, can see:
+
+- the number of entries and files, and the sizes of files and of sealed entries;
+- which random identifiers are pinned, uploaded or present on the device, and the order of their last use;
+- which changes wait to be sent, and the times the system keeps for the files;
+- the header of the vault: its random identifier, the parameters and salt of the password derivation, and the vault key wrapped with the password and with the recovery key.
+
+Names, the folder structure, types, dates in the catalog, content and keys are not among it. `AcceptanceTests` search every file of a vault for names, samples of content and the vault key after an import, rename, trash and release.
+
+## Room for phase 3 (sync)
+
+- **Queue.** Each change writes its `outbox` row in the same transaction. A repeated change replaces the row and gets a new `sequence`, so the uploader can tell that a record changed while it was being sent. Sending, repeating and merging with remote changes are not designed here.
+- **Record names.** `record_name` is meant to be the name of the CloudKit record.
+- **Upload.** Chunks are separate files because CloudKit uploads assets from files. When all chunks of a file are in iCloud, `markUploaded` allows releasing its local content.
+- **Download.** `contentToDownload` lists what should be on the device and is not complete; `storeChunk` verifies and stores one chunk. A file can be read as soon as the needed chunks are there, and a reader can tell which are missing.
+- **Tables.** New ones are added by a migration that raises the version of the schema.
