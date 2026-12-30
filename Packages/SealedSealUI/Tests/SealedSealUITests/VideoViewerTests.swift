@@ -167,7 +167,7 @@ import VideoToolbox
         }
     }
 
-    @Test func playsSeeksAndReleases() async throws {
+    @Test(.playsVideo) func playsSeeksAndReleases() async throws {
         let model = try await openVideo(await Self.video.value).model
         await model.load()
         weak var item: AVPlayerItem?
@@ -218,7 +218,7 @@ import VideoToolbox
     }
 
     /// Chunk 0 holds also the type of the file.
-    @Test(arguments: [0, 1, 5]) func damagedPartIsSkipped(chunk: Int) async throws {
+    @Test(.playsVideo, arguments: [0, 1, 5]) func damagedPartIsSkipped(chunk: Int) async throws {
         let (video, player) = try await openDamaged(chunk, of: await Self.video.value)
         let gap = try #require(video.gaps.first)
         #expect(video.gaps.count == 1)
@@ -253,7 +253,7 @@ import VideoToolbox
         return opened
     }
 
-    @Test func playbackStopsBeforeDamagedEnd() async throws {
+    @Test(.playsVideo) func playbackStopsBeforeDamagedEnd() async throws {
         let (video, player) = try await openWithDamagedEnd()
         video.seek(to: 7.5)
         video.togglePlayback()
@@ -342,7 +342,7 @@ import VideoToolbox
         }
     }
 
-    @Test func coveringPausesForGood() async throws {
+    @Test(.playsVideo) func coveringPausesForGood() async throws {
         let vault = InMemoryVaultService(password: "a", chunkSize: Self.chunkSize)
         let entry = try await {
             try await vault.unlock(password: "a")
