@@ -33,6 +33,7 @@ extension SyncStore {
             guard try !database.rows("SELECT 1 FROM outbox WHERE kind = 'header'").isEmpty else { return }
             try database.run("DELETE FROM meta WHERE key LIKE 'zone.%' OR key LIKE 'token.%'")
             try database.run("DELETE FROM inbox")
+            try forgetCloudHeader()
         }
     }
 

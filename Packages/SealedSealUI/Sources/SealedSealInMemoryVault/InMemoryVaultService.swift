@@ -18,6 +18,7 @@ public actor InMemoryVaultService: VaultService {
     private var password: String?
     private var recoveryKey: RecoveryKeyCode?
     private var isRecoveryPartDamaged = false
+    private var isRecoveryKeyUnseen = false
     private var isUnlocked = false
     /// Grows with every lock, so that readers and imports from before it stay closed.
     private var session = 0
@@ -71,6 +72,9 @@ public actor InMemoryVaultService: VaultService {
 
     /// No recovery key opens the vault until it is replaced.
     public func damageRecoveryPart() { isRecoveryPartDamaged = true }
+
+    /// As if the app had ended before the user confirmed a new recovery key.
+    public func forgetConfirmation() { isRecoveryKeyUnseen = true }
 
     /// For `.found`, `password` and `recoveryKey` open the vault that is joined.
     public func setCloudVault(
@@ -170,8 +174,10 @@ public actor InMemoryVaultService: VaultService {
 
     public func needsNewRecoveryKey() throws -> Bool {
         try checkUnlocked()
-        return isRecoveryPartDamaged
+        return isRecoveryPartDamaged || isRecoveryKeyUnseen
     }
+
+    public func confirmRecoveryKey() { isRecoveryKeyUnseen = false }
 
     private func checkKeyChange(password: String) throws {
         try checkUnlocked()

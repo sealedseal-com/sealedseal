@@ -341,12 +341,12 @@
         }
       }
     },
-    "The password and the recovery key of a synchronized vault cannot be changed yet." : {
+    "The password or the recovery key was changed on another device. Use the password set there." : {
       "localizations" : {
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Heslo a obnovovací klíč synchronizovaného trezoru zatím nelze změnit."
+            "value" : "Heslo nebo obnovovací klíč byly změněny na jiném zařízení. Použijte heslo nastavené tam."
           }
         }
       }

@@ -268,7 +268,7 @@ struct UploaderTests {
     @Test func progressNeverShowsHundredBeforeConfirmation() async throws {
         let mac = try await Device("Mac", vaults, cloud)
         let file = try await mac.importFile("a.txt", chunks: 9, vaults)
-        for call in 10...12 { await cloud.fail(.afterStoring(.offline), at: call) }
+        for call in 11...13 { await cloud.fail(.afterStoring(.offline), at: call) }
         let states = mac.engine.states
         let shown = Task {
             var values: [Int] = []

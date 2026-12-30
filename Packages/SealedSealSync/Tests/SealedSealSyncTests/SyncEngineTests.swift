@@ -29,11 +29,11 @@ struct SyncEngineTests {
         let calls = await cloud.calls
         #expect(
             calls.map(\.operation) == [
-                .accountID, .zoneIDs, .createZones, .zoneIDs, .record, .changes, .changes, .save, .save,
+                .accountID, .zoneIDs, .createZones, .zoneIDs, .record, .changes, .changes, .record, .save, .save,
             ])
         // The catalog is first, and in it the header, without which no device could join.
-        #expect(calls.compactMap(\.zone) == [.catalog, .catalog, .thumbnails, .catalog, .catalog])
-        #expect(calls[7].names == [SyncStore.headerName])
+        #expect(calls.compactMap(\.zone) == [.catalog, .catalog, .thumbnails, .catalog, .catalog, .catalog])
+        #expect(calls[8].names == [SyncStore.headerName])
         #expect(try await mac.state == SyncState())
     }
 
@@ -139,7 +139,7 @@ struct SyncEngineTests {
     @Test func lostResponseIsConfirmedWithoutNextCycle() async throws {
         let mac = try await Device("Mac", vaults, cloud)
         _ = try await makeFolders(3, on: mac)
-        await cloud.fail(.afterStoring(.offline), at: 9)
+        await cloud.fail(.afterStoring(.offline), at: 10)
         await mac.sync()
         #expect(await cloud.calls.count(where: { $0.operation == .changes }) == 2)
         #expect(try await mac.state.waitingChanges == 0)

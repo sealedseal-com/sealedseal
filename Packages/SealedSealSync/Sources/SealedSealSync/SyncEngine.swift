@@ -55,7 +55,7 @@ public actor SyncEngine {
     /// The user or the app asked for the cycle, so a full storage is tried too.
     private var triesFullStorage = false
     /// A full storage is tried with one record.
-    private var isProbing = false
+    var isProbing = false
 
     /// `now` and `sleep` can be replaced in tests; `sleep` must end when its task is cancelled.
     public init(
@@ -131,6 +131,7 @@ public actor SyncEngine {
         while needsCycle, !Task.isCancelled {
             needsCycle = false
             do { try await runCycle() } catch { await report(error) }
+            await publishNotice()
             await endDeletedUploads()
             let waiting = try? await store.waiting()
             publisher.update {
@@ -175,17 +176,18 @@ public actor SyncEngine {
         let isRetryDue = fullSince.map { now().timeIntervalSince($0) >= configuration.fullStorageRetry } ?? true
         var mayUpload = triesFullStorage || isRetryDue
         triesFullStorage = false
-        if mayUpload {
-            isProbing = isStorageFull
-            do {
-                try await sendHeader()
+        isProbing = isStorageFull
+        do {
+            // A change made on another device matters also when nothing can be saved.
+            try await exchangeHeaderIfNeeded(saves: mayUpload)
+            if mayUpload {
                 try await sendEntries()
                 try await sendThumbnails()
                 try await completeContents()
-            } catch CloudError.storageFull {
-                setStorageFull(true)
-                mayUpload = false
             }
+        } catch CloudError.storageFull {
+            setStorageFull(true)
+            mayUpload = false
         }
         try await deleteThumbnails()
         try await checkNotSuspended()
@@ -301,11 +303,11 @@ extension SyncEngine {
             self.publisher.update { $0.loadedItems = loaded }
         }
         try await fetch(.catalog, afterPage: afterPage) { records in
-            var header: VaultHeader?
+            var header: Data?
             var entries: [ReceivedEntry] = []
             for record in records {
                 if record.name == SyncStore.headerName {
-                    header = try JSONDecoder().decode(VaultHeader.self, from: record.sealed)
+                    header = record.sealed
                 } else if let entry = ReceivedEntry(record) {
                     entries.append(entry)
                 }
@@ -361,21 +363,6 @@ extension SyncEngine {
 extension SyncEngine {
     private func limit(in zone: CloudZone) -> Int {
         isProbing ? 1 : min(batchLimits[zone] ?? .max, configuration.maxBatchRecords)
-    }
-
-    private func sendHeader() async throws {
-        guard let header = try await store.nextHeader() else { return }
-        let answer = try await save([header], in: .catalog)
-        var confirmed = answer.saved
-        if let conflict = answer.conflicts[header.name] {
-            // The one in iCloud counts. A header of another vault is refused and ends the cycle before anything is sent.
-            let received = try JSONDecoder().decode(VaultHeader.self, from: conflict.sealed)
-            if let token = try await store.token(of: .catalog) {
-                try await store.receive(ReceivedPage(changes: .catalog(entries: [], header: received), token: token))
-            }
-            confirmed[header.name] = conflict.systemFields
-        }
-        try await store.confirm([header], systemFields: confirmed)
     }
 
     private func sendEntries() async throws {

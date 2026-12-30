@@ -44,6 +44,9 @@ public struct SyncState: Sendable, Equatable {
     /// then leaves the list.
     public internal(set) var progress: [FileID: Int] = [:]
 
+    /// About the password and the recovery key.
+    public internal(set) var keyNotice: KeyNotice?
+
     public init() {}
 }
 

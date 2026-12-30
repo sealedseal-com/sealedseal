@@ -39,7 +39,6 @@ extension VaultError {
         case .vaultAlreadyExists: .vaultAlreadyExists
         // The key came from the header of this vault, so the header and the catalog do not belong together.
         case .wrongVaultKey: .vaultDamaged
-        case .headerIsSynchronized: .keysCannotChangeYet
         case .closed: .locked
         case .newerDatabase: .newerVersion
         case .database(let code): .storage(code: code)
@@ -56,8 +55,8 @@ extension VaultError {
         case .wouldCreateCycle: .wouldCreateCycle
         case .contentNotLocal: .contentNotLocal
         case .contentDamaged(let chunk): .contentDamaged(chunk: chunk)
-        // The interface cannot pin anything yet, and only the sync confirms chunks.
-        case .pinnedByFolder, .chunksNotConfirmed: .storage(code: -1)
+        // The interface cannot pin anything yet, only the sync confirms chunks, and the service knows a header in iCloud.
+        case .pinnedByFolder, .chunksNotConfirmed, .headerIsSynchronized: .storage(code: -1)
         }
     }
 
