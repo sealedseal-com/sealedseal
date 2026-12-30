@@ -150,6 +150,7 @@ public actor SyncEngine {
     private func runCycles() async {
         while needsCycle, !Task.isCancelled {
             needsCycle = false
+            await publishNotice()
             do { try await runCycle() } catch { await report(error) }
             await publishNotice()
             await endDeletedUploads()
@@ -367,6 +368,7 @@ extension SyncEngine {
             do {
                 let page = try await request { [token] in try await cloud.changes(in: zone, since: token) }
                 try await store.receive(ReceivedPage(changes: try changes(page.records), token: page.token))
+                if zone == .thumbnails, !page.records.isEmpty { publisher.update { $0.thumbnailVersion += 1 } }
                 try await afterPage()
                 guard page.hasMore else { return }
                 token = page.token

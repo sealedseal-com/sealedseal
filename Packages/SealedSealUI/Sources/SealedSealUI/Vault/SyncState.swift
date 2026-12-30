@@ -76,6 +76,8 @@ public struct SyncState: Sendable, Equatable {
     public var downloadProgress: [FileID: Int] = [:]
     /// Grows whenever another device changed the catalog, so that the interface reads it again.
     public var catalogVersion = 0
+    /// Grows whenever thumbnails arrived, which is after the items they belong to.
+    public var thumbnailVersion = 0
 
     public init() {}
 }

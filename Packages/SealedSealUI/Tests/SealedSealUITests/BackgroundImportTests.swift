@@ -53,7 +53,7 @@ import Testing
 
 /// An import that is running when the app goes to the background on iPhone and iPad.
 @MainActor @Suite(.timeLimit(.minutes(1))) final class BackgroundImportTests {
-    private let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    private let directory = FileManager.default.testDirectory.appending(path: UUID().uuidString)
     private let service = InMemoryVaultService(password: "made-up password")
     private let time = FakeBackgroundTime()
     private let backgroundImport: BackgroundImport

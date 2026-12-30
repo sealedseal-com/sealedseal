@@ -142,6 +142,8 @@ A tombstone is a sealed entry with `deletedAt` and without the name. It stays fo
 
 In a synchronized vault `expireTrash` replaces `removeExpiredTrash`. It only hides the items; their content is removed after iCloud confirms the deletion. `SyncEngine` calls it after each fetch. An item with an unsent change in it waits.
 
+Until a joined vault has its whole catalog, nothing expires and a folder cannot be deleted permanently (`StorageError.catalogIncomplete`): its content that has not arrived would stay in iCloud without the folder, and the user could not see it. A single file can be deleted.
+
 ## Interruptions
 
 | Interrupted | What is left | What happens at the next opening |

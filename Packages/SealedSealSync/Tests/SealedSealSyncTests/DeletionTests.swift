@@ -172,6 +172,8 @@ struct DeletionTests {
             await mac.engine.syncNow()
         }
         await mac.sync()
+        // The action holds this suite, and the suite the cloud, so the temporary directory would never be removed.
+        await cloud.setBeforeCall(nil)
         #expect(await cloud.records(in: .chunks).keys.allSatisfy { $0.hasPrefix(other.id.hex) })
         #expect(await cloud.records(in: .chunks).count == 2)
         #expect(await cloud.contents().values.sorted() == [1, 2])

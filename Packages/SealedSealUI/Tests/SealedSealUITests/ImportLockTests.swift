@@ -12,7 +12,7 @@ import Testing
 
     private static let password = "made-up password"
 
-    private let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    private let directory = FileManager.default.testDirectory.appending(path: UUID().uuidString)
     private let defaultsName = "SealedSealTests-\(UUID().uuidString)"
     private let service = InMemoryVaultService(password: ImportLockTests.password)
     private let hooked: HookedVault

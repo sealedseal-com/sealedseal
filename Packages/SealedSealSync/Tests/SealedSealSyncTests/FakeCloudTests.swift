@@ -26,7 +26,7 @@ extension CloudDatabase {
     fileprivate func saveChunk(
         _ data: Data, name: String, progress: @escaping @Sendable (Double) -> Void = { _ in }
     ) async throws {
-        let file = FileManager.default.temporaryDirectory.appending(path: "SealedSealSyncTests-\(UUID().uuidString)")
+        let file = FileManager.default.testDirectory.appending(path: "SealedSealSyncTests-\(UUID().uuidString)")
         try data.write(to: file)
         defer { try? FileManager.default.removeItem(at: file) }
         try await saveChunk(file, name: name, progress: progress)

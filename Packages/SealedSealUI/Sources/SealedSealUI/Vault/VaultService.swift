@@ -140,7 +140,8 @@ public protocol VaultService: Sendable {
     func trash() async throws -> [CatalogEntry]
     /// Returns the item to its folder, or to the top level when the folder is in the trash or gone.
     func restore(_ id: FileID) async throws -> CatalogEntry
-    /// Only for an item listed in `trash()`; anything else is `.itemNotFound`.
+    /// Only for an item listed in `trash()`; anything else is `.itemNotFound`. A folder is `.catalogIncomplete` until a
+    /// joined vault has its whole catalog.
     func deletePermanently(_ id: FileID) async throws
 
     // MARK: Content

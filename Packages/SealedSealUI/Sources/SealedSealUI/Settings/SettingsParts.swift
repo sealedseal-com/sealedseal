@@ -4,15 +4,17 @@ import SwiftUI
 
 /// The overview, or the form or the new recovery key opened from it.
 struct KeySettingsScreen<Overview: View>: View {
-    let keys: KeySettingsModel
+    let model: AppModel
     @ViewBuilder let overview: Overview
+
+    private var keys: KeySettingsModel { model.keys }
 
     var body: some View {
         switch keys.screen {
         case .overview: overview.task { await keys.refreshBiometrics() }
         case .passwordChange(let form): PasswordChangeView(model: form) { keys.cancel() }
         case .recoveryKeyRequest(let form): RecoveryKeyRequestView(model: form) { keys.cancel() }
-        case .recoveryKey(let recoveryKey): RecoveryKeyView(model: recoveryKey)
+        case .recoveryKey(let recoveryKey): RecoveryKeyView(model: recoveryKey, notice: model.sync.keyNotice)
         case .biometricRequest(let form): BiometricRequestView(model: form) { keys.cancel() }
         }
     }
@@ -41,11 +43,13 @@ struct SettingsNote: View {
 /// What can be done with the password and the recovery key.
 struct KeySettingsActions: View {
     let keys: KeySettingsModel
+    let sync: SyncModel
     @Environment(\.isTouch) private var isTouch
 
     var body: some View {
         if keys.isUnlocked {
             if keys.isRecoveryKeyDamaged { WarningBox(text: .damagedRecoveryKey) }
+            if let notice = sync.keyNotice { WarningBox(text: notice) }
             if keys.isPasswordChanged {
                 Label {
                     Text(.settings("The password was changed."))

@@ -58,6 +58,9 @@ final class SyncModel {
     /// `nil` for a vault that is not synchronized.
     var status: VaultSyncStatus? { VaultSyncStatus(state) }
 
+    /// What to tell next to the password and the recovery key.
+    var keyNotice: LocalizedStringResource? { state.keyNotice?.message }
+
     func vaultDidOpen() { isUnlocked = true }
 
     func vaultDidLock() {

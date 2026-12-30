@@ -103,3 +103,20 @@ enum VaultSyncStatus: Equatable {
         }
     }
 }
+
+extension SyncState.KeyNotice {
+    /// `nil` when the user has nothing to do or to keep because of a change made on this device.
+    var message: LocalizedStringResource? {
+        switch self {
+        case .unconfirmed:
+            .sync(
+                "iCloud has not confirmed the change. Keep the old password and recovery key until you are online and this message is gone."
+            )
+        case .refused:
+            .sync(
+                "Another device made a change earlier, so the new password or recovery key from here is not valid. Use those from there."
+            )
+        case .changedElsewhere, .damagedInCloud, .newerVersion: nil
+        }
+    }
+}

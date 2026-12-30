@@ -72,7 +72,7 @@ import Testing
 
     @Test func importsAndExports() async throws {
         let vault = try await unlockedVault()
-        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let directory = FileManager.default.testDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let source = directory.appending(path: "note.txt")
@@ -149,14 +149,15 @@ import Testing
         let vault = try await unlockedVault()
         let file = try await vault.addFile(named: "a.mov", content: Data(count: 3000))
         await vault.damageChunk(1, of: file.id)
-        let target = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let target = FileManager.default.testDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: target) }
         await #expect(throws: VaultError.contentDamaged(chunk: 1)) { try await vault.export(file.id, to: target) }
         #expect(!FileManager.default.fileExists(atPath: target.path))
     }
 
     @Test func cancelledImportLeavesNothing() async throws {
         let vault = try await unlockedVault()
-        let source = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".txt")
+        let source = FileManager.default.testDirectory.appending(path: UUID().uuidString + ".txt")
         try Data("made up".utf8).write(to: source)
         defer { try? FileManager.default.removeItem(at: source) }
         let task = Task {

@@ -57,6 +57,8 @@ public final class VaultBrowser {
     public private(set) var loadFailed = false
     /// Grows with every finished load, so that rows know when to ask for their status again.
     public private(set) var revision = 0
+    /// Changes when thumbnails have arrived, so that rows without one ask again.
+    var thumbnailVersion = 0
     public private(set) var selection: Set<FileID> = []
     /// The item the keyboard moves from.
     public private(set) var cursor: FileID?
