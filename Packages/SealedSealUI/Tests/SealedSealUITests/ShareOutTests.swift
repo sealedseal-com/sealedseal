@@ -1,6 +1,7 @@
 import Foundation
 import SealedSealCore
 import SealedSealInMemoryVault
+import Synchronization
 import Testing
 
 @testable import SealedSealUI
@@ -67,11 +68,11 @@ import Testing
 
     deinit { try? FileManager.default.removeItem(at: folder.deletingLastPathComponent()) }
 
-    /// These files can be written also while the screen of the Mac is locked.
+    /// Without the protection, which not every Mac allows at every moment.
     private static func copies(
         in folder: URL, freeBytes: (@Sendable () -> Int64?)? = nil
     ) -> ReadableCopies {
-        ReadableCopies(folder: folder, protection: .completeUntilFirstUserAuthentication, freeBytes: freeBytes)
+        ReadableCopies(folder: folder, setProtection: { _, _ in }, freeBytes: freeBytes)
     }
 
     private var isAnythingOnDisk: Bool { FileManager.default.fileExists(atPath: folder.path) }
@@ -87,7 +88,7 @@ import Testing
     /// Up to the open share sheet.
     private func openSheet() async throws -> ShareOut.Sheet {
         await shareOut.confirm([try await addFile()])?.value
-        return try #require(sheet)
+        return try #require(sheet, "\(String(describing: shareOut.problem))")
     }
 
     private func waitUntilDeleted(_ url: URL) async {
@@ -126,51 +127,85 @@ import Testing
         }
     }
 
-    /// Whether files that are unreadable while the screen is locked can be written now.
-    private nonisolated static var isScreenUnlocked: Bool {
-        let files = FileManager.default
-        let folder = files.testDirectory.appending(path: UUID().uuidString)
-        defer { try? files.removeItem(at: folder) }
-        try? files.createDirectory(
-            at: folder, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete])
-        // It inherits the protection of the folder.
-        return files.createFile(atPath: folder.appending(path: "a").path, contents: nil)
-    }
-
-    @Test func appUsesStrongestProtection() {
-        #expect(ReadableCopies.standard.protection == .complete)
-    }
-
-    @Test(.enabled(if: isScreenUnlocked)) func copiesAreProtectedBeforeFirstByte() async throws {
-        let protected = Protected()
+    /// On every Mac: the strongest protection is asked for everything while the file is still empty.
+    @Test func protectionComesBeforeFirstByte() async throws {
+        let requests = Mutex<[(type: FileProtectionType, url: URL)]>([])
+        let copies = ReadableCopies(folder: folder) { type, url in requests.withLock { $0.append((type, url)) } }
         await hooked.setDuringExport { [folder] _, target, _ in
             // The file, its folder, the folder of this sharing and the one of all.
             var urls = [target]
             while let last = urls.last, last.path != folder.path { urls.append(last.deletingLastPathComponent()) }
-            await protected.check(urls)
-        }
-        let shareOut = ShareOut(service: hooked, copies: ReadableCopies(folder: folder))
-        await shareOut.confirm([try await addFile()])?.value
-        guard case .sheet(let sheet) = shareOut.step else { return #expect(Bool(false)) }
-        let file = sheet.files[0]
-        #expect(await protected.count == 4)
-        #expect(try Data(contentsOf: file) == content)
-        // The writing did not replace the file.
-        await protected.check([file])
-    }
-
-    private actor Protected {
-        var count = 0
-
-        func check(_ urls: [URL]) {
+            #expect(urls.count == 4)
+            #expect(requests.withLock { $0.map(\.url.path) } == urls.reversed().map(\.path))
+            #expect(requests.withLock { $0.allSatisfy { $0.type == .complete } })
+            #expect((try? Data(contentsOf: target)) == Data())
             for url in urls {
-                count += 1
-                let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
-                #expect(attributes?[.protectionKey] as? FileProtectionType == .complete)
-                if count == 1 { #expect(attributes?[.size] as? Int == 0) }
                 let values = try? URL(filePath: url.path).resourceValues(forKeys: [.isExcludedFromBackupKey])
                 #expect(values?.isExcludedFromBackup == true)
             }
+        }
+        let model = ShareOut(service: hooked, copies: copies)
+        await model.confirm([try await addFile()])?.value
+        guard case .sheet(let sheet) = model.step else {
+            Issue.record("No sheet: \(String(describing: model.problem))")
+            return
+        }
+        #expect(try Data(contentsOf: sheet.files[0]) == content)
+        let values = try URL(filePath: sheet.files[0].path).resourceValues(forKeys: [.isExcludedFromBackupKey])
+        #expect(values.isExcludedFromBackup == true)
+    }
+
+    /// As on a volume that does not know the protection.
+    @Test func nothingIsWrittenWithoutProtection() async throws {
+        let wasAsked = Flag()
+        await hooked.setDuringExport { _, _, _ in await wasAsked.set() }
+        let file = try await addFile()
+        for refused in ["SharedOut", file.name] {
+            let copies = ReadableCopies(folder: folder) { _, url in
+                if url.lastPathComponent == refused { throw CocoaError(.fileWriteUnknown) }
+            }
+            let model = ShareOut(service: hooked, copies: copies)
+            await model.confirm([file])?.value
+            #expect(model.step == nil && model.problem == .exportFailed && !isAnythingOnDisk)
+        }
+        #expect(await !wasAsked.isSet)
+    }
+
+    /// The runner of CI has a volume without the protection, and a locked screen does not let such files be written.
+    private nonisolated static var canProtect: Bool {
+        let folder = FileManager.default.testDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "a")
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            guard
+                try folder.resourceValues(forKeys: [.volumeSupportsFileProtectionKey])
+                    .allValues[.volumeSupportsFileProtectionKey] as? Bool == true
+            else { return false }
+            try Data().write(to: file)
+        } catch { return true }  // An unexpected error has to fail in the test, which shows it.
+        do {
+            try FileManager.default.setAttributes(
+                [.protectionKey: FileProtectionType.complete], ofItemAtPath: file.path)
+            try Data([1]).write(to: file)
+            return true
+        } catch { return false }
+    }
+
+    /// With the real protection. Every step throws the error of the system.
+    @Test(.enabled(if: canProtect)) func systemProtectsCopies() throws {
+        let share = UUID()
+        let file = try ReadableCopies(folder: folder).makeProtectedFile(named: "a.txt", number: 1, of: share)
+        // As the export does it: the file is opened again and not replaced.
+        let handle = try FileHandle(forWritingTo: file)
+        try handle.write(contentsOf: content)
+        try handle.close()
+        #expect(try Data(contentsOf: file) == content)
+        var url = file
+        while url.path.hasPrefix(folder.path) {
+            let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+            #expect(attributes[.protectionKey] as? FileProtectionType == .complete)
+            url.deleteLastPathComponent()
         }
     }
 

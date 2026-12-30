@@ -8,38 +8,41 @@ struct ReadableCopies: Sendable {
         folder: FileManager.default.temporaryDirectory.appending(path: "SharedOut", directoryHint: .isDirectory))
 
     let folder: URL
-    /// Weaker only in tests: a Mac with a locked screen refuses to write the files of the app's class.
-    let protection: FileProtectionType
+    /// Replaced only in tests, because a Mac refuses it while its screen is locked or on a volume without protection.
+    private let setProtection: @Sendable (FileProtectionType, URL) throws -> Void
     /// `nil` when it is not known.
     let freeBytes: @Sendable () -> Int64?
 
     init(
-        folder: URL, protection: FileProtectionType = .complete, freeBytes: (@Sendable () -> Int64?)? = nil
+        folder: URL, setProtection: (@Sendable (FileProtectionType, URL) throws -> Void)? = nil,
+        freeBytes: (@Sendable () -> Int64?)? = nil
     ) {
         self.folder = folder
-        self.protection = protection
+        self.setProtection =
+            setProtection ?? { try FileManager.default.setAttributes([.protectionKey: $0], ofItemAtPath: $1.path) }
         self.freeBytes = freeBytes ?? { Self.freeBytes(at: folder.deletingLastPathComponent()) }
     }
 
-    /// An empty protected file for the content. In a folder of its own, so that files with equal names keep them.
+    /// An empty protected file for the content. Without the protection there is none.
     func makeTarget(named name: String, number: Int, of share: UUID) throws -> URL {
-        do {
-            let parent = shareFolder(share).appending(path: "\(number)", directoryHint: .isDirectory)
-            for directory in [folder, shareFolder(share), parent] {
-                try FileManager.default.createDirectory(
-                    at: directory, withIntermediateDirectories: true, attributes: [.protectionKey: protection])
-                try protect(directory)
-            }
-            let target = parent.appending(path: name, directoryHint: .notDirectory)
-            guard !name.contains("/"), FileManager.default.createFile(atPath: target.path, contents: nil) else {
-                throw VaultError.exportFailed
-            }
-            try protect(target)
-            return target
-        } catch {
+        do { return try makeProtectedFile(named: name, number: number, of: share) } catch {
             // Its own text would contain the name and the path.
             throw (error as? CocoaError)?.code == .fileWriteOutOfSpace ? VaultError.diskFull : .exportFailed
         }
+    }
+
+    /// In a folder of its own, so that files with equal names keep them. Throws the error of the system.
+    func makeProtectedFile(named name: String, number: Int, of share: UUID) throws -> URL {
+        guard !name.contains("/") else { throw VaultError.invalidName }
+        let parent = shareFolder(share).appending(path: "\(number)", directoryHint: .isDirectory)
+        for directory in [folder, shareFolder(share), parent] {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try protect(directory)
+        }
+        let target = parent.appending(path: name, directoryHint: .notDirectory)
+        try Data().write(to: target, options: .withoutOverwriting)
+        try protect(target)
+        return target
     }
 
     /// Whoever has a file open can still read it to the end.
@@ -58,7 +61,7 @@ struct ReadableCopies: Sendable {
     }
 
     private func protect(_ url: URL) throws {
-        try FileManager.default.setAttributes([.protectionKey: protection], ofItemAtPath: url.path)
+        try setProtection(.complete, url)
         var url = url
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
