@@ -31,9 +31,11 @@ struct TestDevice: Sendable {
     private static func service(
         at place: TemporaryPlace, _ cloud: FakeDevice, isMac: Bool, defaults: MemoryDefaults
     ) -> StoredVaultService {
-        StoredVaultService(
+        // Shared with the test on purpose: the settings are locked, but Swift 6.3 does not see it through `UserDefaults`.
+        nonisolated(unsafe) let settings: UserDefaults = defaults
+        return StoredVaultService(
             root: place.root, hasher: FastHasher(), configuration: nil, cloud: cloud, isMac: isMac,
-            defaults: defaults)
+            defaults: settings)
     }
 
     /// As after the app was closed and started again. The vault is locked.
