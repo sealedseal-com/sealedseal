@@ -126,10 +126,13 @@ import Testing
 
     /// Whether files that are unreadable while the screen is locked can be written now.
     private nonisolated static var isScreenUnlocked: Bool {
-        let file = FileManager.default.testDirectory.appending(path: UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: file) }
-        return FileManager.default.createFile(
-            atPath: file.path, contents: Data([1]), attributes: [.protectionKey: FileProtectionType.complete])
+        let files = FileManager.default
+        let folder = files.testDirectory.appending(path: UUID().uuidString)
+        defer { try? files.removeItem(at: folder) }
+        try? files.createDirectory(
+            at: folder, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete])
+        // It inherits the protection of the folder.
+        return files.createFile(atPath: folder.appending(path: "a").path, contents: nil)
     }
 
     @Test func appUsesStrongestProtection() {
