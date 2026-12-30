@@ -159,14 +159,7 @@ public actor SyncStore {
                     }
                     try VaultStore.store(header, in: database)
                 }
-                for entry in entries {
-                    try database.run(
-                        "INSERT OR REPLACE INTO inbox (record_name, system_fields, sealed, content) VALUES (?, ?, ?, ?)",
-                        [
-                            .text(entry.name), .blob(entry.systemFields), .blob(entry.sealed),
-                            .int(Int64(entry.content)),
-                        ])
-                }
+                for entry in entries { try storeInInbox(entry) }
                 try setValue(page.token, of: Self.tokenKey(.catalog))
             case .thumbnails(let thumbnails):
                 for (id, sealed) in thumbnails {
@@ -179,32 +172,35 @@ public actor SyncStore {
         }
     }
 
+    /// To be called in a transaction. The version iCloud confirmed last, such as the echo of a save, does not wait in the
+    /// inbox: there is nothing to merge, and it would hold back what is sent next while the vault is locked.
+    func storeInInbox(_ entry: ReceivedEntry) throws {
+        let known = try database.rows(
+            """
+            UPDATE entries SET system_fields = ? WHERE record_name = ? AND base_sealed = ? AND cloud_content = ?
+                AND record_name NOT IN (SELECT record_name FROM inbox)
+            RETURNING 1
+            """, [.blob(entry.systemFields), .text(entry.name), .blob(entry.sealed), .int(Int64(entry.content))])
+        guard known.isEmpty else { return }
+        try database.run(
+            "INSERT OR REPLACE INTO inbox (record_name, system_fields, sealed, content) VALUES (?, ?, ?, ?)",
+            [.text(entry.name), .blob(entry.systemFields), .blob(entry.sealed), .int(Int64(entry.content))])
+    }
+
     // MARK: Sending
 
     /// Waiting entries in random order, at most `limit` of them with at most `maxBytes` of sealed data together; a larger
     /// entry is returned alone. Without entries that have a newer version in the inbox, which would only conflict, and
-    /// without permanent deletions, which only the open vault can prepare.
-    public func nextEntries(limit: Int, maxBytes: Int) throws -> [OutgoingRecord] {
-        let rows = try database.rows(
+    /// without permanent deletions, which only the open vault can prepare. `sequence` skips entries up to that one.
+    public func nextEntries(after sequence: Int64 = 0, limit: Int, maxBytes: Int) throws -> [OutgoingRecord] {
+        try outgoing(
             """
             SELECT record_name, sequence, sealed, cloud_content, system_fields
             FROM outbox JOIN entries ON record_name = key
             WHERE kind = 'entry' AND operation = 'save' AND key NOT IN (SELECT record_name FROM inbox)
+                AND sequence > ?
             ORDER BY sequence LIMIT ?
-            """, [.int(Int64(limit))])
-        var records: [OutgoingRecord] = []
-        var bytes = 0
-        for row in rows {
-            guard case .text(let name) = row[0], case .int(let sequence) = row[1], case .blob(let sealed) = row[2]
-            else { continue }
-            bytes += sealed.count
-            guard records.isEmpty || bytes <= maxBytes else { break }
-            var record = OutgoingRecord(
-                name: name, sequence: sequence, sealed: sealed, content: nil, systemFields: Self.data(row[4]))
-            if case .int(let content) = row[3] { record.content = Int(content) }
-            records.append(record)
-        }
-        return records
+            """, [.int(sequence), .int(Int64(limit))], maxBytes: maxBytes)
     }
 
     /// To be called before the entries are sent. The response may be lost after the server stored them, and only this

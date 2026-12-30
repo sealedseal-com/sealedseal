@@ -1,0 +1,123 @@
+import Foundation
+import SealedSealCore
+import SealedSealFakeCloud
+import SealedSealSync
+import Synchronization
+import Testing
+
+@testable import SealedSealStorage
+
+/// Every image gets the same made-up thumbnail; other files get none.
+private struct FixedThumbnail: ThumbnailRendering {
+    func render(_ source: URL, named name: String, kind: EntryKind) async -> Data? {
+        kind == .photo ? Data("thumbnail".utf8) : nil
+    }
+}
+
+final class TestClock: Sendable {
+    private let time = Mutex(Date(timeIntervalSince1970: 1_800_000_000))
+    var now: Date { time.withLock { $0 } }
+    func advance(by seconds: Double) { time.withLock { $0 += seconds } }
+}
+
+/// The temporary directory with the vault of each device, all with the same key.
+final class TestVaults: Sendable {
+    static let chunkSize = 1024
+    static let configuration = StorageConfiguration(cacheLimitBytes: 1_000_000, keepEverythingLocal: false)
+
+    let directory: URL
+    let header: VaultHeader
+    let key: VaultKey
+
+    init() throws {
+        directory = FileManager.default.temporaryDirectory.appending(path: "SealedSealSyncTests-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        // Weak parameters, only to keep the tests quick.
+        let kdf = KDFParameters(salt: KDFParameters.standard().salt, opsLimit: 1, memLimitBytes: 8 * 1024 * 1024)
+        let vault = try VaultHeader.create(password: "password", kdf: kdf)
+        (header, key) = (vault.header, vault.vaultKey)
+    }
+
+    deinit { try? FileManager.default.removeItem(at: directory) }
+
+    /// Opens the vault with this name, or creates it.
+    func open(_ name: String) throws -> VaultStore {
+        let root = directory.appending(path: name)
+        let environment = StorageEnvironment(chunkSize: Self.chunkSize, thumbnails: FixedThumbnail())
+        if FileManager.default.fileExists(atPath: root.path) {
+            return try VaultStore.open(
+                at: root, vaultKey: key, configuration: Self.configuration, environment: environment)
+        }
+        return try VaultStore.create(
+            at: root, header: header, vaultKey: key, configuration: Self.configuration, environment: environment)
+    }
+
+    func copy(_ name: String, to other: String) throws {
+        try FileManager.default.copyItem(at: directory.appending(path: name), to: directory.appending(path: other))
+    }
+
+    func makeSource(_ name: String, chunks: Int) throws -> URL {
+        let url = directory.appending(path: "\(UUID().uuidString)-\(name)")
+        try Data((0..<chunks * Self.chunkSize).map { UInt8(truncatingIfNeeded: $0 / 7) }).write(to: url)
+        return url
+    }
+}
+
+/// One device with its vault, connection and engine.
+struct Device: Sendable {
+    let name: String
+    let vault: VaultStore
+    let store: SyncStore
+    let cloud: FakeDevice
+    let engine: SyncEngine
+
+    /// Without real waiting. With `failsOnce` the first request that would be repeated ends the work instead, as if the
+    /// app ended there.
+    init(
+        _ name: String, _ vaults: TestVaults, _ cloud: FakeCloud,
+        configuration: SyncConfiguration = SyncConfiguration(),
+        failsOnce: Bool = false, clock: TestClock = TestClock()
+    ) async throws {
+        self.name = name
+        vault = try vaults.open(name)
+        store = try SyncStore(root: vaults.directory.appending(path: name))
+        self.cloud = await cloud.device()
+        let retry = RetryPolicy(sleep: { _ in
+            if failsOnce { throw CancellationError() }
+            await Task.yield()
+        })
+        engine = SyncEngine(
+            store: store, cloud: self.cloud, configuration: configuration, retry: retry, now: { clock.now })
+        await engine.attach(vault)
+    }
+
+    func sync() async { await engine.syncNow() }
+
+    func close() async {
+        await engine.stop()
+        await vault.close()
+    }
+
+    func importFile(_ name: String, chunks: Int, _ vaults: TestVaults) async throws -> CatalogEntry {
+        try await vault.importFile(at: vaults.makeSource(name, chunks: chunks), named: name)
+    }
+
+    /// The current state, the first one of a new stream.
+    var state: SyncState {
+        get async throws {
+            var states = engine.states.makeAsyncIterator()
+            return try #require(await states.next())
+        }
+    }
+}
+
+extension FakeCloud {
+    func saves(in zone: CloudZone) -> [[String]] {
+        calls.filter { $0.operation == .save && $0.zone == zone }.map(\.names)
+    }
+
+    /// `content` of the entries, without the header.
+    func contents() -> [String: Int] {
+        records(in: .catalog).filter { $0.key != SyncStore.headerName }.compactMapValues(\.content)
+    }
+}
