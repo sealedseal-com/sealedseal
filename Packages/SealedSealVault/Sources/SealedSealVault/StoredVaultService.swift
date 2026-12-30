@@ -562,6 +562,7 @@ extension StoredVaultService {
     /// that is not synchronized.
     private func connect() async {
         guard let cloud, let opened = store else { return }
+        await opened.setOnCacheRelease { [syncStatus] in syncStatus.update { $0.cacheVersion += 1 } }
         do { try makeEngine(for: cloud) } catch {
             return syncStatus.update { $0.failure = VaultError(mapping: error) }
         }

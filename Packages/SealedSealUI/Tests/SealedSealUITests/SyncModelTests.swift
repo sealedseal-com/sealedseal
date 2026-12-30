@@ -65,6 +65,30 @@ import Testing
         await wait { sync.status == .synchronized }
     }
 
+    /// The chunks of a video being played come one after another.
+    @Test func contentForReaderIsShownOnceASecond() async {
+        let service = InMemoryVaultService(password: password)
+        let (pauses, pause) = AsyncStream<(Duration, CheckedContinuation<Void, Never>)>.makeStream()
+        let sync = SyncModel(service: service) { duration in
+            await withCheckedContinuation { _ = pause.yield((duration, $0)) }
+        }
+        var waiting = pauses.makeAsyncIterator()
+        var last = await waiting.next()
+        let changes: [((inout SyncState) -> Void, isSlow: Bool)] = [
+            ({ $0.contentVersion = 1 }, true),
+            ({ ($0.contentVersion, $0.cacheVersion) = (1, 1) }, true),
+            ({ ($0.contentVersion, $0.cacheVersion, $0.waitingBytes) = (1, 1, 5) }, false),
+        ]
+        for (change, isSlow) in changes {
+            service.setSyncState(state(change))
+            last?.1.resume()
+            last = await waiting.next()
+            if isSlow { #expect(last.map { $0.0 >= .seconds(1) } == true) }
+            #expect(sync.state == state(change))
+        }
+        last?.1.resume()
+    }
+
     /// What comes during the pause is skipped except for the newest state.
     @Test func progressIsShownOnlyAfterAPause() async {
         let service = InMemoryVaultService(password: password)
@@ -151,11 +175,17 @@ import Testing
         await viewer.load()
         browser.rowAppeared(file)
         await wait { model.sync.status == .synchronized && viewer.status?.state == .inCloudOnly }
-        for (version, expected) in [ItemState.partial, .onDevice].enumerated() {
+        let revision = browser.revision
+        for (version, expected) in [ItemState.partial(percent: 12), .partial(percent: 25), .onDevice].enumerated() {
             await service.setState(expected, of: file)
             service.setSyncState(state { $0.contentVersion = version + 1 })
             await wait { viewer.status?.state == expected && browser.statuses[file]?.state == expected }
         }
+        // The cache was cleaned.
+        await service.setState(.inCloudOnly, of: file)
+        service.setSyncState(state { ($0.contentVersion, $0.cacheVersion) = (3, 1) })
+        await wait { viewer.status?.state == .inCloudOnly && browser.statuses[file]?.state == .inCloudOnly }
+        #expect(browser.revision == revision)
     }
 
     @Test func fileDeletedElsewhereClosesViewer() async throws {

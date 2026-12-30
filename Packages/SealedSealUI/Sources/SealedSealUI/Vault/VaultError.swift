@@ -81,7 +81,10 @@ public enum VaultError: Error, Equatable, Sendable {
         case .sourceUnreadable: .error("The file could not be read.")
         case .sourceDownloadFailed:
             .error(
-                "The file could not be downloaded from the cloud. Check your connection and your sign-in to the service."
+                """
+                The file could not be downloaded from the cloud. Check that the app of the service is running and signed in, \
+                and that you are connected.
+                """
             )
         case .sourceChanged: .error("The file changed while it was being imported. Try again.")
         case .importInterrupted:

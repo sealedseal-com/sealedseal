@@ -1,6 +1,16 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%@ of the content is on this device" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "V tomto zařízení je %@ obsahu"
+          }
+        }
+      }
+    },
     "%lld files stay until they are uploaded" : {
       "localizations" : {
         "cs" : {
@@ -785,6 +795,16 @@
         }
       }
     },
+    "On device · %@" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "V zařízení · %@"
+          }
+        }
+      }
+    },
     "On this device" : {
       "localizations" : {
         "cs" : {
@@ -811,16 +831,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "PDF"
-          }
-        }
-      }
-    },
-    "Partly on device" : {
-      "localizations" : {
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Částečně v zařízení"
           }
         }
       }

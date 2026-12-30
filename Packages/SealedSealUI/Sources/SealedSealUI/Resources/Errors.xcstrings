@@ -141,12 +141,12 @@
         }
       }
     },
-    "The file could not be downloaded from the cloud. Check your connection and your sign-in to the service." : {
+    "The file could not be downloaded from the cloud. Check that the app of the service is running and signed in, and that you are connected." : {
       "localizations" : {
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Soubor se nepodařilo stáhnout z cloudu. Zkontrolujte připojení a přihlášení ke cloudové službě."
+            "value" : "Soubor se nepodařilo stáhnout z cloudu. Zkontrolujte, že je aplikace cloudové služby spuštěná a přihlášená a že jste připojeni."
           }
         }
       }

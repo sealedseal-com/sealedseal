@@ -96,7 +96,7 @@ import Testing
         let reader = try await phone.service.openContent(video.id)
         _ = try await reader.read(reader.length - 100..<reader.length)
         #expect(await loadCount() == 1)
-        #expect(try await phone.service.status(of: video.id).state == .partial)
+        #expect(try await phone.service.status(of: video.id).state == .partial(percent: 7))
 
         // Kept on the phone, released there and loaded again.
         _ = try await phone.service.setKeptOnDevice(true, video.id)
