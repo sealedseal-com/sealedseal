@@ -4,6 +4,8 @@ import SealedSealStorage
 import Synchronization
 
 public struct SyncConfiguration: Sendable {
+    public var parallelUploads = 6
+    public var parallelDownloads = 3
     public var maxBatchRecords = 200
     public var maxBatchBytes = 1_000_000
     /// Seconds from the last local change to the cycle that sends it.
@@ -16,8 +18,8 @@ public struct SyncConfiguration: Sendable {
     public init() {}
 }
 
-/// Keeps the vault and iCloud in step: fetches, applies and sends changes in one cycle at a time.
-/// Works also while the vault is locked, as far as it can without the key.
+/// Keeps the vault and iCloud in step: fetches, applies and sends changes in one cycle at a time, and uploads content next
+/// to it. Works also while the vault is locked, as far as it can without the key.
 ///
 /// The first cycle binds the vault to the account and creates the zones, so make the engine only for a vault the user
 /// wants to synchronize.
@@ -32,11 +34,19 @@ public actor SyncEngine {
 
     private(set) var vault: VaultStore?
     private var onChange: @Sendable (CatalogChanges) -> Void = { _ in }
+    /// Of the files being uploaded whose entries iCloud has, so that they can be completed also after the vault locks.
+    /// Only in memory.
+    private(set) var recordNames: [FileID: String] = [:]
 
     private var cycle: Task<Void, Never>?
     private var needsCycle = false
     private var timer: Task<Void, Never>?
+    var uploads: Task<Void, Never>?
+    var needsUploads = false
+    var hasConfirmedChunk = false
 
+    /// Of the confirmations in the store when this cycle began.
+    private var suspensions = 0
     /// Records the server refused in this cycle.
     private var refused: Set<String> = []
     /// Smaller batches the server asked for.
@@ -70,7 +80,7 @@ public actor SyncEngine {
     }
 
     /// Runs one cycle, after the current one if there is one. For the unlock, a return to the app, a notification, a
-    /// permanent deletion and "Try Again".
+    /// permanent deletion and "Try Again". Uploads may go on after it.
     public func syncNow() async {
         triesFullStorage = true
         startCycle()
@@ -82,15 +92,15 @@ public actor SyncEngine {
 
     /// Waits until nothing runs; what failed or cannot be sent now does not count.
     public func waitUntilIdle() async {
-        while let cycle { await cycle.value }
+        while let task = cycle ?? uploads { await task.value }
     }
 
     /// Ends all requests. What was not confirmed is sent again later, also by another engine.
     public func stop() async {
         timer?.cancel()
         timer = nil
-        needsCycle = false
-        cycle?.cancel()
+        (needsCycle, needsUploads) = (false, false)
+        for task in [cycle, uploads] { task?.cancel() }
         await waitUntilIdle()
     }
 
@@ -116,6 +126,7 @@ public actor SyncEngine {
         while needsCycle, !Task.isCancelled {
             needsCycle = false
             do { try await runCycle() } catch { await report(error) }
+            await endDeletedUploads()
             let waiting = try? await store.waiting()
             publisher.update {
                 $0.phase = .idle
@@ -132,10 +143,22 @@ public actor SyncEngine {
         }
     }
 
+    /// Files deleted while nothing of them was being sent.
+    private func endDeletedUploads() async {
+        // Read first, so that a file whose upload begins meanwhile is not taken for a deleted one.
+        let shown = publisher.uploading
+        guard !shown.isEmpty, let left = try? await store.unconfirmedContents() else { return }
+        publisher.end(Array(shown.subtracting(left)))
+    }
+
     private func runCycle() async throws {
         refused = []
+        suspensions = await store.suspensions
         publisher.update { ($0.phase, $0.failure) = (.fetching, nil) }
-        guard try await checkAccount(), try await checkZones() else { return }
+        guard try await checkAccount(), try await checkZones() else {
+            cancelUploads()
+            return
+        }
         publisher.setStop(nil)
         try await fetchCatalog()
         publisher.update { $0.phase = .applying }
@@ -145,20 +168,30 @@ public actor SyncEngine {
 
         publisher.update { $0.phase = .sending }
         let isRetryDue = fullSince.map { now().timeIntervalSince($0) >= configuration.fullStorageRetry } ?? true
-        let mayFill = triesFullStorage || isRetryDue
+        var mayUpload = triesFullStorage || isRetryDue
         triesFullStorage = false
-        if mayFill {
+        if mayUpload {
             isProbing = isStorageFull
             do {
                 try await sendHeader()
                 try await sendEntries()
                 try await sendThumbnails()
-                setStorageFull(false)
+                try await completeContents()
             } catch CloudError.storageFull {
                 setStorageFull(true)
+                mayUpload = false
             }
         }
         try await deleteThumbnails()
+        try await checkNotSuspended()
+        // The uploads are a task of their own, which a cancellation of this one would not end.
+        try Task.checkCancellation()
+        if mayUpload { startUploads() }
+    }
+
+    /// An upload may find out during the cycle that the account or a zone is gone. The next cycle starts by checking them.
+    private func checkNotSuspended() async throws {
+        if await store.suspensions != suspensions { throw CancellationError() }
     }
 
     /// Repeats the request while waiting can help, and shows why it waits.
@@ -176,7 +209,7 @@ public actor SyncEngine {
             }, operation)
     }
 
-    /// Shows what ended a cycle. The next cycle tries again.
+    /// Shows what ended a cycle or the uploads. The next cycle tries again.
     func report(_ error: any Error) async {
         switch error {
         case is CancellationError: break
@@ -191,6 +224,7 @@ public actor SyncEngine {
 
     /// The confirmations may not hold now, so nothing may be released from this device.
     private func stopSync(_ reason: SyncState.Pause) async {
+        cancelUploads()
         publisher.setStop(reason)
         do { try await store.suspendConfirmations() } catch { publisher.update { $0.failure = .other } }
     }
@@ -324,7 +358,7 @@ extension SyncEngine {
         while true {
             let waiting = try await store.nextEntries(
                 after: position, limit: limit(in: .catalog), maxBytes: configuration.maxBatchBytes)
-            guard let last = waiting.last else { return }
+            guard let last = waiting.last else { break }
             let records = await withContent(waiting).filter { !refused.contains($0.name) }
             if records.isEmpty {
                 position = last.sequence
@@ -332,6 +366,10 @@ extension SyncEngine {
                 try await send(records)
             }
         }
+        if let vault, let names = try? await vault.recordNames(of: store.unconfirmedContents()) { recordNames = names }
+        // Refused ones, and all after the zone was lost.
+        let new = try await store.newEntries()
+        recordNames = recordNames.filter { !new.contains($0.value) }
     }
 
     /// Without new entries while the vault is locked, because only the key tells a file from a folder.
@@ -345,7 +383,30 @@ extension SyncEngine {
         }
     }
 
-    private func send(_ records: [OutgoingRecord]) async throws {
+    /// The entries of files whose chunks are all confirmed. Several in one request and in random order, so that the server
+    /// does not learn which entry belongs to which chunks.
+    private func completeContents() async throws {
+        var skipped: Set<FileID> = []
+        while true {
+            let ids = try await store.contentsToComplete().filter { !skipped.contains($0) }.shuffled()
+            if ids.isEmpty { return }
+            var records: [OutgoingRecord] = []
+            var contents: [String: FileID] = [:]
+            for id in ids.prefix(limit(in: .catalog)) {
+                guard let name = recordNames[id], !refused.contains(name),
+                    let record = try await store.completedEntry(name, of: id)
+                else {
+                    skipped.insert(id)
+                    continue
+                }
+                records.append(record)
+                contents[name] = id
+            }
+            if !records.isEmpty { try await send(records, completing: contents) }
+        }
+    }
+
+    private func send(_ records: [OutgoingRecord], completing contents: [String: FileID] = [:]) async throws {
         try await store.willSend(records)
         let answer = try await save(records, in: .catalog)
         var confirmed = answer.saved
@@ -359,7 +420,16 @@ extension SyncEngine {
                 if vault != nil, !Task.isCancelled { needsCycle = true }
             }
         }
-        try await store.confirm(records, systemFields: confirmed)
+        guard
+            try await store.confirm(
+                records, systemFields: confirmed, contents: contents, ifSuspensionsAre: suspensions)
+        else { throw CancellationError() }
+        let completed = contents.filter { confirmed[$0.key] != nil }.map(\.value)
+        guard !completed.isEmpty else { return }
+        publisher.end(completed)
+        try await checkNotSuspended()
+        // Only bookkeeping, which is done again at the next opportunity.
+        try? await vault?.enforceCacheLimit()
     }
 
     private func sendThumbnails() async throws {

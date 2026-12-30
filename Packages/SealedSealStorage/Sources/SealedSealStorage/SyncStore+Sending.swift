@@ -67,14 +67,31 @@ extension SyncStore {
         return records
     }
 
-    /// `confirm` for the records of one request that are in `systemFields`.
-    public func confirm(_ sent: [OutgoingRecord], systemFields: [String: Data]) throws {
+    /// `confirm` for the records of one request that are in `systemFields`. With the files in `contents`, by the name of
+    /// the record, it does what `confirmContent` does; a file deleted meanwhile is left out.
+    ///
+    /// Returns `false` and changes nothing when the confirmations of `contents` were suspended since `suspensions` was
+    /// read: the response may then come from a zone that no longer exists. It counts as a lost one.
+    @discardableResult public func confirm(
+        _ sent: [OutgoingRecord], systemFields: [String: Data], contents: [String: FileID] = [:],
+        ifSuspensionsAre expected: Int? = nil
+    ) throws -> Bool {
+        guard contents.isEmpty || expected == nil || expected == suspensions else { return false }
         try database.transaction {
             for record in sent {
                 guard let fields = systemFields[record.name] else { continue }
-                try storeConfirmation(of: record, systemFields: fields)
+                do {
+                    if let id = contents[record.name] {
+                        try storeContentConfirmation(of: id, sent: record, systemFields: fields)
+                    } else {
+                        try storeConfirmation(of: record, systemFields: fields)
+                    }
+                } catch StorageError.itemNotFound {
+                    // Nothing is left to be confirmed.
+                }
             }
         }
+        return true
     }
 
     /// The version the server returned instead of saving ours waits in the inbox. The token does not change.
@@ -94,11 +111,34 @@ extension SyncStore {
         guard case .int(let changes)? = row?[0], case .int(let bytes)? = row?[1] else { return (0, 0) }
         return (Int(changes), bytes)
     }
+
+    /// The names of waiting entries of which iCloud has not confirmed any version.
+    public func newEntries() throws -> Set<String> {
+        let rows = try database.rows(
+            """
+            SELECT key FROM outbox JOIN entries ON record_name = key
+            WHERE kind = 'entry' AND operation = 'save' AND base_sealed IS NULL
+            """)
+        return Set(rows.compactMap { if case .text(let name) = $0[0] { name } else { nil } })
+    }
+
+    /// The files whose content on this device iCloud has not confirmed.
+    public func unconfirmedContents() throws -> [FileID] {
+        try database.rows("SELECT file_id FROM contents WHERE uploaded = 0").compactMap { row in
+            if case .text(let hex) = row[0] { FileID(hex: hex) } else { nil }
+        }
+    }
 }
 
 // MARK: - What only the open vault knows
 
 extension VaultStore {
+    /// `recordName(of:)` for many files, without those that do not exist. Keep it only in memory.
+    public func recordNames(of ids: [FileID]) throws -> [FileID: String] {
+        let catalog = try catalog()
+        return ids.reduce(into: [:]) { names, id in names[id] = catalog[id]?.recordName }
+    }
+
     /// The `content` with which new entries are sent: 0 for a file, 1 for a folder. Without names that are not known.
     public func initialContent(ofRecords names: Set<String>) throws -> [String: Int] {
         try catalog().all.reduce(into: [:]) { contents, stored in

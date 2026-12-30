@@ -38,6 +38,7 @@ public actor FakeCloud {
     private var accounts: [String: FakeAccount] = [:]
     private var failures: [Int: Failure] = [:]
     private var beforeCall: (@Sendable (Call) async -> Void)?
+    private var afterCall: (@Sendable (Call) async -> Void)?
     private var limits = Limits()
     private let staging = StagingArea()
 
@@ -66,6 +67,9 @@ public actor FakeCloud {
 
     /// Runs before each call takes effect. It can hold the call, look at the records or make other calls.
     public func setBeforeCall(_ action: (@Sendable (Call) async -> Void)?) { beforeCall = action }
+
+    /// Runs after a successful call, before the device gets the response. A cancellation does not lose it any more.
+    public func setAfterCall(_ action: (@Sendable (Call) async -> Void)?) { afterCall = action }
 
     /// `nil` keeps the current value.
     public func setLimits(recordsPerRequest: Int? = nil, bytesPerRequest: Int? = nil, recordsPerPage: Int? = nil) {
@@ -126,7 +130,9 @@ public actor FakeCloud {
         }
         let result = Result { try work(&accounts[account, default: FakeAccount()], refused) }
         if case .afterStoring(let error) = failure { throw error }
-        return try result.get()
+        let value = try result.get()
+        await afterCall?(call)
+        return value
     }
 
     func accountID(for device: FakeDevice) async throws -> String {

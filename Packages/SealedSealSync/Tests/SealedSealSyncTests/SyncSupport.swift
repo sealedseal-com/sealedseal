@@ -91,7 +91,11 @@ struct Device: Sendable {
         await engine.attach(vault)
     }
 
-    func sync() async { await engine.syncNow() }
+    /// Cycles and uploads until nothing is left to do.
+    func sync() async {
+        await engine.syncNow()
+        await engine.waitUntilIdle()
+    }
 
     func close() async {
         await engine.stop()
@@ -115,6 +119,8 @@ extension FakeCloud {
     func saves(in zone: CloudZone) -> [[String]] {
         calls.filter { $0.operation == .save && $0.zone == zone }.map(\.names)
     }
+
+    func sentChunks() -> [String] { calls.filter { $0.operation == .saveChunk }.flatMap(\.names) }
 
     /// `content` of the entries, without the header.
     func contents() -> [String: Int] {
