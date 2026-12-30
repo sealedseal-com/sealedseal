@@ -186,12 +186,15 @@ import UniformTypeIdentifiers
         var shownAt = CMTime.invalid
         var found: CVPixelBuffer?
         let end = ContinuousClock.now + .seconds(60)
+        let position = player.currentTime()
         var nextRequest = ContinuousClock.now + .seconds(2)
         while found == nil, ContinuousClock.now < end {
-            // The output offers every frame only once. One that the system failed to decode never comes, so the player
-            // is asked for it again; its position is already checked and stays the same.
+            // A decoded frame comes within milliseconds. One that the system failed to decode never comes, so the player
+            // has to decode it again. Its position is already checked.
             if ContinuousClock.now > nextRequest {
-                await player.seek(to: player.currentTime(), toleranceBefore: .zero, toleranceAfter: .zero)
+                for time in [CMTime(seconds: seconds < 5 ? 9 : 1, preferredTimescale: 600), position] {
+                    await player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
+                }
                 nextRequest = ContinuousClock.now + .seconds(2)
             }
             let buffer = output.copyPixelBuffer(forItemTime: player.currentTime(), itemTimeForDisplay: &shownAt)
