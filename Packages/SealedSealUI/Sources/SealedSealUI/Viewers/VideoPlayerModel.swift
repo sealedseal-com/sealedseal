@@ -27,7 +27,7 @@ final class VideoPlayerModel {
         didSet { player.volume = volume }
     }
 
-    @ObservationIgnored let player = AVPlayer()
+    @ObservationIgnored let player: AVPlayer
     @ObservationIgnored private let loader: VideoLoader
     @ObservationIgnored private let onFailure: @MainActor (any Error) -> Void
     @ObservationIgnored private let layout: ChunkLayout?
@@ -38,6 +38,8 @@ final class VideoPlayerModel {
     @ObservationIgnored private var nextSeek: Double?
     @ObservationIgnored private var playsAfterSeek = false
     @ObservationIgnored private var seekNumber = 0
+    /// Stopped before the damaged end; `time` is then the end, although the player may stand well before it.
+    @ObservationIgnored private var isAtDamagedEnd = false
     @ObservationIgnored private var damagedChunks: Set<Int> = []
     /// Times that cannot be shown because of the damage.
     @ObservationIgnored private(set) var gaps: [Range<Double>] = []
@@ -46,7 +48,10 @@ final class VideoPlayerModel {
 
     /// `onFailure` gets an error of the vault, or `ViewerProblem.unreadable` when the player refuses the video.
     /// It may be called more than once. Damage is a failure only when nothing of the video can be played.
-    init(reader: any ContentReader, onFailure: @escaping @MainActor (any Error) -> Void) {
+    init(
+        reader: any ContentReader, player: AVPlayer = AVPlayer(), onFailure: @escaping @MainActor (any Error) -> Void
+    ) {
+        self.player = player
         self.onFailure = onFailure
         layout = reader.entry.layout
         let damage = DamageReport()
@@ -81,7 +86,7 @@ final class VideoPlayerModel {
             forInterval: CMTime(value: 1, timescale: 4), queue: .main
         ) { [weak self] now in
             MainActor.assumeIsolated {
-                guard let self, !self.isSeeking else { return }
+                guard let self, !self.isSeeking, !self.isAtDamagedEnd else { return }
                 self.time = now.seconds
                 self.leaveGap()
             }
@@ -129,7 +134,8 @@ final class VideoPlayerModel {
         let target = healthyTime(from: min(max(seconds, 0), duration))
         time = target
         // The player would wait forever for the damaged end.
-        if target >= duration, end < duration { return pause() }
+        isAtDamagedEnd = target >= duration && end < duration
+        if isAtDamagedEnd { return pause() }
         // In a damaged video the running seek may never end.
         guard !isSeeking || isDamaged else {
             nextSeek = target
