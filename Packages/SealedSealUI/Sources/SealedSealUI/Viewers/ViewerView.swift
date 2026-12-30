@@ -30,20 +30,10 @@ public struct ViewerView: View {
     @ViewBuilder private var header: some View {
         VStack(alignment: .leading, spacing: 4) {
             headerRow
-            if isNarrow { labelAboveContent }
+            if isNarrow { MemoryLabel() }
         }
         .padding(.horizontal, isNarrow ? 8 : 20)
         .padding(.vertical, 12)
-    }
-
-    // A page fills the whole width, so there is no free place for the label above it.
-    // In a narrow window the label can need more lines and would cover the beginning of a text.
-    @ViewBuilder private var labelAboveContent: some View {
-        switch model.content {
-        case .pdf: MemoryLabel().fixedSize(horizontal: !isNarrow, vertical: true)
-        case .text where isNarrow: MemoryLabel()
-        default: EmptyView()
-        }
     }
 
     private var headerRow: some View {
@@ -69,7 +59,8 @@ public struct ViewerView: View {
                 .truncationMode(.middle)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
-            if !isNarrow { labelAboveContent }
+            // At its full width, so that a long name is shortened first.
+            if !isNarrow { MemoryLabel().fixedSize() }
         }
     }
 
@@ -105,7 +96,6 @@ public struct ViewerView: View {
         case .text(let text):
             VStack(spacing: 0) {
                 PlainTextView(text: text)
-                    .overlay(alignment: .topLeading) { if !isNarrow { MemoryLabel().padding(16) } }
                 ControlBar(entry: model.entry) { EmptyView() }
             }
         }
@@ -113,6 +103,7 @@ public struct ViewerView: View {
 }
 
 /// The only protection label that is always true here: nothing is known about where the picture or sound goes.
+/// It never lies over the content: it is in the header, in full screen among the controls that hide.
 struct MemoryLabel: View {
     var body: some View {
         HStack(spacing: 6) {
@@ -122,8 +113,6 @@ struct MemoryLabel: View {
         .font(Theme.Fonts.caption)
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(Theme.Colors.player.opacity(0.82), in: RoundedRectangle(cornerRadius: 8))
-        .allowsHitTesting(false)
     }
 }
 
@@ -267,7 +256,6 @@ private struct PhotoView: View {
             .onTapGesture(count: 2) {
                 model.zoom.toggleActualPixels(displayScale: displayScale)
             }
-            .overlay(alignment: .topLeading) { MemoryLabel().padding(16) }
             ControlBar(entry: model.entry) {
                 ZoomButtons(
                     zoomOut: { model.zoom.change(by: 1 / PhotoZoom.step, fit: fit, displayScale: displayScale) },
@@ -380,7 +368,7 @@ struct PlainTextView: NSViewRepresentable {
         // Without a selection nothing can be copied, dragged out or sent to a service.
         view.isSelectable = false
         view.drawsBackground = false
-        view.textContainerInset = NSSize(width: 24, height: 56)
+        view.textContainerInset = NSSize(width: 24, height: 24)
         view.font = .systemFont(ofSize: 14)
         view.textColor = NSColor(Theme.Colors.textPrimary)
         view.string = text
@@ -407,15 +395,12 @@ struct PlainTextView: UIViewRepresentable {
         view.font = .preferredFont(forTextStyle: .body)
         view.adjustsFontForContentSizeCategory = true
         view.textColor = UIColor(Theme.Colors.textPrimary)
+        view.textContainerInset = UIEdgeInsets(top: 16, left: 16, bottom: 24, right: 16)
         view.text = text
         return view
     }
 
-    func updateUIView(_ view: UITextView, context: Context) {
-        // In a wide window the label lies over the beginning.
-        let top: CGFloat = context.environment.isNarrow ? 16 : 56
-        view.textContainerInset = UIEdgeInsets(top: top, left: 16, bottom: 24, right: 16)
-    }
+    func updateUIView(_ view: UITextView, context: Context) {}
 
     static func dismantleUIView(_ view: UITextView, coordinator: ()) {
         view.text = ""
