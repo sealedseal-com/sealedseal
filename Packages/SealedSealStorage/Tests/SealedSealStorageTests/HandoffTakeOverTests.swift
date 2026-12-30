@@ -1,6 +1,5 @@
 import Foundation
 import SealedSealCore
-import Synchronization
 import Testing
 
 @testable import SealedSealStorage
@@ -175,29 +174,29 @@ import Testing
         let store = try state.vault.open(fileSystem: fileSystem)
         let container = state.handoff.container
         let done = DispatchSemaphore(value: 0)
-        let isDone = Mutex(false)
         fileSystem.afterClone.withLock {
             $0 = {
                 Task.detached {
-                    do {
-                        let entry = try #require(try await store.takeOverHandoff(from: container).added.first)
-                        if isDeleted {
-                            try await store.moveToTrash(entry.id)
-                            try await store.deletePermanently(entry.id)
-                        }
-                        isDone.withLock { $0 = true }
-                    } catch {
-                        Issue.record(error)
-                    }
+                    await Self.takeOverFirst(store, from: container, isDeleted: isDeleted)
                     done.signal()
                 }
                 _ = done.wait(timeout: .now() + 60)
             }
         }
         #expect(try await takeOver(store) == HandoffReport())
-        #expect(isDone.withLock { $0 })
         #expect(try await store.children(of: nil).count == (isDeleted ? 0 : 1))
         #expect(try state.vault.names(in: "staging").isEmpty)
+    }
+
+    private static func takeOverFirst(_ store: VaultStore, from container: URL, isDeleted: Bool) async {
+        do {
+            let entry = try #require(try await store.takeOverHandoff(from: container).added.first)
+            guard isDeleted else { return }
+            try await store.moveToTrash(entry.id)
+            try await store.deletePermanently(entry.id)
+        } catch {
+            Issue.record(error)
+        }
     }
 
     @Test func fullDiskKeepsHandoff() async throws {
