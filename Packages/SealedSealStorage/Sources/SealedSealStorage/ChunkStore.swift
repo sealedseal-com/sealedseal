@@ -58,8 +58,8 @@ final class StagingArea: Sendable {
 /// lock closes the gap between creating a staging directory and locking it, and between a move and the commit, even
 /// against another process.
 struct ChunkStore: Sendable {
-    private let root: URL
-    private let fileSystem: any FileSystem
+    let root: URL
+    let fileSystem: any FileSystem
 
     init(root: URL, fileSystem: any FileSystem) {
         self.root = root

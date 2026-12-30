@@ -191,7 +191,7 @@ import Testing
         for index in [3, 0, 4, 1] { try await download(file.chunks[index], index, of: file.entry) }
         #expect(
             try await sync.nextDownload()
-                == DownloadItem(id: file.entry.id, chunkCount: 5, priority: .opened, chunks: [2]))
+                == DownloadItem(id: file.entry.id, chunkCount: 5, chunkSize: 1024, priority: .opened, chunks: [2]))
         try await download(file.chunks[2], 2, of: file.entry)
         #expect(try await sync.nextDownload() == nil)
         #expect(try queuedFiles().isEmpty)
@@ -272,9 +272,9 @@ import Testing
         #expect(try queuedFiles().isEmpty)
         // The same entry, only the content is complete now.
         try await receive(sealed, content: 1, as: name)
-        #expect(
-            try await sync.nextDownload()
-                == DownloadItem(id: file.id, chunkCount: 5, priority: .pinned, chunks: [0, 1, 2, 3, 4]))
+        let expected = DownloadItem(
+            id: file.id, chunkCount: 5, chunkSize: 1024, priority: .pinned, chunks: [0, 1, 2, 3, 4])
+        #expect(try await sync.nextDownload() == expected)
     }
 
     @Test func receivedTrashLeavesQueue() async throws {
@@ -474,6 +474,45 @@ import Testing
         // Generous; each takes a fraction of a second.
         #expect(max(upload, pin, download) < .seconds(10))
     }
+}
+
+// MARK: Requests of readers
+
+extension TransferQueueTests {
+    @Test func otherFilesCanBeSkipped() async throws {
+        let first = try await cloudFile("a.pdf").entry
+        let second = try await cloudFile("b.pdf").entry
+        for file in [first, second] { try await store.pin(file.id) }
+        #expect(try await sync.nextDownload(excluding: [first.id])?.id == second.id)
+        #expect(try await sync.nextDownload(excluding: [first.id, second.id]) == nil)
+    }
+
+    /// Only the chunks a reader needs, without a row in the queue.
+    @Test func requestedChunkIsStoredWithoutQueue() async throws {
+        let file = try await cloudFile()
+        let id = file.entry.id
+        let request = try await store.chunksToDownload([1, 3], of: id)
+        #expect(request.missing == [1, 3] && request.chunkSize == TestVault.chunkSize)
+        try await store.storeRequested(vault.makeDownload(file.chunks[1]), index: 1, of: id)
+        #expect(try await store.chunksToDownload([1, 3], of: id).missing == [3])
+        #expect(try await sync.isLocal(1, of: id))
+        #expect(try await !sync.isLocal(3, of: id))
+        #expect(try queuedFiles().isEmpty)
+        #expect(try marks(of: file.entry) == [.int(1), .int(1)])
+        #expect(try await store.openContent(id).read(1024..<2048) == file.content[1024..<2048])
+        await #expect(throws: CoreError.malformed) { try await store.chunksToDownload([5], of: id) }
+
+        // Not whole in iCloud any more.
+        try setCloudContent(0, of: try await store.recordName(of: id))
+        await #expect(throws: StorageError.contentNotLocal(chunks: [3])) {
+            try await store.chunksToDownload([1, 3], of: id)
+        }
+        let late = try vault.makeDownload(file.chunks[3])
+        await #expect(throws: StorageError.itemNotFound) { try await store.storeRequested(late, index: 3, of: id) }
+        #expect(try vault.names(in: "chunks/\(id.hex)") == ["1"])
+    }
+
+    @Test func freeSpaceIsKnown() async throws { #expect(try #require(await sync.freeBytes()) > 0) }
 }
 
 extension VaultStore {

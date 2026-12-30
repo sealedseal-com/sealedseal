@@ -25,6 +25,8 @@ public enum VaultError: Error, Equatable, Sendable {
     case importInterrupted
     case itemNotFound, notAFolder, invalidName, wouldCreateCycle
     case contentNotLocal
+    /// The content is only in iCloud and there is no connection.
+    case notAvailableOffline
     case contentDamaged(chunk: Int)
     case invalidRange
     case exportFailed
@@ -79,6 +81,8 @@ public enum VaultError: Error, Equatable, Sendable {
         case .invalidName: .error("This name cannot be used. It must not be empty, too long or contain a slash.")
         case .wouldCreateCycle: .error("A folder cannot be moved into itself.")
         case .contentNotLocal: .error("The content of the file is not on this device.")
+        case .notAvailableOffline:
+            .error("The file is only in iCloud and this device is offline. Connect to the internet and try again.")
         case .contentDamaged: .error("The content of the file is damaged.")
         case .invalidRange: .error("The file could not be read.")
         case .exportFailed: .error("The file could not be exported.")

@@ -32,6 +32,8 @@ public struct SyncState: Sendable, Equatable {
         case busy
         /// Only uploads are paused.
         case storageFull
+        /// Not enough free space on this device. Only downloads are paused.
+        case deviceFull
         case noAccount
         /// The vault belongs to another account. Nothing is sent or received.
         case otherAccount

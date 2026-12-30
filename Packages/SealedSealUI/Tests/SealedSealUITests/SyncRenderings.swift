@@ -14,6 +14,7 @@ struct SyncRenderings {
         ("uploading", state { $0.waitingBytes = 1_200_000_000 }),
         ("changes", state { $0.waitingChanges = 3 }),
         ("full", state { $0.pause = .storageFull }),
+        ("device-full", state { $0.pause = .deviceFull }),
         ("other-account", state { $0.pause = .otherAccount }),
     ]
 
