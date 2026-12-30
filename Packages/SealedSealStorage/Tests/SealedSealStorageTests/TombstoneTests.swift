@@ -163,11 +163,34 @@ import Testing
             var trashed = 0
             for id in items where try await all.catalog().isInTrash(id) { trashed += 1 }
             #expect(trashed == items.count, "live items after request \(requests)")
-            #expect(request.isAtomic == items.isEmpty)
+            #expect(request.isAtomic == (requests > 1))
             try #require(requests < 20)
         }
         #expect(requests == 1 + (files + 3 + limit - 1) / limit)
         #expect(try await removals(mac).count == files)
+    }
+
+    /// A request with a file and the folders above it, of which only the file is in conflict.
+    @Test func conflictInLargeDeletionLeavesNoOrphan() async throws {
+        var parent = try await sharedFolder("F")
+        let folder = parent
+        for number in 0..<6 { parent = try await mac.store.createFolder(named: "\(number)", in: parent.id) }
+        let file = try await sharedFile(in: parent.id)
+        try await syncBoth()
+        try await mac.store.moveToTrash(folder.id)
+        try await cloud.sync(mac)
+        try await mac.store.deletePermanently(folder.id)
+        _ = try await phone.store.rename(file.id, to: "renamed.pdf")
+        try await cloud.sync(phone)
+
+        #expect(try await cloud.sendDeletion(mac, limit: 4)?.records.count == 4)
+        let observer = try await newDevice()
+        #expect(try await observer.store.children(of: nil).isEmpty)
+        #expect(try await observer.store.path(to: file.id).count == 7)
+        // The next cycle knows the new version.
+        try await cloud.sync(mac)
+        for _ in 0..<2 { _ = try await cloud.sendDeletion(mac, limit: 4) }
+        #expect(try await newDevice().store.catalog().all.isEmpty)
     }
 
     @Test func interruptedFolderDeletionIsFinishedElsewhere() async throws {
@@ -291,12 +314,13 @@ import Testing
         }
     }
 
-    @Test func olderRestoreDoesNotCancelDeletion() async throws {
+    /// Also when the item could have expired already.
+    @Test(arguments: [1, 31]) func olderRestoreDoesNotCancelDeletion(days: Double) async throws {
         let folder = try await sharedFolder("F")
         try await mac.store.moveToTrash(folder.id)
         try await syncBoth()
         _ = try await phone.store.restore(folder.id)
-        mac.clock.advance(by: 10)
+        mac.clock.advance(by: days * Self.day)
         try await mac.store.deletePermanently(folder.id)
         try await cloud.sync(phone)
         try await cloud.sync(mac)

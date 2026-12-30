@@ -466,15 +466,17 @@ actor StubCloud {
         }
     }
 
-    /// Sends the next request of permanent deletions: all its records, or none when one is in conflict.
+    /// Sends the next request of permanent deletions. When a record is in conflict, nothing of an atomic request is
+    /// saved, and only the others of another one.
     func sendDeletion(
         _ device: Device, limit: Int = 200, losesResponse: Bool = false
     ) async throws -> DeletionRequest? {
         guard let request = try await device.store.nextDeletion(limit: limit) else { return nil }
         #expect(request.records.count <= limit)
-        guard request.records.allSatisfy({ $0.systemFields == systemFields($0.name) }) else { return request }
+        let accepted = request.records.filter { $0.systemFields == systemFields($0.name) }
+        guard !request.isAtomic || accepted.count == request.records.count else { return request }
         var confirmed: [String: Data] = [:]
-        for record in request.records {
+        for record in accepted {
             save(record.name, record.sealed, record.content ?? 0)
             confirmed[record.name] = fields(version)
         }

@@ -203,7 +203,8 @@ extension VaultStore {
         cipher: CatalogCipher
     ) -> Bool {
         guard let base = deletion.base(cipher), !remote.hasSameState(as: base) else { return false }
-        // Since when iCloud had it in the trash, itself or with a folder deleted together with it.
+        if deletion.isExpiration { return true }
+        // Whether iCloud had it in the trash, itself or with a folder deleted together with it.
         var trashedAt = base.trashedAt
         var visited: Set<FileID> = [base.id]
         var parent = base.parentID
@@ -212,8 +213,7 @@ extension VaultStore {
             else { break }
             (trashedAt, parent) = (entry.trashedAt, entry.parentID)
         }
-        guard let trashedAt, let deletedAt = deletion.tombstone.deletedAt else { return false }
-        if deletedAt.timeIntervalSince(trashedAt) >= Self.trashRetention { return true }
+        guard trashedAt != nil, let deletedAt = deletion.tombstone.deletedAt else { return false }
         let isRestored = remote.trashedAt == nil && (base.trashedAt != nil || remote.parentID != base.parentID)
         return isRestored && remote.modifiedAt > deletedAt
     }

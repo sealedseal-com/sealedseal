@@ -140,7 +140,12 @@ extension VaultStore {
                     let tombstone = StoredEntry(
                         recordName: stored.recordName, entry: stored.entry.tombstone(at: deletedAt))
                     try replace(tombstone, .delete, in: database, cipher: cipher)
-                    guard !keepsContent else { continue }
+                    guard !keepsContent else {
+                        try database.run(
+                            "UPDATE outbox SET chunk_count = 0 WHERE kind = 'entry' AND key = ?",
+                            [.text(stored.recordName)])
+                        continue
+                    }
                     // The deletion may still be cancelled, and iCloud does not send the thumbnail again.
                     try Self.forgetContent(of: stored.entry.id, keepsThumbnail: isSynchronized, in: database)
                 }
@@ -199,8 +204,9 @@ extension VaultStore {
 /// Tombstones, or folders that must be in the trash in iCloud before their content is deleted, for one request.
 public struct DeletionRequest: Sendable, Equatable {
     public let records: [OutgoingRecord]
-    /// The records must be saved all or none. When the server refuses them as too large, ask for a new request with
-    /// a smaller limit instead of dividing this one.
+    /// The records must be saved all or none, otherwise an item could stay without the folder it is in. True for every
+    /// request with tombstones. When the server refuses it as too large, ask for a new one with a smaller limit instead
+    /// of dividing this one.
     public let isAtomic: Bool
 }
 
@@ -213,6 +219,8 @@ struct WaitingDeletion {
     var baseSealed: Data?
     let systemFields: Data?
     var content: Int64?
+    /// Deleted by `expireTrash`, not by the user. In the outbox it is a number of chunks of 0.
+    let isExpiration: Bool
     /// A newer version from iCloud waits, so sending would only conflict.
     let isInInbox: Bool
 
@@ -246,7 +254,7 @@ extension VaultStore {
             .sorted { $0.key < $1.key }.map(\.value)
         guard let first = groups.first else { return nil }
         guard first.count <= limit else {
-            return DeletionRequest(records: try nextRecords(of: first, limit: limit, cipher: cipher), isAtomic: false)
+            return try nextPart(of: first, limit: limit, cipher: cipher)
         }
         var records: [OutgoingRecord] = []
         for group in groups {
@@ -257,9 +265,9 @@ extension VaultStore {
         return DeletionRequest(records: records.sorted { $0.name < $1.name }, isAtomic: true)
     }
 
-    private func nextRecords(
+    private func nextPart(
         of group: [WaitingDeletion], limit: Int, cipher: CatalogCipher
-    ) throws -> [OutgoingRecord] {
+    ) throws -> DeletionRequest {
         // The tree as iCloud has it. An item that is not there can only be counted where it was here.
         let bases = group.map { (deletion: $0, base: $0.base(cipher)) }
         let tree = CatalogIndex(
@@ -276,11 +284,14 @@ extension VaultStore {
                     sealed: try cipher.seal(folder, recordName: deletion.recordName),
                     content: Int(deletion.content ?? 1), systemFields: deletion.systemFields))
         }
-        guard visible.isEmpty else { return Array(visible.sorted { $0.name < $1.name }.prefix(limit)) }
+        guard visible.isEmpty else {
+            return DeletionRequest(
+                records: Array(visible.sorted { $0.name < $1.name }.prefix(limit)), isAtomic: false)
+        }
 
         let byDepth = group.map { (record: $0.record, depth: tree.ancestors(of: $0.tombstone.id).count) }
             .sorted { ($1.depth, $0.record.name) < ($0.depth, $1.record.name) }
-        return byDepth.prefix(limit).map(\.record)
+        return DeletionRequest(records: byDepth.prefix(limit).map(\.record), isAtomic: true)
     }
 
     /// To be called when the server has confirmed records of the request; those without `systemFields` stay waiting. What
@@ -391,7 +402,7 @@ extension VaultStore {
         let rows = try database.rows(
             """
             SELECT record_name, sequence, sealed, base_sealed, system_fields, cloud_content,
-                record_name IN (SELECT record_name FROM inbox)
+                record_name IN (SELECT record_name FROM inbox), chunk_count
             FROM outbox JOIN entries ON record_name = key WHERE kind = 'entry' AND operation = 'delete'
             """)
         var deletions: [FileID: WaitingDeletion] = [:]
@@ -404,7 +415,7 @@ extension VaultStore {
             deletions[tombstone.id] = WaitingDeletion(
                 recordName: name, tombstone: tombstone, sealed: sealed, sequence: sequence,
                 baseSealed: SyncStore.data(row[3]), systemFields: SyncStore.data(row[4]), content: content,
-                isInInbox: row[6] == .int(1))
+                isExpiration: row[7] == .int(0), isInInbox: row[6] == .int(1))
         }
         return deletions
     }

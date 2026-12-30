@@ -31,7 +31,7 @@ SQLite from the system, in the write-ahead log mode. Every commit is flushed to 
 | `contents` | A file whose content this device has or had | `file_id`, `chunk_count` (of the whole file), `uploaded` (safely in iCloud), `last_use` (a growing counter, not a time), `checked` (whether the confirmation in `uploaded` holds now), `release_when_uploaded`\* |
 | `chunks` | A chunk present on this device; goes with its row in `contents` | `file_id`, `idx`, `size` (sealed), `uploaded` (confirmed by iCloud), `verified` (0 for a chunk downloaded without the key, until it is checked) |
 | `pins` | A pinned file or folder, on this device only | `file_id` |
-| `outbox` | A change to send to iCloud. Content to upload is not here: it is what `contents` has with `uploaded` = 0 | `sequence`, `kind` (`header`, `entry`, `thumbnail`, `content`), `key`, `operation` (`save`, `delete`), `chunk_count` (of a file whose content is to be deleted from iCloud) |
+| `outbox` | A change to send to iCloud. Content to upload is not here: it is what `contents` has with `uploaded` = 0 | `sequence`, `kind` (`header`, `entry`, `thumbnail`, `content`), `key`, `operation` (`save`, `delete`), `chunk_count` (of a file whose content is to be deleted from iCloud; 0 for a waiting tombstone of an item that expired by itself) |
 | `inbox` | A sealed entry received from iCloud, waiting for the open vault | `record_name`, `system_fields` (null when the zone it came from was lost), `sealed`, `content` (as `cloud_content`) |
 | `downloads` | A file whose content waits to be downloaded | `sequence`, `file_id`, `chunk_count`, `chunk_size` (before sealing), `priority` (0 kept on this device, 1 opened, 2 playback) |
 
@@ -127,7 +127,7 @@ Somebody with access to the disk, but without the key, can see:
 - the number of entries, files and thumbnails, and the sizes of files, sealed entries and sealed thumbnails;
 - which random identifiers are pinned, uploaded or present on the device, and the order of their last use;
 - after the sync is set up, the identifier of the iCloud account, the zones, and which entries were sent or received;
-- which changes wait to be sent, which entries are waiting tombstones (in random order, so not what was deleted together), which files wait to be downloaded and how urgently, the size of their chunks, and the times the system keeps for the files;
+- which changes wait to be sent, which entries are waiting tombstones (in random order, so not what was deleted together) and which of them expired by themselves, which files wait to be downloaded and how urgently, the size of their chunks, and the times the system keeps for the files;
 - the header of the vault: its random identifier, the parameters and salt of the password derivation, and the vault key wrapped with the password and with the recovery key.
 
 Names, the folder structure, types, dates in the catalog, content and keys are not among it. No row connects an entry with its file identifier or says that it is a folder, but the rows of `entries` and `contents` are both in the order in which they were added, which hints at it: exactly for a single import, less so for many mixed with folders and changes from other devices. For a file with a thumbnail that was not sent yet, the `outbox` tells it exactly: the row of the thumbnail, named by the file, follows the one of the entry. `AcceptanceTests` search every file of a vault for names, samples of content and the vault key after an import, rename, trash and release.
