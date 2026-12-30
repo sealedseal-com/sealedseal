@@ -1,6 +1,8 @@
 # Spike: Face ID and delivery of files in a share extension
 
-**Status: prepared, waiting for the measurement.** The prototype has been built, signed and installed on an iPhone, but not started, so nothing below about real behavior is confirmed yet. It is Task 0 of the [plan of the share extension](../superpowers/plans/2026-12-30-share-extension.md); the first two questions decide about the whole design.
+**Status: measured in part, see [Results](#results).** Face ID works in the extension and Files and Photos hand files over in place, so the design of the [plan](../superpowers/plans/2026-12-30-share-extension.md) holds. Capture of the screen, `performExpiringActivity`, a swipe during the work, other apps, PDF and text [have not been measured](#not-measured).
+
+This was Task 0 of the plan. The questions:
 
 1. Can a share extension read a Keychain item of its app protected by `.biometryCurrentSet`, with the Face ID prompt in the share sheet, from different apps and repeatedly?
 2. How do Photos and Files hand over files: in place or as a copy, where, how fast, and does the copy disappear?
@@ -8,7 +10,7 @@
 4. How long can the extension go on after the sheet is closed, and does `performExpiringActivity` warn in time?
 5. Are capture of the screen and AirPlay visible to the extension?
 
-**Left out: cloning.** Whether files are cloned or copied between the App Group and the container of the app needs a registered App Group, and the owner wanted no more manual setup for the spike. It will be measured later with the real App IDs. The plan handles both outcomes: if cloning fails, taking a file over needs room for a second sealed copy.
+**Left out: cloning.** Whether files are cloned or copied between the App Group and the container of the app needs a registered App Group, and the owner wanted no more manual setup for the spike. It will be measured later with the real App IDs, for which the group is registered now. The plan handles both outcomes: if cloning fails, taking a file over needs room for a second sealed copy.
 
 ## What the prototype does
 
@@ -46,46 +48,62 @@ The app shows the same steps in Czech or English.
 
 ## Results
 
-Not measured yet.
+Measured by the owner on 30 December 2026 on an iPhone16,2 with iOS 27.2, in seven runs with one file each. Every sheet was closed with **Close** after the work had finished.
 
-| Source | Face ID | In place or copy, place | Delivered after | Copy gone | Original dates |
-| --- | --- | --- | --- | --- | --- |
-| Files: photo | | | | | |
-| Files: PDF | | | | | |
-| Files: text | | | | | |
-| Files: 2 GB | | | | | |
-| Photos: photo | | | | | |
-| Photos: video, about 2 GB | | | | | |
-| Photos: video only in iCloud | | | | | |
-| Another app | | | | | |
+**The same in all seven runs:**
 
-| Memory | Available before | Peak |
-| --- | --- | --- |
-| Start of the extension | | |
-| Encrypting 2 GB | | |
-| Thumbnail, 12 Mpx | | |
-| Thumbnail, 24 Mpx | | |
-| Thumbnail, 48 Mpx | | |
-| Thumbnail, PDF | | |
-| Thumbnail, video | | |
+- The key was read with Face ID in the share sheet, from Files and from Photos.
+- The file was delivered in place. There was no copy, and nothing was left in the `tmp` of the extension.
+- The original dates of creation and change were there.
+- The state of biometrics (`domainState`) was **different from the one the app sees**, although the key could be read.
 
-| Closing | Ran after closing | Warned after |
-| --- | --- | --- |
-| Without a request for time | | |
-| With `performExpiringActivity` | | |
-| By a swipe while encrypting | | |
+| Source | Size | Face ID, with the reaction of the user | Place | Delivered after |
+| --- | --- | --- | --- | --- |
+| Files: made-up photo, 12 Mpx | under 1 MB | 2.02 s | container of another app | 0.00 s |
+| Files: made-up photo, 24 Mpx | 1 MB | 1.45 s | container of another app | 0.00 s |
+| Files: made-up photo, 49 Mpx | 1 MB | 0.49 s | container of another app | 0.00 s |
+| Files: 2 GB of noise | 2048 MB | 1.32 s | container of another app | 0.01 s |
+| Photos: photo, 12 Mpx | 4 MB | 0.49 s | photo library | 0.00 s |
+| Photos: video | 48 MB | 1.30 s | photo library | 0.00 s |
+| Photos: video | 221 MB | 0.56 s | photo library | 0.00 s |
+
+**Memory.** At the start 11 to 24 MB were used and 196 to 209 MB available, so the limit was about 220 MB:
+
+| File | Encrypted in | Peak | Thumbnail in | Peak |
+| --- | --- | --- | --- | --- |
+| Made-up photo, 12 Mpx | 0.00 s | 12 MB | 0.08 s | 15 MB |
+| Made-up photo, 24 Mpx | 0.00 s | 12 MB | 0.10 s | 17 MB |
+| Made-up photo, 49 Mpx | 0.00 s | 17 MB | 0.11 s | 27 MB |
+| Photo from Photos, 12 Mpx | 0.01 s | 19 MB | 0.03 s | 19 MB |
+| Video, 48 MB | 0.10 s | 26 MB | 0.04 s | 17 MB |
+| Video, 221 MB | 0.76 s | 28 MB | 0.02 s | 18 MB |
+| 2 GB of noise | 11.45 s | **44 MB** | failed as expected | 25 MB |
+
+**Time after closing,** without a request for time: 4, 6, 20, 63, 80 and 123 s, and once it was still running when the measurement ended after 180 s.
 
 | Capture | `sceneCaptureState` | `isCaptured` | Sound to AirPlay |
 | --- | --- | --- | --- |
-| Nothing | | | |
-| Screen recording | | | |
-| AirPlay mirroring | | | |
+| Nothing (all runs) | `inactive` | `false` | no |
+| Screen recording | not measured | not measured | not measured |
+| AirPlay mirroring | not measured | not measured | not measured |
 
-## How the results decide
+### Consequences
 
-- **Face ID fails in the extension:** stop. The plan has a fallback without Face ID that needs a new approval by the owner.
-- **Large files come as copies:** the exception approved by the owner covers them. A copy that stays after reading would need another decision.
-- **Thumbnails go over the limit:** the extension skips them and the app makes them later (Task 6 of the plan).
+- **The existing Keychain item is enough.** The fallback without Face ID is not needed.
+- **The extension must not compare the state of biometrics,** and must never change or delete the key or its stored state because of it.
+- **Nothing may rely on the time after closing.** The sheet stays open until a file is finished, and an unfinished one is never marked as ready.
+- **Memory is enough** for encryption and for the thumbnails that were measured. This says nothing about other formats or a large PDF.
+
+### Not measured
+
+No conclusion can be drawn about these:
+
+- a delivery as a copy, and whether such a copy disappears: it never happened;
+- a video only in iCloud: the 221 MB one was meant to be, but it was delivered at once, so it probably was not; and a video of about 2 GB from Photos;
+- closing with `performExpiringActivity`, so neither the time it gives nor its warning;
+- closing by a swipe during the encryption;
+- a screen recording and AirPlay;
+- another app such as Mail, a PDF and a text file.
 
 ## Limits
 
