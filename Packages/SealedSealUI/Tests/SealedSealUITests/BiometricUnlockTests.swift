@@ -146,9 +146,7 @@ import SwiftUI
 
     /// iPhone and iPad follow the same rules as the Mac: the prompt waits for a sign of the user and comes only once.
     @Test func asksAfterInactivityWithFirstActivity() async throws {
-        let name = "SealedSealTests-\(UUID().uuidString)"
-        defer { UserDefaults.standard.removePersistentDomain(forName: name) }
-        let defaults = try #require(UserDefaults(suiteName: name))
+        let defaults = MemoryDefaults()
         let model = await newModel()
         let clock = Clock()
         let background = BackgroundLock(model: model, defaults: defaults, minute: .seconds(60), now: { clock.now })
@@ -344,9 +342,7 @@ import SwiftUI
         try await OffscreenRenderer.render(RootView(model: model), named: "biometrics-2-lost", size: size)
         try await unlockWithPassword(model)
         await model.keys.refreshBiometrics()
-        let name = "SealedSealTests-\(UUID().uuidString)"
-        defer { UserDefaults.standard.removePersistentDomain(forName: name) }
-        let autoLock = AutoLock(defaults: try #require(UserDefaults(suiteName: name))) {}
+        let autoLock = AutoLock(defaults: MemoryDefaults()) {}
         let settings = SettingsView(model: model, autoLock: autoLock)
         try await OffscreenRenderer.render(settings, named: "biometrics-3-settings", size: size)
         model.keys.setBiometrics(true)

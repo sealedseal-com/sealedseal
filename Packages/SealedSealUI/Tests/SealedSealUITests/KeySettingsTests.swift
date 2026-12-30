@@ -278,11 +278,9 @@ import Testing
 
     /// Leaving the app while the key is being created or before it is written down must not lose it.
     @Test func newRecoveryKeySurvivesBackground() async throws {
-        let name = "SealedSealTests-\(UUID().uuidString)"
-        defer { UserDefaults.standard.removePersistentDomain(forName: name) }
         let service = InMemoryVaultService(password: password)
         let model = try await unlockedModel(service)
-        let lock = BackgroundLock(model: model, defaults: try #require(UserDefaults(suiteName: name)))
+        let lock = BackgroundLock(model: model, defaults: MemoryDefaults())
         model.openSettings()
         let form = try recoveryKeyForm(model.keys)
         await form.submit()
@@ -306,9 +304,7 @@ struct SettingsRenderings {
         await service.damageRecoveryPart()
         let model = AppModel(service: service)
         await model.start()
-        let name = "SealedSealTests-\(UUID().uuidString)"
-        defer { UserDefaults.standard.removePersistentDomain(forName: name) }
-        let defaults = try #require(UserDefaults(suiteName: name))
+        let defaults = MemoryDefaults()
         let view = SettingsView(model: model, autoLock: AutoLock(defaults: defaults, onExpire: {}))
         func render(_ name: String) async throws {
             try await OffscreenRenderer.render(view, named: name, size: CGSize(width: 460, height: 640))

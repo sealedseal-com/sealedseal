@@ -11,13 +11,10 @@ import Testing
     private let password = "correct horse battery"
     private let place = TemporaryPlace()
     private let keyStore = FakeKeyStore()
-    private let suiteName = "SealedSealVaultTests-\(UUID().uuidString)"
-
-    deinit { UserDefaults.standard.removePersistentDomain(forName: suiteName) }
+    private let defaults = MemoryDefaults()
 
     private func service(at root: URL? = nil) throws -> StoredVaultService {
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
-        return StoredVaultService(
+        StoredVaultService(
             root: root ?? place.root, hasher: FastHasher(),
             biometrics: BiometricKeys(store: keyStore, defaults: defaults))
     }
@@ -250,7 +247,7 @@ import Testing
         try await service.unlockWithBiometrics(reason: "r")
         let key = try #require(keyStore.keys.values.first)
         for (name, data) in try place.contents() { #expect(data.range(of: key.rawBytes) == nil, "\(name)") }
-        let defaults = try #require(UserDefaults(suiteName: suiteName)?.dictionary(forKey: BiometricKeys.defaultsKey))
+        let defaults = try #require(defaults.dictionary(forKey: BiometricKeys.defaultsKey))
         #expect(defaults.values.map { $0 as? Data } == [Data([1])])
     }
 }
