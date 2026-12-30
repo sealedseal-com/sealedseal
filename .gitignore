@@ -24,6 +24,7 @@ Packages/*/.swiftpm/
 # Secrets and local configuration
 *.p12
 *.mobileprovision
+*.provisionprofile
 *.xcconfig.local
 Config/Local.xcconfig
 .env

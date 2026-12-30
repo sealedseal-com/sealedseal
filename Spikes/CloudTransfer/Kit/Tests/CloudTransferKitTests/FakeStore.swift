@@ -7,6 +7,7 @@ import Synchronization
 actor FakeStore: CloudStore {
     var chunks: [String: Data] = [:]
     var manifest: TransferPlan?
+    var testSet: TestSet?
     var records: [RecordKind: [SmallRecord]] = [:]
     private var positions: [RecordKind: [String: Int]] = [:]
     /// Names in the order of successful saves; a repeated name means repeated work.
@@ -55,6 +56,8 @@ actor FakeStore: CloudStore {
         try failIfPrepared("manifest")
         manifest = plan
     }
+
+    func saveTestSet(_ set: TestSet) async throws { testSet = set }
 
     func saveRecords(_ new: [SmallRecord], kind: RecordKind) async throws {
         try failIfPrepared(kind.rawValue)

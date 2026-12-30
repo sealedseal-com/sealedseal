@@ -6,14 +6,15 @@ import CloudTransferKit
 struct CloudKitStore: CloudStore {
     private static let transferZone = CKRecordZone.ID(zoneName: "SpikeTransfer")
     private static let manifestID = CKRecord.ID(recordName: "manifest", zoneID: transferZone)
+    private static let testSetID = CKRecord.ID(recordName: "test-set", zoneID: transferZone)
     private static let allZones = [transferZone] + RecordKind.allCases.map(zone)
 
     private let container: CKContainer
 
-    /// `CKContainer` stops the app when the identifier is not in its entitlements, hence the check for the placeholder.
+    /// `CKContainer` stops the app when the identifier is not in its entitlements. A build without a team has none.
     init?() {
         guard let identifier = Bundle.main.object(forInfoDictionaryKey: "CloudContainer") as? String,
-            identifier.hasPrefix("iCloud."), !identifier.hasPrefix("iCloud.com.example.")
+            let team = Bundle.main.object(forInfoDictionaryKey: "SigningTeam") as? String, !team.isEmpty
         else { return nil }
         container = CKContainer(identifier: identifier)
     }
@@ -83,18 +84,26 @@ struct CloudKitStore: CloudStore {
         }
     }
 
-    func saveManifest(_ plan: TransferPlan) async throws {
-        let record = CKRecord(recordType: "SpikeManifest", recordID: Self.manifestID)
-        do { record["data"] = try JSONEncoder().encode(plan) } catch { throw StoreError.permanent("\(error)") }
+    func saveManifest(_ plan: TransferPlan) async throws { try await saveJSON(plan, Self.manifestID) }
+
+    /// The last completed upload.
+    func loadManifest() async throws -> TransferPlan { try await loadJSON(Self.manifestID) }
+
+    func saveTestSet(_ set: TestSet) async throws { try await saveJSON(set, Self.testSetID) }
+
+    func loadTestSet() async throws -> TestSet { try await loadJSON(Self.testSetID) }
+
+    private func saveJSON(_ value: some Encodable, _ id: CKRecord.ID) async throws {
+        let record = CKRecord(recordType: "SpikeManifest", recordID: id)
+        do { record["data"] = try JSONEncoder().encode(value) } catch { throw StoreError.permanent("\(error)") }
         try await save([record])
     }
 
-    /// The last completed upload.
-    func loadManifest() async throws -> TransferPlan {
-        guard let data = try await load(Self.manifestID)["data"] as? Data,
-            let plan = try? JSONDecoder().decode(TransferPlan.self, from: data)
-        else { throw StoreError.permanent("unreadable manifest") }
-        return plan
+    private func loadJSON<Value: Decodable>(_ id: CKRecord.ID) async throws -> Value {
+        guard let data = try await load(id)["data"] as? Data,
+            let value = try? JSONDecoder().decode(Value.self, from: data)
+        else { throw StoreError.permanent("unreadable \(id.recordName)") }
+        return value
     }
 
     // MARK: Catalog
