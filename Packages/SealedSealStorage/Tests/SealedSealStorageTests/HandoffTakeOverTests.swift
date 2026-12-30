@@ -1,5 +1,6 @@
 import Foundation
 import SealedSealCore
+import Synchronization
 import Testing
 
 @testable import SealedSealStorage
@@ -162,6 +163,38 @@ import Testing
         #expect(try await takeOver(store) == HandoffReport())
         #expect(try await store.children(of: nil).isEmpty)
         #expect(state.handoff.names(in: "ready").isEmpty)
+    }
+
+    /// While one call copies the chunk, another one takes the file over, and the user deletes it.
+    @Test(arguments: [true, false]) func overlappingCallsAddFileOnce(isDeleted: Bool) async throws {
+        try await state.handOver("a.txt", content.prefix(100))
+        let fileSystem = FaultyFileSystem()
+        let store = try state.vault.open(fileSystem: fileSystem)
+        let container = state.handoff.container
+        let done = DispatchSemaphore(value: 0)
+        let isDone = Mutex(false)
+        fileSystem.afterClone.withLock {
+            $0 = {
+                Task.detached {
+                    do {
+                        let entry = try #require(try await store.takeOverHandoff(from: container).added.first)
+                        if isDeleted {
+                            try await store.moveToTrash(entry.id)
+                            try await store.deletePermanently(entry.id)
+                        }
+                        isDone.withLock { $0 = true }
+                    } catch {
+                        Issue.record(error)
+                    }
+                    done.signal()
+                }
+                _ = done.wait(timeout: .now() + 60)
+            }
+        }
+        #expect(try await takeOver(store) == HandoffReport())
+        #expect(isDone.withLock { $0 })
+        #expect(try await store.children(of: nil).count == (isDeleted ? 0 : 1))
+        #expect(try state.vault.names(in: "staging").isEmpty)
     }
 
     @Test func fullDiskKeepsHandoff() async throws {

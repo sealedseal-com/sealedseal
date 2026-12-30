@@ -70,8 +70,8 @@ extension VaultStore {
         let staging = try openDatabase().transaction { try chunks.makeStaging() }
         do {
             try await copyChunks(from: HandoffFolder.chunks(in: item), sizes: chunkSizes, to: staging)
-            // Another call may have been quicker.
-            guard try !isInVault(entry.id) else {
+            // Another call may have been quicker, and the file may be deleted already. No suspension until the commit.
+            guard try !isInVault(entry.id), try !deletedFiles().contains(entry.id) else {
                 chunks.discard(staging)
                 return nil
             }
