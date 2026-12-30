@@ -13,6 +13,10 @@ public enum VaultError: Error, Equatable, Sendable {
     case locked
     /// The screen or audio is shared, so the vault does not open.
     case sharing
+    /// Biometrics are off, or this device cannot use them now.
+    case biometricsUnavailable
+    case biometricsCancelled, biometricsNotRecognized
+    case biometricKeyLost(BiometricLoss)
     case diskFull
     case unsupportedType, notARegularFile, sourceUnreadable, sourceChanged
     case itemNotFound, notAFolder, invalidName, wouldCreateCycle
@@ -36,6 +40,16 @@ public enum VaultError: Error, Equatable, Sendable {
         case .locked: .error("The vault is locked.")
         case .sharing:
             .error("The vault does not open while the screen or audio is shared. Stop sharing and try again.")
+        case .biometricsUnavailable:
+            .error("Touch ID or Face ID cannot be used now. Use the password.")
+        case .biometricsCancelled: .error("Unlocking with Touch ID or Face ID was cancelled.")
+        case .biometricsNotRecognized: .error("You were not recognized. Try again or use the password.")
+        case .biometricKeyLost(.enrollmentChanged):
+            .error("The fingerprints or the face on this device have changed. Unlock with the password.")
+        case .biometricKeyLost(.passcodeRemoved):
+            .error("The passcode of this device was removed. Unlock with the password.")
+        case .biometricKeyLost(.keyMissing):
+            .error("The key for Touch ID or Face ID is no longer on this device. Unlock with the password.")
         case .diskFull: .error("There is not enough free space on this device. Free some space and try again.")
         case .unsupportedType:
             .error("This file type is not supported. You can import JPG, HEIC, MP4, MOV, PDF and TXT files.")
