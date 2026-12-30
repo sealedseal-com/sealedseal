@@ -39,8 +39,10 @@ struct PhoneSettingsView: View {
                     SettingsSection(title: .settings("Password and recovery key")) {
                         KeySettingsActions(keys: model.keys)
                     }
+                    SyncSection(sync: model.sync)
                     languageSection
                 }
+                .task(id: model.sync.isUnlocked) { await model.sync.refresh() }
                 .frame(maxWidth: 440, alignment: .leading)
                 .padding(24)
                 .frame(maxWidth: .infinity)

@@ -65,6 +65,9 @@ actor HookedVault: VaultService {
         try await vault.joinVault(recoveryKey: recoveryKey, newPassword: newPassword)
     }
     func startSync() async throws { try await vault.startSync() }
+    func syncNow() async throws { try await vault.syncNow() }
+    func keepsEverythingOnDevice() async -> Bool { await vault.keepsEverythingOnDevice() }
+    func setKeepsEverythingOnDevice(_ keeps: Bool) async throws { try await vault.setKeepsEverythingOnDevice(keeps) }
     nonisolated var syncStates: AsyncStream<SyncState> { vault.syncStates }
     func needsNewRecoveryKey() async throws -> Bool { try await vault.needsNewRecoveryKey() }
     func biometricStatus() async throws -> BiometricStatus { try await vault.biometricStatus() }

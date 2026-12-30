@@ -39,6 +39,7 @@ public final class AppModel {
     public let service: any VaultService
     /// The part of the settings about the password and the recovery key.
     public let keys: KeySettingsModel
+    let sync: SyncModel
     /// Locks after inactivity; the app sets it when it starts. Call its `registerActivity` for a use of the app that is
     /// not an event of the system.
     public var autoLock: AutoLock? {
@@ -69,6 +70,10 @@ public final class AppModel {
         self.sharing = sharing
         gate = VaultGate(service: service) { sharing.refresh() }
         keys = KeySettingsModel(service: service, clipboard: clipboard)
+        sync = SyncModel(service: service)
+        sync.onCatalogChange = { [weak self] in
+            if case .unlocked(let browser) = self?.phase { await browser.reload() }
+        }
         sharing.start { [weak self] in self?.beginLocking() }
     }
 
@@ -118,6 +123,7 @@ public final class AppModel {
         // Locking a locked vault again, for example in the background, must not allow another prompt.
         if case .unlocked = phase { mayAskByItself = !isByHand }
         keys.vaultDidLock()
+        sync.vaultDidLock()
         isShowingSettings = false
         switch phase {
         case .unlocked(let browser):
@@ -235,6 +241,7 @@ public final class AppModel {
         unreportedFileCount = 0
         phase = .unlocked(browser)
         keys.vaultDidOpen()
+        sync.vaultDidOpen()
         // The vault can be opened without an event that counts as activity, for example with VoiceOver.
         autoLock?.registerActivity()
     }

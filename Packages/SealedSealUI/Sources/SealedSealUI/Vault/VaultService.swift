@@ -7,7 +7,7 @@ import SealedSealCore
 /// Methods throw `VaultError`. Only `importFile` can be cancelled: it then throws `CancellationError`. The other
 /// methods ignore the cancellation of the calling task, so a change either happens or throws a `VaultError`.
 /// Everything except `vaultExists`, `createVault`, the `unlock` methods, `biometricStatus`, `lock`, `cloudVault`, the
-/// `joinVault` methods and `syncStates` throws `VaultError.locked` while the vault is locked. A folder of `nil` is the top level of the vault.
+/// `joinVault` methods, `keepsEverythingOnDevice` and `syncStates` throws `VaultError.locked` while the vault is locked. A folder of `nil` is the top level of the vault.
 public protocol VaultService: Sendable {
     // MARK: Setup and lock
 
@@ -42,6 +42,13 @@ public protocol VaultService: Sendable {
     /// When the account already has another vault, nothing is sent and `syncStates` says so. Does nothing for a vault that
     /// is already synchronized.
     func startSync() async throws
+    /// Synchronizes now and waits for it. A full storage of iCloud is tried again too. Does nothing for a vault that is
+    /// not synchronized.
+    func syncNow() async throws
+    /// Whether the content of all files stays on this device. On until it is turned off; remembered on this device.
+    func keepsEverythingOnDevice() async -> Bool
+    /// Turned off, the content that is safely in iCloud follows `CacheLimit.mac`. After an error nothing changes.
+    func setKeepsEverythingOnDevice(_ keeps: Bool) async throws
     /// Every use starts with the current state. A slow reader gets only the newest one.
     nonisolated var syncStates: AsyncStream<SyncState> { get }
 

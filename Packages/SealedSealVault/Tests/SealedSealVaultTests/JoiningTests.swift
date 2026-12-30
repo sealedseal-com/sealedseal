@@ -213,6 +213,19 @@ private struct UploadedVault {
         #expect(try await phone.names() == ["Mine"])
     }
 
+    @Test func fullStorageIsTriedAgainAtOnce() async throws {
+        let mac = try await uploadedVault().mac
+        await cloud.setQuota(0)
+        _ = try await mac.service.createFolder(named: "Waiting", in: nil)
+        await mac.sync()
+        await mac.waitForState { $0.pause == .storageFull }
+        await cloud.setQuota(nil)
+        try await mac.service.syncNow()
+        await mac.waitForState { $0.pause == nil && $0.waitingChanges == 0 }
+        await mac.service.lock()
+        await #expect(throws: VaultError.locked) { try await mac.service.syncNow() }
+    }
+
     // MARK: Keys
 
     /// Until a change can reach all devices (#134).

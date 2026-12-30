@@ -17,10 +17,15 @@ public actor StoredVaultService: VaultService {
 
     /// Without iCloud everything must stay on the device, so the limit of the cache is not used.
     static let defaultConfiguration = StorageConfiguration(cacheLimitBytes: .max, keepEverythingLocal: true)
+    private static let limitedConfiguration = StorageConfiguration(
+        cacheLimitBytes: CacheLimit.mac, keepEverythingLocal: false)
+    static let keepsEverythingKey = "keepsEverythingOnDevice"
 
     private let root: URL
     private let hasher: any PasswordHashing
-    private let configuration: StorageConfiguration
+    private var configuration: StorageConfiguration
+    /// `UserDefaults` is safe to use from any thread.
+    private nonisolated(unsafe) let defaults: UserDefaults
     private let biometrics: BiometricKeys?
     /// The open prompt, so that a lock can close it.
     private var keyRequest: (any BiometricKeyRequest)?
@@ -44,18 +49,22 @@ public actor StoredVaultService: VaultService {
     /// device.
     public init(
         root: URL = StoredVaultService.defaultLocation, hasher: any PasswordHashing = Argon2idHasher(),
-        biometrics: BiometricKeys? = nil, cloud: (any CloudDatabase)? = nil
+        biometrics: BiometricKeys? = nil, cloud: (any CloudDatabase)? = nil, defaults: UserDefaults = .standard
     ) {
+        let keepsEverything = defaults.object(forKey: Self.keepsEverythingKey) as? Bool ?? true
         self.init(
-            root: root, hasher: hasher, configuration: Self.defaultConfiguration, biometrics: biometrics, cloud: cloud)
+            root: root, hasher: hasher,
+            configuration: keepsEverything ? Self.defaultConfiguration : Self.limitedConfiguration,
+            biometrics: biometrics, cloud: cloud, defaults: defaults)
     }
 
     /// For tests of another configuration.
     init(
         root: URL, hasher: any PasswordHashing, configuration: StorageConfiguration, biometrics: BiometricKeys? = nil,
-        cloud: (any CloudDatabase)? = nil
+        cloud: (any CloudDatabase)? = nil, defaults: UserDefaults = .standard
     ) {
         self.root = root
+        self.defaults = defaults
         self.hasher = hasher
         self.configuration = configuration
         self.biometrics = biometrics
@@ -508,5 +517,25 @@ public actor StoredVaultService: VaultService {
         if folderLock == nil { folderLock = try FolderLock(root) }
         guard folderLock != nil else { return nil }
         return try VaultStore.storedHeader(at: root)
+    }
+}
+
+extension StoredVaultService {
+    public func syncNow() async throws {
+        _ = try openStore()
+        await engine?.syncNow()
+    }
+
+    public func keepsEverythingOnDevice() -> Bool { configuration.keepEverythingLocal }
+
+    public func setKeepsEverythingOnDevice(_ keeps: Bool) async throws {
+        let store = try openStore()
+        let (old, new) = (configuration, keeps ? Self.defaultConfiguration : Self.limitedConfiguration)
+        do { try await store.setConfiguration(new) } catch {
+            try? await store.setConfiguration(old)
+            throw VaultError(mapping: error)
+        }
+        configuration = new
+        defaults.set(keeps, forKey: Self.keepsEverythingKey)
     }
 }

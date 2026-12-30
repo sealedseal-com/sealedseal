@@ -33,6 +33,9 @@ public actor InMemoryVaultService: VaultService {
     /// How many prompts have appeared.
     public private(set) var promptCount = 0
 
+    /// How many times `syncNow` was called.
+    public private(set) var syncCount = 0
+    private var isKeepingEverything = true
     private var cloudState = CloudVaultState.noAccount
     private var cloudKeys: (password: String?, recoveryKey: RecoveryKeyCode?)
     private let syncing = Mutex((state: SyncState(), watchers: [AsyncStream<SyncState>.Continuation]()))
@@ -79,6 +82,8 @@ public actor InMemoryVaultService: VaultService {
         cloudState = state
         cloudKeys = (password, recoveryKey)
     }
+
+    public var isSyncing: Bool { syncing.withLock { $0.state.phase != .off } }
 
     public nonisolated func setSyncState(_ state: SyncState) {
         syncing.withLock {
@@ -511,6 +516,19 @@ extension InMemoryVaultService {
         try failIfAsked(.cloud)
         guard cloudState != .noAccount else { throw VaultError.noCloudAccount }
         startSyncing()
+    }
+
+    public func syncNow() throws {
+        try checkUnlocked()
+        syncCount += 1
+    }
+
+    public func keepsEverythingOnDevice() -> Bool { isKeepingEverything }
+
+    public func setKeepsEverythingOnDevice(_ keeps: Bool) throws {
+        try checkUnlocked()
+        try failIfAsked(.cloud)
+        isKeepingEverything = keeps
     }
 
     public nonisolated var syncStates: AsyncStream<SyncState> {
