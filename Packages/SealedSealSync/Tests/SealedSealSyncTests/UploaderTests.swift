@@ -88,8 +88,8 @@ struct UploaderTests {
         await cloud.fail(.afterStoring(.offline), at: await cloud.calls.count + 6)
         await interrupted.sync()
         #expect(await cloud.records(in: .chunks).count == 1)
-        try await interrupted.vault.release(file.id)
-        #expect(try await interrupted.vault.status(of: file.id).state == .onDevice)
+        await #expect(throws: StorageError.notInCloudYet(files: 1)) { try await interrupted.vault.release(file.id) }
+        #expect(try await interrupted.vault.status(of: file.id).state == .waitingForUpload)
         #expect(try await isWaiting(file, on: interrupted))
         #expect(await cloud.contents().values.first == 0)
         await interrupted.close()
@@ -241,8 +241,8 @@ struct UploaderTests {
         await mac.sync()
         #expect(await cloud.contents().values.first == 1)
         #expect(try await isWaiting(file, on: mac))
-        try await mac.vault.release(file.id)
-        #expect(try await mac.vault.status(of: file.id).state == .onDevice)
+        await #expect(throws: StorageError.notInCloudYet(files: 1)) { try await mac.vault.release(file.id) }
+        #expect(try await mac.vault.status(of: file.id).state == .waitingForUpload)
 
         await cloud.setAfterCall(nil)
         await mac.sync()
