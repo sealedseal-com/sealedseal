@@ -6,16 +6,18 @@
 #   --ad-hoc        sign without an identity; such a build is only for this Mac
 #   --label <text>  pre-release label added to the file name
 #
-# Environment (the first two can also be set in the ignored Config/Local.xcconfig):
+# Environment (all of them can also be set in the ignored Config/Local.xcconfig):
 #   DEVELOPER_ID_IDENTITY  name (or its beginning) or SHA-1 hash of a Developer ID Application identity
+#   PROVISIONING_PROFILE   file with a Developer ID profile of the app; without it Touch ID is not offered in the app
 #   NOTARY_PROFILE         keychain profile of notarytool; without it the app is not notarized
 #
-# The output never contains the name, the hash or the team of the identity.
+# The output never contains the name, the hash or the team of the identity, nor the profile or its path.
 set -Eeuo pipefail
 cd "$(dirname "$0")/.."
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 
 NAME=SealedSeal
+BUNDLE_ID=com.sealedseal.app
 MINIMUM_SYSTEM=26.0
 OUT=build/package
 DERIVED="$OUT/DerivedData"
@@ -23,6 +25,7 @@ STAGE="$OUT/stage"
 APP="$STAGE/$NAME.app"
 ENTITLEMENTS=Apps/SealedSeal-macOS/SealedSeal.entitlements
 # Everything the signed app may have; a new entitlement must be added here on purpose.
+# With a provisioning profile also the two that are added below.
 EXPECTED_ENTITLEMENTS='{"com.apple.security.app-sandbox":true,"com.apple.security.files.user-selected.read-write":true}'
 
 fail() { echo "error: $*" >&2; exit 1; }
@@ -83,6 +86,44 @@ Config/Local.xcconfig, for example to \"Developer ID Application\". For a build 
   TIMESTAMP=--timestamp
 fi
 
+# --- Provisioning profile ---
+
+# Holds the readable profile and the entitlements with the team, both outside the repository.
+PRIVATE=$(mktemp -d)
+trap 'rm -rf "$PRIVATE"' EXIT
+TEAM=
+
+# The Keychain accepts only an app whose identifier is confirmed by an embedded profile. A mistake here would show only
+# as an app that macOS refuses to start, so everything is checked before the build.
+read_profile() {
+  local plist="$PRIVATE/profile.plist" index hash found=no
+  [ -f "$PROFILE" ] || fail "PROVISIONING_PROFILE is not a file"
+  security cms -D -i "$PROFILE" -o "$plist" 2>/dev/null || fail "the provisioning profile cannot be read"
+  TEAM=$(plutil -extract TeamIdentifier.0 raw "$plist" 2>/dev/null) || fail "the provisioning profile has no team"
+  [[ "$TEAM" =~ ^[A-Z0-9]{10}$ ]] || fail "the provisioning profile has an unexpected team"
+  [ "$(plutil -extract ProvisionsAllDevices raw "$plist" 2>/dev/null)" = true ] ||
+    fail "the provisioning profile is not for distribution with a Developer ID"
+  [[ "$(date -u +%Y-%m-%dT%H:%M:%SZ)" < "$(plutil -extract ExpirationDate raw "$plist")" ]] ||
+    fail "the provisioning profile has expired"
+  plutil -extract Entitlements json -o - "$plist" | jq -e --arg team "$TEAM" --arg app "$TEAM.$BUNDLE_ID" \
+    '."com.apple.application-identifier" == $app and
+      (."keychain-access-groups" // [] | any(. == $app or . == $team + ".*"))' >/dev/null ||
+    fail "the provisioning profile does not allow the identifier or the Keychain group of $BUNDLE_ID"
+  for ((index = 0; index < $(plutil -extract DeveloperCertificates raw "$plist"); index++)); do
+    hash=$(plutil -extract "DeveloperCertificates.$index" raw "$plist" | base64 -d | shasum -a 1)
+    [ "$(echo "${hash:0:40}" | tr a-f A-F)" != "$IDENTITY" ] || found=yes
+  done
+  [ "$found" = yes ] || fail "the provisioning profile does not contain the certificate of the signing identity"
+}
+
+PROFILE=$(setting PROVISIONING_PROFILE)
+if [ "$AD_HOC" = yes ]; then
+  PROFILE=
+elif [ -n "$PROFILE" ]; then
+  read_profile
+fi
+[ -n "$PROFILE" ] || echo "note: without a provisioning profile; the app will not offer Touch ID"
+
 # codesign hangs while macOS asks for permission to use the key, hence the limit of 2 minutes, never repeated.
 # Other failures are tried 3 times, because the timestamp service of Apple is sometimes unavailable.
 sign() {
@@ -120,6 +161,18 @@ strip -S "$APP/Contents/MacOS/$NAME"
 # The app is one executable with resources. Nested code would have to be signed first, from the inside out.
 NESTED=$(find "$APP/Contents" -type f ! -path "$APP/Contents/MacOS/$NAME" -exec file {} + | grep Mach-O || true)
 [ -z "$NESTED" ] || fail "the app contains nested code, which this script does not sign yet: $NESTED"
+
+if [ -n "$PROFILE" ]; then
+  [ "$(plutil -extract CFBundleIdentifier raw "$APP/Contents/Info.plist")" = "$BUNDLE_ID" ] || fail "wrong bundle identifier"
+  cp -X "$PROFILE" "$APP/Contents/embedded.provisionprofile"
+  chmod 644 "$APP/Contents/embedded.provisionprofile"
+  cp "$ENTITLEMENTS" "$PRIVATE/app.entitlements"
+  ENTITLEMENTS="$PRIVATE/app.entitlements"
+  /usr/libexec/PlistBuddy -c "Add :com.apple.application-identifier string $TEAM.$BUNDLE_ID" \
+    -c "Add :keychain-access-groups array" -c "Add :keychain-access-groups:0 string $TEAM.$BUNDLE_ID" "$ENTITLEMENTS"
+  EXPECTED_ENTITLEMENTS=$(jq -cS --arg app "$TEAM.$BUNDLE_ID" \
+    '. + {"com.apple.application-identifier": $app, "keychain-access-groups": [$app]}' <(echo "$EXPECTED_ENTITLEMENTS"))
+fi
 
 sign --options runtime --entitlements "$ENTITLEMENTS" "$APP"
 
@@ -159,6 +212,7 @@ MOUNT=$(mktemp -d)
 cleanup() {
   detach_image -force || echo "warning: $DMG is still attached" >&2
   rmdir "$MOUNT" 2>/dev/null || true
+  rm -rf "$PRIVATE"
 }
 trap cleanup EXIT
 
@@ -203,8 +257,18 @@ fi
 ok "hardened runtime"
 
 ACTUAL=$(codesign -d --entitlements - --xml "$PACKED" 2>/dev/null | plutil -convert json -o - - | jq -cS .)
-[ "$ACTUAL" = "$EXPECTED_ENTITLEMENTS" ] || fail "unexpected entitlements: $ACTUAL"
-ok "entitlements are only the sandbox and user-selected files, none for debugging"
+[ "$ACTUAL" = "$EXPECTED_ENTITLEMENTS" ] || fail "unexpected entitlements: ${ACTUAL//${TEAM:-no team}/TEAM}"
+ok "entitlements are only the sandbox and user-selected files${PROFILE:+, the identifier and the Keychain group}, none for debugging"
+
+EMBEDDED="$PACKED/Contents/embedded.provisionprofile"
+if [ -n "$PROFILE" ]; then
+  cmp -s "$PROFILE" "$EMBEDDED" || fail "the provisioning profile is not embedded"
+  [ "$(codesign -d --verbose=2 "$PACKED" 2>&1 | sed -n 's/^TeamIdentifier=//p')" = "$TEAM" ] ||
+    fail "the signature and the provisioning profile have different teams"
+  ok "the provisioning profile is embedded and allows the entitlements"
+else
+  [ ! -e "$EMBEDDED" ] || fail "unexpected provisioning profile"
+fi
 
 [ "$(plutil -extract CFBundleVersion raw "$PLIST")" = "$BUILD" ] || fail "wrong build number"
 ok "version $VERSION, build $BUILD"

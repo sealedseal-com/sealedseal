@@ -18,6 +18,8 @@ public final class PhoneLockMonitor: NSObject {
     public func start() {
         guard !isStarted else { return }
         isStarted = true
+        // Until the first window is active; the system would refuse a prompt for Face ID before that.
+        model.isCovered = true
         for (name, selector) in [
             (UIScene.willDeactivateNotification, #selector(deactivate)),
             (UIScene.didEnterBackgroundNotification, #selector(enterBackground)),

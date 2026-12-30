@@ -22,7 +22,12 @@ public final class AppModel {
     /// Whether the settings of iPhone and iPad take the place of the main window. The Mac has a window for them.
     private(set) var isShowingSettings = false
     /// Whether the content of the window is hidden because the app is not active.
-    public internal(set) var isCovered = false
+    public internal(set) var isCovered = false {
+        didSet { if oldValue, !isCovered { userDidReturn() } }
+    }
+    /// Whether the locked screen may show the prompt for biometrics without a button: once after a start or a lock,
+    /// but not after a lock by hand.
+    @ObservationIgnored private var mayAskByItself = true
     public let service: any VaultService
     /// The part of the settings about the password and the recovery key.
     public let keys: KeySettingsModel
@@ -48,7 +53,12 @@ public final class AppModel {
         }
         phase = .loading
         do {
-            if try await service.vaultExists() { showLocked() } else { showSetup() }
+            if try await service.vaultExists() {
+                showLocked()
+                userDidReturn()
+            } else {
+                showSetup()
+            }
         } catch {
             phase = .failed(VaultError(error))
         }
@@ -63,8 +73,9 @@ public final class AppModel {
     /// Typed passwords and recovery keys are dropped too. Only a new recovery key stays on the screen until the user
     /// confirms it, because it cannot be shown again.
     @discardableResult
-    public func beginLocking() -> Task<Void, Never> {
+    public func beginLocking(isByHand: Bool = false) -> Task<Void, Never> {
         let locking = gate.lock()
+        mayAskByItself = !isByHand
         keys.vaultDidLock()
         isShowingSettings = false
         switch phase {
@@ -77,6 +88,23 @@ public final class AppModel {
         case .recoveryKey, .loading, .failed: break
         }
         return locking
+    }
+
+    /// The app is in front of the user again, or the user did something in it. Cheap enough for every event. A lock
+    /// itself does not call it, because the user may be away.
+    /// The task ends when a possible prompt is answered.
+    @discardableResult
+    public func userDidReturn() -> Task<Void, Never>? {
+        guard mayAskByItself, !isCovered, !sharing.isSharing, case .locked(let unlock) = phase else { return nil }
+        return Task {
+            await unlock.refreshBiometrics()
+            // Things may have changed meanwhile; from here to the start of the unlocking nothing can.
+            guard mayAskByItself, !isCovered, !sharing.refresh(), case .locked(let current) = phase,
+                current === unlock
+            else { return }
+            mayAskByItself = false
+            await unlock.unlockWithBiometrics()
+        }
     }
 
     /// Whether a new recovery key waits for the confirmation that it is written down.
@@ -114,7 +142,8 @@ public final class AppModel {
         phase = .unlocked(
             VaultBrowser(
                 service: service, onOpenFile: { [weak self] in self?.openViewer(for: $0) },
-                onLocked: { [weak self] in self?.beginLocking() }))
+                // The Lock button.
+                onLocked: { [weak self] in self?.beginLocking(isByHand: true) }))
         keys.vaultDidOpen()
     }
 
@@ -134,10 +163,11 @@ public final class AppModel {
     private func showLocked() {
         viewer?.close()
         viewer = nil
-        phase = .locked(
-            UnlockModel(
-                gate: gate, onUnlock: { [weak self] in self?.showOpenVault() },
-                onForgottenPassword: { [weak self] in self?.showRecovery() }))
+        let unlock = UnlockModel(
+            gate: gate, onUnlock: { [weak self] in self?.showOpenVault() },
+            onForgottenPassword: { [weak self] in self?.showRecovery() })
+        phase = .locked(unlock)
+        Task { await unlock.refreshBiometrics() }
     }
 
     private func showRecovery() {

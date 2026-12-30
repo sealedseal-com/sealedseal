@@ -49,8 +49,9 @@ public final class MacLockMonitor: NSObject {
         NSEvent.addLocalMonitorForEvents(matching: [
             .keyDown, .flagsChanged, .mouseMoved, .leftMouseDown, .leftMouseDragged, .rightMouseDown, .otherMouseDown,
             .scrollWheel, .magnify, .swipe, .rotate, .smartMagnify,
-        ]) { [autoLock] event in
+        ]) { [autoLock, model] event in
             autoLock.registerActivity()
+            model.userDidReturn()
             return event
         }
         autoLock.registerActivity()

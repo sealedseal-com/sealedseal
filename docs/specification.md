@@ -43,11 +43,14 @@ All data is encrypted with one random 256-bit vault key that never leaves a devi
 2.  Separate keys for the catalog, the thumbnails and each individual file are derived from it.
 3.  The vault key is stored wrapped twice: with a key derived from the password and with the recovery key. Both wrapped forms live in CloudKit.
 4.  Recovery key: 256 random bits, shown once at setup to be written down or printed. In the settings it can be replaced by a new one after entering the password; the old one then stops working. The app offers this by itself when the stored recovery part is damaged.
-5.  Each device also keeps a copy of the vault key in its Keychain, not synced, bound to the current biometric enrollment and the device passcode.
+5.  Each device can also keep a copy of the vault key in its Keychain, not synced, bound to the current biometric enrollment and the device passcode. It is stored only when the user turns on unlocking with biometrics, one for each vault.
 
 ### Unlocking
 
-- Normally with biometrics (Face ID or Touch ID, depending on the device).
+- Normally with biometrics (Face ID or Touch ID, depending on the device). It is off until the user turns it on in the settings of the device and confirms it with the password; turning it off deletes the copy of the key.
+- The locked screen asks for biometrics once by itself, when the user starts the app or returns to it, but not after a manual lock. After a cancel only a button asks again. The password can always be used instead.
+- When the copy of the key is lost, the app says why (a changed enrollment, a removed passcode, a missing key) and biometrics must be turned on again.
+- A lock closes an open prompt and its answer is dropped. While the screen or audio is shared, biometrics are not offered.
 - With the password on a new device, after the biometric enrollment changes, after the device passcode is removed, and on a Mac without a fingerprint reader.
 - With the recovery key when the password is forgotten, followed by setting a new password.
 - The password can be changed in the settings after entering the current one. The files are not encrypted again.
