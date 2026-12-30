@@ -11,6 +11,8 @@ extension VaultStore {
         guard try !catalog().isInTrash(id) else { return }
         let time = now()
         _ = try update(stored) { $0.trashedAt = time }
+        // Pins do not count in the trash.
+        applyCacheLimit()
     }
 
     /// The items that were moved to the trash themselves, the newest first. The content of a folder is not listed.

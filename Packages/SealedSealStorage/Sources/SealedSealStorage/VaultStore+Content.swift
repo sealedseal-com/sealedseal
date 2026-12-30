@@ -13,6 +13,8 @@ extension VaultStore {
         } catch StorageError.diskFull {
             // Only bookkeeping, which must not prevent reading on a full disk.
         }
+        // The reader already exists, so this content stays.
+        applyCacheLimit()
         return reader
     }
 
@@ -58,6 +60,7 @@ extension VaultStore {
             if isAdopted { try? removeUnrecordedChunk(index, of: id) }
             throw error
         }
+        applyCacheLimit()
     }
 
     private func contentEntry(_ id: FileID) throws -> (entry: CatalogEntry, layout: ChunkLayout) {

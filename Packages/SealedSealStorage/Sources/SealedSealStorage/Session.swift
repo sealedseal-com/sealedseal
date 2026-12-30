@@ -8,9 +8,19 @@ final class Session: Sendable {
     private struct State {
         var isClosed = false
         var openers: [UUID: (id: FileID, opener: FileOpener)] = [:]
+        var onLastRelease: (@Sendable (FileID) -> Void)?
+        var handleLock: HandleLock?
     }
 
-    private let state = Mutex(State())
+    private let state: Mutex<State>
+
+    /// The session keeps the lock, because a reader may live longer than its store.
+    init(handleLock: HandleLock?) {
+        state = Mutex(State(handleLock: handleLock))
+    }
+
+    /// Nil also after `close`.
+    var handleLock: HandleLock? { state.withLock { $0.handleLock } }
 
     func check() throws {
         try state.withLock { if $0.isClosed { throw StorageError.closed } }
@@ -20,6 +30,8 @@ final class Session: Sendable {
         state.withLock {
             $0.isClosed = true
             $0.openers.removeAll()
+            $0.onLastRelease = nil
+            $0.handleLock = nil
         }
     }
 
@@ -42,7 +54,19 @@ final class Session: Sendable {
     }
 
     func release(_ token: UUID) {
-        state.withLock { _ = $0.openers.removeValue(forKey: token) }
+        let (id, onLastRelease) = state.withLock { state -> (FileID?, (@Sendable (FileID) -> Void)?) in
+            guard let id = state.openers.removeValue(forKey: token)?.id,
+                !state.openers.values.contains(where: { $0.id == id })
+            else { return (nil, nil) }
+            return (id, state.onLastRelease)
+        }
+        // Outside the lock, so that it may use the session.
+        if let id { onLastRelease?(id) }
+    }
+
+    /// Called on any thread when the last reader of a file is gone, but not by `close`.
+    func setOnLastRelease(_ action: @escaping @Sendable (FileID) -> Void) {
+        state.withLock { $0.onLastRelease = action }
     }
 
     /// Whether some reader of the file exists.

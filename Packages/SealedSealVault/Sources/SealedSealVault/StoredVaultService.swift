@@ -14,10 +14,11 @@ public actor StoredVaultService: VaultService {
     }
 
     /// Without iCloud everything must stay on the device, so the limit of the cache is not used.
-    private static let configuration = StorageConfiguration(cacheLimitBytes: .max, keepEverythingLocal: true)
+    static let defaultConfiguration = StorageConfiguration(cacheLimitBytes: .max, keepEverythingLocal: true)
 
     private let root: URL
     private let hasher: any PasswordHashing
+    private let configuration: StorageConfiguration
     /// Taken at the first use of an existing vault and kept until this instance goes away, also while locked.
     private var folderLock: FolderLock?
     /// `nil` while the vault is locked.
@@ -31,8 +32,14 @@ public actor StoredVaultService: VaultService {
     private var headerWaiters: [CheckedContinuation<Void, Never>] = []
 
     public init(root: URL = StoredVaultService.defaultLocation, hasher: any PasswordHashing = Argon2idHasher()) {
+        self.init(root: root, hasher: hasher, configuration: Self.defaultConfiguration)
+    }
+
+    /// For tests of another configuration.
+    init(root: URL, hasher: any PasswordHashing, configuration: StorageConfiguration) {
         self.root = root
         self.hasher = hasher
+        self.configuration = configuration
     }
 
     // MARK: Setup and lock
@@ -49,7 +56,7 @@ public actor StoredVaultService: VaultService {
             // Before anything is stored: a vault whose recovery key cannot be shown must not come into being.
             guard let code = RecoveryKeyCode(rawBytes: recoveryKey.rawBytes) else { throw CoreError.invalidKeyLength }
             store = try VaultStore.create(
-                at: root, header: header, vaultKey: vaultKey, configuration: Self.configuration)
+                at: root, header: header, vaultKey: vaultKey, configuration: configuration)
             return code
         }
     }
@@ -60,7 +67,7 @@ public actor StoredVaultService: VaultService {
             let vaultKey = try header.unlock(password: password, hasher: hasher)
             // An open vault stays as it is; the password was only checked.
             guard store == nil else { return }
-            store = try VaultStore.open(at: root, vaultKey: vaultKey, configuration: Self.configuration)
+            store = try VaultStore.open(at: root, vaultKey: vaultKey, configuration: configuration)
         }
         await removeExpiredTrash()
     }
@@ -80,7 +87,7 @@ public actor StoredVaultService: VaultService {
             let newHeader = try header.changingPassword(to: newPassword, vaultKey: vaultKey, hasher: hasher)
             // The catalog must open before the password changes, so a failure leaves the old password valid.
             return (
-                try VaultStore.open(at: root, vaultKey: vaultKey, configuration: Self.configuration), newHeader
+                try VaultStore.open(at: root, vaultKey: vaultKey, configuration: configuration), newHeader
             )
         }
         do {
@@ -210,23 +217,24 @@ public actor StoredVaultService: VaultService {
     // MARK: Status
 
     /// Without iCloud a file that is not whole on this device is damaged. The status of a folder says nothing about
-    /// the files in it yet.
-    public func status(of id: FileID) async throws -> ItemStatus {
+    /// the files in it yet. `VaultStore.status(of:)` is for a vault with iCloud: it would not see a chunk lost from the
+    /// disk and would call a file that is waiting for upload missing as soon as one chunk is.
+    public func status(of id: FileID) async throws -> SealedSealUI.ItemStatus {
         let store = try openStore()
         return try await mappingErrors {
-            guard try await store.item(id).kind != .folder else { return ItemStatus(state: .onDevice) }
+            guard try await store.item(id).kind != .folder else { return SealedSealUI.ItemStatus(state: .onDevice) }
             let count = try await store.chunkCounts(of: id)
-            if count.local == count.total { return ItemStatus(state: .onDevice) }
-            guard count.local > 0 else { return ItemStatus(state: .missing) }
-            return ItemStatus(state: .partial(localChunks: count.local, totalChunks: count.total))
+            if count.local == count.total { return SealedSealUI.ItemStatus(state: .onDevice) }
+            guard count.local > 0 else { return SealedSealUI.ItemStatus(state: .missing) }
+            return SealedSealUI.ItemStatus(state: .partial(localChunks: count.local, totalChunks: count.total))
         }
     }
 
-    public func usage() async throws -> StorageUsage {
+    public func usage() async throws -> SealedSealUI.StorageUsage {
         let store = try openStore()
         return try await mappingErrors {
             let usage = try await store.usage()
-            return StorageUsage(vaultBytes: usage.vaultBytes, localBytes: usage.localBytes)
+            return SealedSealUI.StorageUsage(vaultBytes: usage.vaultBytes, localBytes: usage.readableLocalBytes)
         }
     }
 
