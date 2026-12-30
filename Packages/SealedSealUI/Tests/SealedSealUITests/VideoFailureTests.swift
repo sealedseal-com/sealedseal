@@ -253,6 +253,24 @@ import VideoToolbox
         video.close()
     }
 
+    /// The new item reports the damaged chunk again. Its gap is already known and is skipped only once. How a gap is
+    /// found that the previous item could not find is in `lateIndexOnlyDelaysVideo`.
+    @Test func gapIsKeptInNewItem() async throws {
+        let (video, player) = open(try await reader(damaging: 5))
+        try await wait { video.isReady && !video.gaps.isEmpty }
+        let gap = try #require(video.gaps.first)
+        video.seek(to: gap.lowerBound - 0.5)
+        try await wait { !video.isSeeking }
+        player.failItem(Self.noSound)
+        try await wait { video.isStuck }
+        video.togglePlayback()
+        try await wait { video.time > gap.upperBound + 0.3 }
+        #expect(items.all.count == 2)
+        #expect(video.gaps == [gap] && player.boundaries.count == 1)
+        #expect(failures.all.isEmpty)
+        video.close()
+    }
+
     @Test func pauseDuringRetryIsKept() async throws {
         items.failing = 1
         let (video, player) = open(try await reader())
