@@ -124,7 +124,13 @@ final class StoredContentReader: SealedSealUI.ContentReader {
         guard !missing.isEmpty else { return }
         let entry = entry
         try await mappingErrors {
-            try await engine.requestChunks(missing, of: entry.id, priority: entry.kind == .video ? .playback : .opened)
+            do {
+                try await engine.requestChunks(
+                    missing, of: entry.id, priority: entry.kind == .video ? .playback : .opened)
+            } catch let error as CloudError {
+                // The state of the sync says what is wrong.
+                throw error == .offline ? VaultError.notAvailableOffline : .contentNotLocal
+            }
         }
     }
 }

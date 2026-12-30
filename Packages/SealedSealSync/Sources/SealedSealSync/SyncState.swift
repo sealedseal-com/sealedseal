@@ -19,6 +19,8 @@ public struct SyncState: Sendable, Equatable {
         case noAccount
         /// The vault belongs to another account. Nothing is sent or received.
         case otherAccount
+        /// The account already has another vault. Nothing is sent over it.
+        case otherVault
         /// A zone is missing or was made again. Only the user decides what happens next.
         case removedFromCloud
     }
@@ -34,6 +36,8 @@ public struct SyncState: Sendable, Equatable {
     public internal(set) var pause: Pause?
     /// What went wrong in the last cycle and waits for the next one.
     public internal(set) var failure: Failure?
+    /// How many items have arrived, until a vault that was joined has its whole catalog.
+    public internal(set) var loadedItems: Int?
     /// Changes of the catalog.
     public internal(set) var waitingChanges = 0
     /// Of sealed content.

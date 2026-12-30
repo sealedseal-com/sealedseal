@@ -7,13 +7,15 @@ extension SyncStore {
     /// The name of the record with the header of the vault.
     public static let headerName = "vault"
 
-    /// Stores the zones of a vault that has not been synchronized yet, and queues its header.
-    public func startSync(in ids: [CloudZone: Data]) throws {
-        try database.run(
-            """
-            INSERT INTO outbox (kind, key, operation) VALUES ('header', 'vault', 'save')
-            ON CONFLICT (kind, key) DO NOTHING
-            """)
+    /// Stores the zones of a vault that has not been synchronized yet, and queues its header unless iCloud has it.
+    public func startSync(in ids: [CloudZone: Data], sendsHeader: Bool = true) throws {
+        if sendsHeader {
+            try database.run(
+                """
+                INSERT INTO outbox (kind, key, operation) VALUES ('header', 'vault', 'save')
+                ON CONFLICT (kind, key) DO NOTHING
+                """)
+        }
         // The last step, because it is what tells that the sync has started.
         try storeZoneIDs(ids)
     }

@@ -30,6 +30,14 @@ public enum VaultError: Error, Equatable, Sendable {
     case contentDamaged(chunk: Int)
     case invalidRange
     case exportFailed
+    case noCloudAccount
+    /// There is no answer from iCloud.
+    case cloudUnavailable
+    case cloudVaultNotFound
+    /// Any other failure of iCloud, with its code for a bug report.
+    case cloud(code: Int)
+    /// The change could not reach the other devices with the vault.
+    case keysCannotChangeYet
     /// Any other failure of the storage, with its code for a bug report.
     case storage(code: Int32)
 
@@ -78,6 +86,12 @@ public enum VaultError: Error, Equatable, Sendable {
         case .contentDamaged: .error("The content of the file is damaged.")
         case .invalidRange: .error("The file could not be read.")
         case .exportFailed: .error("The file could not be exported.")
+        case .noCloudAccount: .error("Sign in to iCloud in the system settings and try again.")
+        case .cloudUnavailable: .error("iCloud is not available now. Check your connection and try again.")
+        case .cloudVaultNotFound: .error("There is no vault in iCloud.")
+        case .cloud(let code): .error("Could not synchronize (code \(code)).")
+        case .keysCannotChangeYet:
+            .error("The password and the recovery key of a synchronized vault cannot be changed yet.")
         case .storage(let code): .error("The storage of the vault reported an error (code \(code)).")
         }
     }

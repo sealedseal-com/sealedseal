@@ -54,8 +54,8 @@ import Testing
                 .notAFolder, .invalidName, .wouldCreateCycle, .contentNotLocal, .contentDamaged(chunk: 1),
                 .invalidRange,
                 .exportFailed, .storage(code: 13), .inUse, .sharing, .biometricsUnavailable, .biometricsCancelled,
-                .biometricsNotRecognized, .sourceDownloadFailed, .importInterrupted,
-                .notAvailableOffline,
+                .biometricsNotRecognized, .sourceDownloadFailed, .importInterrupted, .notAvailableOffline,
+                .noCloudAccount, .cloudUnavailable, .cloudVaultNotFound, .cloud(code: 1), .keysCannotChangeYet,
             ] + BiometricLoss.allCases.map { .biometricKeyLost($0) }
         for error in errors { #expect(catalog.strings[error.message.key] != nil, "\(error)") }
         #expect(Set(errors.map(\.message.key)) == Set(catalog.strings.keys))

@@ -6,8 +6,8 @@ import SealedSealCore
 /// Implementations do their work outside the main actor, so every method may be called from it.
 /// Methods throw `VaultError`. Only `importFile` can be cancelled: it then throws `CancellationError`. The other
 /// methods ignore the cancellation of the calling task, so a change either happens or throws a `VaultError`.
-/// Everything except `vaultExists`, `createVault`, the `unlock` methods, `biometricStatus` and `lock` throws `VaultError.locked`
-/// while the vault is locked. A folder of `nil` is the top level of the vault.
+/// Everything except `vaultExists`, `createVault`, the `unlock` methods, `biometricStatus`, `lock`, `cloudVault`, the
+/// `joinVault` methods and `syncStates` throws `VaultError.locked` while the vault is locked. A folder of `nil` is the top level of the vault.
 public protocol VaultService: Sendable {
     // MARK: Setup and lock
 
@@ -24,11 +24,35 @@ public protocol VaultService: Sendable {
     /// biometrics; its answer is dropped.
     func lock() async
 
+    // MARK: iCloud
+
+    /// Whether iCloud has a vault, asked once without waiting for the network. Ask before offering to create a vault, and
+    /// offer `startSync` only when there is an account.
+    func cloudVault() async throws -> CloudVaultState
+    /// Makes the vault from iCloud available on this device and leaves it unlocked. Returns before the catalog arrives;
+    /// `syncStates` tells how far it is. On any error nothing is stored on this device.
+    ///
+    /// Besides the errors of `createVault` and `unlock` throws `.noCloudAccount`, `.cloudUnavailable`,
+    /// `.cloudVaultNotFound` and `.cloud`.
+    func joinVault(password: String) async throws
+    /// Also replaces the forgotten password, first in iCloud. After an error the new password may already be valid there.
+    /// The recovery key does not change, so the same call can be repeated.
+    func joinVault(recoveryKey: RecoveryKeyCode, newPassword: String) async throws
+    /// Connects the unlocked vault with the account that is signed in now, for good. Returns before anything is sent.
+    /// When the account already has another vault, nothing is sent and `syncStates` says so. Does nothing for a vault that
+    /// is already synchronized.
+    func startSync() async throws
+    /// Every use starts with the current state. A slow reader gets only the newest one.
+    nonisolated var syncStates: AsyncStream<SyncState> { get }
+
     // MARK: Keys
 
     /// Replaces the password of the unlocked vault, which stays unlocked. The files are not encrypted again and the
     /// recovery key does not change. Returns only when the change is stored durably; on any error the old password
     /// stays valid. A wrong `current` is `.wrongPassword`.
+    ///
+    /// For a synchronized vault this, `replaceRecoveryKey` and `unlock(recoveryKey:newPassword:)` throw
+    /// `.keysCannotChangeYet` until such a change can reach all devices (#134).
     func changePassword(from current: String, to new: String) async throws
     /// Replaces the recovery key of the unlocked vault. Returns only when the change is stored durably; the old key
     /// then no longer works. On any error the old key stays valid. The returned key cannot be obtained again, so it

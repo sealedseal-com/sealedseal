@@ -27,8 +27,7 @@ extension VaultError {
             case let error as VaultError: error
             case let error as StorageError: Self.mapped(error)
             case let error as CoreError: Self.mapped(error)
-            // Only from a download of content. The state of the sync says what is wrong.
-            case let error as CloudError: error == .offline ? .notAvailableOffline : .contentNotLocal
+            case let error as CloudError: Self.mapped(error)
             default: .storage(code: -1)
             }
     }
@@ -40,6 +39,7 @@ extension VaultError {
         case .vaultAlreadyExists: .vaultAlreadyExists
         // The key came from the header of this vault, so the header and the catalog do not belong together.
         case .wrongVaultKey: .vaultDamaged
+        case .headerIsSynchronized: .keysCannotChangeYet
         case .closed: .locked
         case .newerDatabase: .newerVersion
         case .database(let code): .storage(code: code)
@@ -58,6 +58,14 @@ extension VaultError {
         case .contentDamaged(let chunk): .contentDamaged(chunk: chunk)
         // The interface cannot pin anything yet, and only the sync confirms chunks.
         case .pinnedByFolder, .chunksNotConfirmed: .storage(code: -1)
+        }
+    }
+
+    private static func mapped(_ error: CloudError) -> VaultError {
+        switch error {
+        case .offline, .throttled: .cloudUnavailable
+        case .notSignedIn: .noCloudAccount
+        default: .cloud(code: error.code)
         }
     }
 

@@ -1,12 +1,14 @@
 import Foundation
 import SealedSealCore
 import SealedSealUI
+import Synchronization
 
 /// A vault that lives only in memory, for tests and previews. It encrypts nothing and forgets everything on exit.
 /// It follows the rules of the storage plan, so that view models tested against it work with the real vault.
 public actor InMemoryVaultService: VaultService {
     public enum Operation: Hashable, Sendable {
-        case vaultExists, createVault, unlock, biometrics, changeKeys, children, change, importFile, export, trash,
+        case vaultExists, createVault, unlock, cloud, biometrics, changeKeys, children, change, importFile, export,
+            trash,
             openContent,
             read
     }
@@ -30,6 +32,10 @@ public actor InMemoryVaultService: VaultService {
     private var promptWaiters: [CheckedContinuation<Void, Never>] = []
     /// How many prompts have appeared.
     public private(set) var promptCount = 0
+
+    private var cloudState = CloudVaultState.noAccount
+    private var cloudKeys: (password: String?, recoveryKey: RecoveryKeyCode?)
+    private let syncing = Mutex((state: SyncState(), watchers: [AsyncStream<SyncState>.Continuation]()))
 
     /// With `password` the vault already exists and is locked.
     public init(
@@ -65,6 +71,21 @@ public actor InMemoryVaultService: VaultService {
 
     /// No recovery key opens the vault until it is replaced.
     public func damageRecoveryPart() { isRecoveryPartDamaged = true }
+
+    /// For `.found`, `password` and `recoveryKey` open the vault that is joined.
+    public func setCloudVault(
+        _ state: CloudVaultState, password: String? = nil, recoveryKey: RecoveryKeyCode? = nil
+    ) {
+        cloudState = state
+        cloudKeys = (password, recoveryKey)
+    }
+
+    public nonisolated func setSyncState(_ state: SyncState) {
+        syncing.withLock {
+            $0.state = state
+            for watcher in $0.watchers { watcher.yield(state) }
+        }
+    }
 
     public func setBiometrics(_ status: BiometricStatus) { biometrics = status }
 
@@ -462,5 +483,66 @@ private struct InMemoryContentReader: ContentReader {
 
     func read(_ range: Range<Int64>) async throws -> Data {
         try await service.read(range, of: entry, session: session)
+    }
+}
+
+// MARK: - iCloud
+
+extension InMemoryVaultService {
+    public func cloudVault() throws -> CloudVaultState {
+        try failIfAsked(.cloud)
+        return cloudState
+    }
+
+    public func joinVault(password: String) throws {
+        try checkCanJoin()
+        guard password == cloudKeys.password else { throw VaultError.wrongPassword }
+        finishJoining(password: password)
+    }
+
+    public func joinVault(recoveryKey: RecoveryKeyCode, newPassword: String) throws {
+        try checkCanJoin()
+        guard recoveryKey == cloudKeys.recoveryKey else { throw VaultError.wrongRecoveryKey }
+        finishJoining(password: newPassword)
+    }
+
+    public func startSync() throws {
+        try checkUnlocked()
+        try failIfAsked(.cloud)
+        guard cloudState != .noAccount else { throw VaultError.noCloudAccount }
+        startSyncing()
+    }
+
+    public nonisolated var syncStates: AsyncStream<SyncState> {
+        let (stream, continuation) = AsyncStream<SyncState>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        syncing.withLock {
+            continuation.yield($0.state)
+            $0.watchers.append(continuation)
+        }
+        return stream
+    }
+
+    private func checkCanJoin() throws {
+        try failIfAsked(.cloud)
+        guard password == nil else { throw VaultError.vaultAlreadyExists }
+        switch cloudState {
+        case .none: throw VaultError.cloudVaultNotFound
+        case .unknown: throw VaultError.cloudUnavailable
+        case .noAccount: throw VaultError.noCloudAccount
+        case .found: break
+        }
+    }
+
+    private func finishJoining(password: String) {
+        self.password = password
+        recoveryKey = cloudKeys.recoveryKey
+        isUnlocked = true
+        startSyncing()
+    }
+
+    private func startSyncing() {
+        var state = syncing.withLock { $0.state }
+        state.phase = .idle
+        setSyncState(state)
     }
 }

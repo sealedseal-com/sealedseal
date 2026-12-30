@@ -89,6 +89,11 @@ public actor SyncEngine {
         if vault == nil { endRequestsOfClosedVault() }
     }
 
+    /// To be called when `vault` closes. Another vault attached meanwhile stays.
+    public func detach(_ vault: VaultStore) {
+        if self.vault === vault { attach(nil) }
+    }
+
     /// Runs one cycle, after the current one if there is one. For the unlock, a return to the app, a notification, a
     /// permanent deletion and "Try Again". Transfers may go on after it.
     public func syncNow() async {
@@ -174,7 +179,7 @@ public actor SyncEngine {
         try await applyInbox()
         try Task.checkCancellation()
         startDownloads()
-        publisher.update { $0.phase = .fetching }
+        publisher.update { ($0.phase, $0.loadedItems) = (.fetching, nil) }
         try await fetchThumbnails()
 
         publisher.update { $0.phase = .sending }
@@ -227,6 +232,9 @@ public actor SyncEngine {
         case CloudError.storageFull: setStorageFull(true)
         case CloudError.notSignedIn: await stopSync(.noAccount)
         case CloudError.zoneMissing, CloudError.zoneDeletedByUser: await stopSync(.removedFromCloud)
+        case StorageError.wrongVaultKey:
+            await stopSync(.otherVault)
+            do { try await store.rejectFirstSync() } catch { publisher.update { $0.failure = .other } }
         case let error as CloudError: publisher.update { $0.failure = .cloud(code: error.code) }
         case let error as StorageError: publisher.update { $0.failure = .storage(error) }
         default: publisher.update { $0.failure = .other }
@@ -274,7 +282,12 @@ extension SyncEngine {
                 found = try await request { try await cloud.zoneIDs() }
             }
             guard found.count == CloudZone.allCases.count else { throw CloudError.zoneMissing }
-            try await store.startSync(in: found)
+            // Before anything of another vault is received.
+            let record = try await request { try await cloud.record(SyncStore.headerName, in: .catalog) }
+            if let record, try await CloudVault.decodedHeader(record).vaultID != store.vaultID() {
+                throw StorageError.wrongVaultKey
+            }
+            try await store.startSync(in: found, sendsHeader: record == nil)
             return true
         }
         let lost = CloudZone.allCases.filter { found[$0] == nil || found[$0] != known[$0] }
@@ -289,8 +302,17 @@ extension SyncEngine {
 // MARK: - Receiving
 
 extension SyncEngine {
+    /// The first pages of a joined vault are applied at once, so that it can be used before the last one arrives.
     private func fetchCatalog() async throws {
-        try await fetch(.catalog) { records in
+        let loaded = try await store.joinedItemCount()
+        publisher.update { $0.loadedItems = loaded }
+        let afterPage = {
+            guard loaded != nil else { return }
+            try await self.applyInbox()
+            let loaded = try await self.store.joinedItemCount()
+            self.publisher.update { $0.loadedItems = loaded }
+        }
+        try await fetch(.catalog, afterPage: afterPage) { records in
             var header: VaultHeader?
             var entries: [ReceivedEntry] = []
             for record in records {
@@ -302,6 +324,7 @@ extension SyncEngine {
             }
             return .catalog(entries: entries, header: header)
         }
+        if loaded != nil { try await store.finishFetchingJoinedVault() }
     }
 
     private func fetchThumbnails() async throws {
@@ -315,7 +338,8 @@ extension SyncEngine {
 
     /// Records deleted in iCloud are ignored, because a deletion is a record of our own.
     private func fetch(
-        _ zone: CloudZone, _ changes: ([CloudRecord]) throws -> ReceivedPage.Changes
+        _ zone: CloudZone, afterPage: () async throws -> Void = {},
+        _ changes: ([CloudRecord]) throws -> ReceivedPage.Changes
     ) async throws {
         let cloud = cloud
         var token = try await store.token(of: zone)
@@ -323,6 +347,7 @@ extension SyncEngine {
             do {
                 let page = try await request { [token] in try await cloud.changes(in: zone, since: token) }
                 try await store.receive(ReceivedPage(changes: try changes(page.records), token: page.token))
+                try await afterPage()
                 guard page.hasMore else { return }
                 token = page.token
             } catch CloudError.tokenExpired where token != nil {
@@ -548,7 +573,7 @@ extension CloudError {
     }
 
     /// The code of `CKError`, for the message.
-    var code: Int {
+    public var code: Int {
         switch self {
         case .offline: 4
         case .throttled: 7
