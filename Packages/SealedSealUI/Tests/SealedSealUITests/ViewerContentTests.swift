@@ -226,7 +226,7 @@ import UniformTypeIdentifiers
     }
 
     /// Seeks that come while the previous one still waits for chunks end at the last position, with its picture.
-    @Test func quickSeeksWithSlowReadsEndAtLastPosition() async throws {
+    @Test(.playsVideo) func quickSeeksWithSlowReadsEndAtLastPosition() async throws {
         let playback = try await play(delay: .milliseconds(60))
         let video = playback.video
         for targets in [[2.0, 7, 4, 8], [1, 9.5, 3], [6, 10], [0]] {
