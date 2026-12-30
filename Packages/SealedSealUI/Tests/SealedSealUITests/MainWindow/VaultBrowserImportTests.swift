@@ -8,7 +8,7 @@ import Testing
 @MainActor @Suite final class VaultBrowserImportTests {
     private let service: InMemoryVaultService
     private let hooked: HookedVault
-    private let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    private let directory = FileManager.default.testDirectory.appending(path: UUID().uuidString)
     private var locks = 0
     /// Moving to the Trash is replaced by a move to this folder, so that tests leave the real Trash alone.
     private var fakeTrash: URL { directory.appending(path: "trash") }

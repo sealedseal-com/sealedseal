@@ -46,6 +46,16 @@ identifier_name:
   # Short names are idiomatic in cryptography and in tests.
   excluded: [id, i, c, d, f, h, k, l, n, p, s, v]
 
+custom_rules:
+  # A directory that a crashed test leaves elsewhere stays there for good, see scripts/safetest.sh.
+  temporary_directory_in_tests:
+    included:
+      - "Packages/.*/Tests/.*\\.swift"
+      - "Packages/.*/SealedSealFakeCloud/.*\\.swift"
+    regex: "\\.temporaryDirectory\\b|\\bNSTemporaryDirectory\\b|guard.*return temporaryDirectory\\b"
+    message: "Use FileManager.default.testDirectory, which is removed also after a crash."
+    severity: error
+
 type_name:
   min_length: 2
   max_length:
