@@ -36,10 +36,9 @@ import Testing
         try await mac.service.startSync()
         let video = try await importFile(named: "video.mov", on: mac)
 
-        let name = "SealedSealTests-\(UUID().uuidString)"
-        defer { UserDefaults.standard.removePersistentDomain(forName: name) }
-        try #require(UserDefaults(suiteName: name)).set(false, forKey: StoredVaultService.keepsEverythingKey)
-        let other = await TestDevice(cloud, defaults: name)
+        let defaults = MemoryDefaults()
+        defaults.set(false, forKey: StoredVaultService.keepsEverythingKey)
+        let other = await TestDevice(cloud, defaults: defaults)
         try await other.service.joinVault(password: password)
         await other.sync()
         #expect(await loadCount() == 0)

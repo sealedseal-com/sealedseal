@@ -40,15 +40,14 @@ struct FastHasher: PasswordHashing {
     private let place = TemporaryPlace()
 
     @Test func keepingEverythingIsRemembered() async throws {
-        let name = "SealedSealTests-\(UUID().uuidString)"
-        defer { UserDefaults.standard.removePersistentDomain(forName: name) }
-        func service() throws -> StoredVaultService {
+        nonisolated(unsafe) let defaults = MemoryDefaults()
+        func service() -> StoredVaultService {
             StoredVaultService(
-                root: place.root, hasher: FastHasher(), defaults: try #require(UserDefaults(suiteName: name)))
+                root: place.root, hasher: FastHasher(), defaults: defaults)
         }
         // Each one goes away before the next one, because it holds the folder.
         do {
-            let vault = try service()
+            let vault = service()
             #expect(await vault.keepsEverythingOnDevice())
             await #expect(throws: VaultError.locked) { try await vault.setKeepsEverythingOnDevice(false) }
             _ = try await vault.createVault(password: password)
@@ -56,12 +55,12 @@ struct FastHasher: PasswordHashing {
             #expect(await !vault.keepsEverythingOnDevice())
         }
         do {
-            let vault = try service()
+            let vault = service()
             #expect(await !vault.keepsEverythingOnDevice())
             try await vault.unlock(password: password)
             try await vault.setKeepsEverythingOnDevice(true)
         }
-        let last = try service()
+        let last = service()
         #expect(await last.keepsEverythingOnDevice())
     }
 

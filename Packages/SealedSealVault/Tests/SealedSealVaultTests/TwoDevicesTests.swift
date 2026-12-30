@@ -83,9 +83,7 @@ import Testing
     // MARK: The life of a file
 
     @Test func fileLivesOnBothDevices() async throws {
-        let name = "SealedSealTests-\(UUID().uuidString)"
-        defer { UserDefaults.standard.removePersistentDomain(forName: name) }
-        let mac = try await makeMac(defaults: name)
+        let mac = try await makeMac()
         let photo = try await mac.service.importFile(at: makePhoto(on: mac), into: nil) { _ in }.id
         let video = try await importFile("video.mov", length: 13 << 20, on: mac)
         await mac.sync()
@@ -213,9 +211,7 @@ import Testing
         await stranger.sync()
         let foreign = await cloud.records(in: .catalog, account: "other")
 
-        let name = "SealedSealTests-\(UUID().uuidString)"
-        defer { UserDefaults.standard.removePersistentDomain(forName: name) }
-        let mac = try await makeMac(defaults: name)
+        let mac = try await makeMac()
         let file = try await importFile("video.mov", length: 33 << 20, on: mac)
         await cloud.setAfterCall { call in if call.operation == .saveChunk { mac.cloud.signIn(to: "other") } }
         await mac.sync()
@@ -240,9 +236,7 @@ import Testing
     /// Each device has one of the files whole when the vault disappears from iCloud. One uploads it again and in the middle
     /// of it the account changes for a while. In the end iCloud has both files and only then the copies may go.
     @Test func removedVaultIsRestoredByBothDevices() async throws {
-        let name = "SealedSealTests-\(UUID().uuidString)"
-        defer { UserDefaults.standard.removePersistentDomain(forName: name) }
-        let mac = try await makeMac(defaults: name)
+        let mac = try await makeMac()
         try await mac.service.setKeepsEverythingOnDevice(false)
         let phone = try await makePhone()
         let macFile = try await importFile("mac.mov", length: 33 << 20, on: mac)
@@ -444,8 +438,8 @@ private struct SeededGenerator: RandomNumberGenerator {
 // MARK: - Helpers
 
 extension TwoDevicesTests {
-    private func makeMac(defaults: String? = nil) async throws -> TestDevice {
-        let mac = await TestDevice(cloud, defaults: defaults)
+    private func makeMac() async throws -> TestDevice {
+        let mac = await TestDevice(cloud)
         _ = try await mac.service.createVault(password: password)
         try await mac.service.startSync()
         await mac.sync()
