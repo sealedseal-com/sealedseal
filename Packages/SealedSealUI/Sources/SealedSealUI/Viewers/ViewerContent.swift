@@ -6,12 +6,10 @@ import SealedSealCore
 /// Why a viewer shows nothing. Like `VaultError`, it never carries names or content.
 public enum ViewerProblem: Error, Equatable, Sendable {
     case vault(VaultError)
-    /// The vault returned the content, but it is not a readable photo or document.
+    /// The vault returned the content, but it is not a readable photo, document or video.
     case unreadable
     case tooLarge
     case passwordProtected
-    /// There is no viewer for this type yet.
-    case unsupported
 
     public var message: LocalizedStringResource {
         switch self {
@@ -19,7 +17,6 @@ public enum ViewerProblem: Error, Equatable, Sendable {
         case .unreadable: .viewers("The file is damaged and cannot be displayed.")
         case .tooLarge: .viewers("The file is too large to be displayed.")
         case .passwordProtected: .viewers("PDF files protected with their own password cannot be displayed yet.")
-        case .unsupported: .viewers("This type of file cannot be displayed yet.")
         }
     }
 }
@@ -29,8 +26,10 @@ enum DecodedContent: @unchecked Sendable {
     case photo(CGImage)
     case pdf(PDFDocument)
     case text(String)
+    /// Decrypted only during playback.
+    case video(any ContentReader)
 
-    /// Everything is in memory at once, so a file that would exhaust it is refused.
+    /// Everything except a video is in memory at once, so a file that would exhaust it is refused.
     static let maximumSize: Int64 = 1 << 30
     static let maximumTextSize: Int64 = 64 << 20
 
@@ -46,7 +45,8 @@ enum DecodedContent: @unchecked Sendable {
             guard document.pageCount > 0 else { throw ViewerProblem.unreadable }
             return .pdf(document)
         case .text: return .text(TextDecoder.decode(try await reader.readAll(limit: maximumTextSize)))
-        case .video, .folder: throw ViewerProblem.unsupported
+        case .video: return .video(reader)
+        case .folder: throw VaultError.itemNotFound
         }
     }
 }
