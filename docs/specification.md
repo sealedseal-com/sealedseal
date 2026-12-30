@@ -86,7 +86,7 @@ CloudKit serves only as storage for opaque blocks; all logic and encryption live
 ### What is stored in CloudKit
 
 - Vault record: the wrapped keys and the password derivation parameters.
-- Catalog records: one encrypted entry per file or folder, with a random identifier.
+- Catalog records: one encrypted entry per file or folder, with a random identifier. The entry of a permanently deleted item stays, still encrypted, without its name and with the time of the deletion.
 - Chunk records: an encrypted chunk of a file.
 - Thumbnail records: an encrypted thumbnail.
 
