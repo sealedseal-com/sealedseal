@@ -9,6 +9,8 @@ enum CloudKitRecords {
     static let zoneName = "zone"
     static let vaultName = "vault"
 
+    static var entryType: String { RecordType.entry }
+
     private enum RecordType {
         static let zone = "Zone"
         static let vault = "Vault"

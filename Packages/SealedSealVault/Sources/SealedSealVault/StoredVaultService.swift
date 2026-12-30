@@ -231,14 +231,7 @@ public actor StoredVaultService: VaultService {
     /// that is not synchronized.
     private func connect() async {
         guard let cloud, let opened = store else { return }
-        do {
-            if engine == nil {
-                guard try VaultStore.isSynchronized(at: root) else { return }
-                let new = SyncEngine(store: try SyncStore(root: root), cloud: cloud)
-                engine = new
-                syncStatus.follow(new.states)
-            }
-        } catch {
+        do { try makeEngine(for: cloud) } catch {
             return syncStatus.update { $0.failure = VaultError(mapping: error) }
         }
         await engine?.attach(opened) { [syncStatus] _ in syncStatus.update { $0.catalogVersion += 1 } }
@@ -393,7 +386,7 @@ public actor StoredVaultService: VaultService {
         at source: URL, into parent: FileID?, progress: @escaping @Sendable (ImportStep) -> Void
     ) async throws -> CatalogEntry {
         let total = Atomic<Int64>(1)
-        return try await change { store in
+        let imported = try await change { store in
             try await store.importFile(at: source, into: parent) { sealedBytes in
                 progress(.encrypting(min(Double(sealedBytes) / Double(total.load(ordering: .relaxed)), 1)))
             } phase: { phase in
@@ -406,6 +399,8 @@ public actor StoredVaultService: VaultService {
                 }
             }
         }
+        await engine?.transferRequested()
+        return imported
     }
 
     public func export(_ id: FileID, to target: URL) async throws {
@@ -527,4 +522,30 @@ extension StoredVaultService {
         configuration = new
         defaults.set(keeps, forKey: Self.keepsEverythingKey)
     }
+}
+
+/// For what happens outside the vault, also while it is locked.
+extension StoredVaultService: SyncTarget {
+    /// The states of the engine for the work in the background. Only one reader gets them.
+    public nonisolated var transfers: AsyncStream<SealedSealSync.SyncState> { syncStatus.transfers }
+
+    /// Needs no key, so a vault that was not unlocked since the start of the app synchronizes too.
+    private func makeEngine(for cloud: any CloudDatabase) throws {
+        guard engine == nil, try storedHeader() != nil, try VaultStore.isSynchronized(at: root) else { return }
+        let new = SyncEngine(store: try SyncStore(root: root), cloud: cloud)
+        engine = new
+        syncStatus.follow(new.states)
+    }
+
+    public func synchronize() async {
+        // The next unlocking says what is wrong with the vault.
+        if let cloud { try? makeEngine(for: cloud) }
+        await engine?.syncNow()
+    }
+
+    public func networkReturned() async { await engine?.networkReturned() }
+
+    public func pauseTransfers() async { await engine?.pauseTransfers() }
+
+    public func resumeTransfers() async { await engine?.resumeTransfers() }
 }

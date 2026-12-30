@@ -40,6 +40,10 @@ public struct SyncState: Sendable, Equatable {
     public internal(set) var waitingChanges = 0
     /// Of sealed content.
     public internal(set) var waitingBytes: Int64 = 0
+    /// Of `waitingBytes`, already sent but not confirmed yet.
+    public internal(set) var sentBytes: Int64 = 0
+    /// How many times the user did something that may move a lot of content.
+    public internal(set) var transferRequests = 0
     /// Files being uploaded, in percent. It never falls and stays under 100 until iCloud confirms the whole file, which
     /// then leaves the list.
     public internal(set) var progress: [FileID: Int] = [:]
@@ -64,6 +68,8 @@ final class StatePublisher: Sendable {
             }
             return min(99, Int(sent * 100 / Double(total)))
         }
+
+        var runningBytes: Double { running.reduce(0) { $0 + Double(sizes[$1.key]) * $1.value } }
     }
 
     private struct Content {
@@ -102,6 +108,7 @@ final class StatePublisher: Sendable {
         content.withLock {
             let before = $0.state
             change(&$0)
+            $0.state.sentBytes = Int64($0.uploads.values.reduce(0) { $0 + $1.runningBytes })
             $0.state.pause = $0.stop ?? $0.waitsFor ?? ($0.isStorageFull ? .storageFull : nil)
             guard $0.state != before else { return }
             for watcher in $0.watchers.values { watcher.yield($0.state) }

@@ -28,7 +28,7 @@ public actor SyncEngine {
     let cloud: any CloudDatabase
     let configuration: SyncConfiguration
     let publisher = StatePublisher()
-    private let retry: RetryPolicy
+    let retry: RetryPolicy
     private let now: @Sendable () -> Date
     private let sleep: @Sendable (Double) async throws -> Void
 
@@ -44,6 +44,9 @@ public actor SyncEngine {
     var uploads: Task<Void, Never>?
     var needsUploads = false
     var hasConfirmedChunk = false
+    /// Set by `pauseTransfers`; the cycles go on.
+    var isPaused = false
+    private var isSubscribed = false
 
     /// Of the confirmations in the store when this cycle began.
     private var suspensions = 0
@@ -165,6 +168,8 @@ public actor SyncEngine {
             return
         }
         publisher.setStop(nil)
+        // Before the fetch, so that no change falls between them. Without it changes come with the regular cycle.
+        if !isSubscribed { isSubscribed = (try? await cloud.subscribe()) != nil }
         try await fetchCatalog()
         publisher.update { $0.phase = .applying }
         try await applyInbox()

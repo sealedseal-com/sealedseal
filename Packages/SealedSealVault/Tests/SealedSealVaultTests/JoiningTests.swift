@@ -233,6 +233,54 @@ private struct UploadedVault {
         await #expect(throws: VaultError.locked) { try await mac.service.syncNow() }
     }
 
+    // MARK: Without the user
+
+    /// The app may start only for a notification, and then nobody unlocks the vault.
+    @Test func vaultSynchronizesBeforeFirstUnlock() async throws {
+        let mac = try await uploadedVault().mac
+        let phone = await TestDevice(cloud)
+        try await phone.service.joinVault(password: password)
+        await phone.sync()
+        await phone.service.lock()
+        await phone.service.engine?.stop()
+        _ = try await mac.service.createFolder(named: "New", in: nil)
+        await mac.sync()
+
+        // The files of the phone in a new process.
+        let copy = await TestDevice(cloud)
+        try FileManager.default.createDirectory(
+            at: copy.place.root.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: phone.place.root, to: copy.place.root)
+        let before = await cloud.calls.count
+        await copy.service.synchronize()
+        #expect(await cloud.calls.dropFirst(before).contains { $0.operation == .changes && $0.zone == .catalog })
+        try await copy.service.unlock(password: password)
+        await copy.sync()
+        #expect(try await copy.names() == ["Folder", "New"])
+    }
+
+    @Test func vaultWithoutSyncStaysLocal() async throws {
+        let mac = await TestDevice(cloud)
+        await mac.service.synchronize()
+        #expect(mac.hasNothing)
+        _ = try await mac.service.createVault(password: password)
+        await mac.service.synchronize()
+        #expect(await mac.service.engine == nil)
+        #expect(await cloud.calls.isEmpty)
+    }
+
+    /// Only an import asks for time in the background.
+    @Test func importRequestsTransfer() async throws {
+        let mac = try await uploadedVault().mac
+        _ = try await mac.service.createFolder(named: "New", in: nil)
+        let source = mac.place.directory.appending(path: "a.mov")
+        _ = try await mac.service.importFile(at: source, into: nil) { _ in }
+        for await state in mac.service.transfers where state.transferRequests > 0 {
+            #expect(state.transferRequests == 1)
+            break
+        }
+    }
+
     // MARK: Keys
 
     /// Until a change can reach all devices (#134).

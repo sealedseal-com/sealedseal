@@ -140,4 +140,12 @@ import Testing
         #expect(await !service.keepsEverythingOnDevice())
         #expect(sync.keepsEverything == false)
     }
+
+    /// The system shows it outside the app, so there is nothing to say which files are uploaded.
+    @Test func uploadTaskShowsOnlySizes() {
+        #expect(String(localized: UploadTaskText.title) == "Uploading to iCloud")
+        var subtitle = UploadTaskText.subtitle(done: 120_000_000, total: 3_200_000_000)
+        subtitle.locale = Locale(identifier: "en_US")
+        #expect(String(localized: subtitle) == "120 MB of 3.2 GB")
+    }
 }

@@ -205,8 +205,7 @@ if [ -n "$PROFILE" ]; then
     EXPECTED_ENTITLEMENTS=$(jq -cS --argjson sync "$SYNC_ENTITLEMENTS" '. + $sync' <(echo "$EXPECTED_ENTITLEMENTS"))
     # The container is a build setting in the file, and Xcode is not here to fill it in.
     /usr/libexec/PlistBuddy -c "Set :com.apple.developer.icloud-container-identifiers:0 $CONTAINER" \
-      -c "Set :com.apple.developer.aps-environment production" \
-      -c "Add :com.apple.developer.icloud-container-environment string Production" "$ENTITLEMENTS"
+      -c "Set :com.apple.developer.aps-environment production" "$ENTITLEMENTS"
   fi
 fi
 

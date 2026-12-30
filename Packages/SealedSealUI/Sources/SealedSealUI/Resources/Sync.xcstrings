@@ -1,6 +1,16 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%@ of %@" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ z %2$@"
+          }
+        }
+      }
+    },
     "%lld changes waiting to be sent" : {
       "localizations" : {
         "cs" : {
@@ -249,6 +259,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zapnout synchronizaci"
+          }
+        }
+      }
+    },
+    "Uploading to iCloud" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nahrává se na iCloud"
           }
         }
       }
