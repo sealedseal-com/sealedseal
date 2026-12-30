@@ -1,0 +1,7 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "NSFaceIDUsageDescription" : {"extractionState": "manual", "localizations": {"cs": {"stringUnit": {"state": "translated", "value": "Face ID chrání vymyšlený testovací klíč."}}, "en": {"stringUnit": {"state": "translated", "value": "Face ID protects a made-up test key."}}}}
+  },
+  "version" : "1.0"
+}

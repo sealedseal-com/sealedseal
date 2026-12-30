@@ -1,0 +1,86 @@
+# Throwaway prototype, see docs/spikes/share-extension.md.
+# The .xcodeproj, Info.plist and entitlements are generated and never committed.
+name: ShareSpike
+options:
+  deploymentTarget:
+    iOS: "26.0"
+configFiles:
+  Debug: Config/Base.xcconfig
+  Release: Config/Base.xcconfig
+packages:
+  ShareSpikeKit:
+    path: Kit
+  SealedSealCore:
+    path: ../../Packages/SealedSealCore
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "0.1"
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_EMIT_LOC_STRINGS: YES
+    TARGETED_DEVICE_FAMILY: "1,2"
+targets:
+  ShareSpike:
+    type: application
+    platform: iOS
+    sources: [App, Shared]
+    dependencies:
+      - package: ShareSpikeKit
+      - package: SealedSealCore
+      - target: ShareSpikeExtension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(SPIKE_BUNDLE_ID)
+    info:
+      path: Generated/App-Info.plist
+      properties:
+        CFBundleDisplayName: Share Spike
+        CFBundleLocalizations: [en, cs]
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        NSFaceIDUsageDescription: Face ID protects a made-up test key.
+        UILaunchScreen: {}
+        # The made-up files are shared from the Files app.
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+  ShareSpikeExtension:
+    type: app-extension
+    platform: iOS
+    sources: [Extension, Shared]
+    dependencies:
+      - package: ShareSpikeKit
+      - package: SealedSealCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(SPIKE_BUNDLE_ID).share
+        APPLICATION_EXTENSION_API_ONLY: YES
+    info:
+      path: Generated/Extension-Info.plist
+      properties:
+        CFBundleDisplayName: Share Spike
+        CFBundleLocalizations: [en, cs]
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSFaceIDUsageDescription: Face ID protects a made-up test key.
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsImageWithMaxCount: 10
+              NSExtensionActivationSupportsMovieWithMaxCount: 10
+              NSExtensionActivationSupportsFileWithMaxCount: 10
+    entitlements:
+      path: Generated/Extension.entitlements
+      properties:
+        # The own default group of the app, as planned for the real one. The app itself needs no entitlement for it.
+        keychain-access-groups: [$(AppIdentifierPrefix)$(SPIKE_BUNDLE_ID)]
+# Release, so that the times and the memory are those of a real build.
+schemes:
+  ShareSpike:
+    build: { targets: { ShareSpike: all } }
+    run: { config: Release }
