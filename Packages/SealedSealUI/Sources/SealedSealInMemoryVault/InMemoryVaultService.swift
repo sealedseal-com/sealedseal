@@ -29,6 +29,7 @@ public actor InMemoryVaultService: VaultService {
     /// How many first chunks of a file that is not whole are on the device.
     private var localChunks: [FileID: Int] = [:]
     private var pins: Set<FileID> = []
+    private var isInCloud = false
     private var failures: [Operation: VaultError] = [:]
     private var biometrics = BiometricStatus.unavailable
     private var isHoldingPrompts = false
@@ -473,6 +474,18 @@ public actor InMemoryVaultService: VaultService {
         entry.modifiedAt = now()
         entries[id] = entry
         return entry
+    }
+}
+
+// MARK: Sync
+
+extension InMemoryVaultService {
+    /// A new vault does not synchronize. States that need iCloud can be set also then.
+    public func setSynchronized(_ isSynchronized: Bool) { isInCloud = isSynchronized }
+
+    public func isSynchronized() throws -> Bool {
+        try checkUnlocked()
+        return isInCloud
     }
 }
 

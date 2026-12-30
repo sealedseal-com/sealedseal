@@ -99,6 +99,24 @@ struct TouchRenderings {
         try await render(view, named: "settings-6-key")
     }
 
+    @Test func statesOfSync() async throws {
+        let service = InMemoryVaultService()
+        _ = try await service.createVault(password: "made up")
+        try await MainWindowRenderings.addStates(to: service)
+        let browser = VaultBrowser(service: service, onOpenFile: { _ in }, onLocked: {})
+        await browser.reload()
+        for (name, layout) in [("8-states-list", MainWindowView.ItemLayout.list), ("8-states-grid", .grid)] {
+            try await render(MainWindowView(model: browser, layout: .constant(layout), onSettings: {}), named: name)
+        }
+        let file = try #require(browser.items.first { $0.name.hasPrefix("7") })
+        let viewer = ViewerModel(
+            service: service, entry: file, folderItems: [], folderName: nil, onClose: {}, onLocked: {})
+        try await OffscreenRenderer.render(
+            ViewerView(model: viewer).environment(\.isTouch, true).environment(\.isNarrow, true),
+            named: "iphone-9-viewer", size: Self.screens[0].size, languages: ["cs"]
+        ) { viewer.keepSwitch != nil }
+    }
+
     @Test func folderAndViewers() async throws {
         let service = InMemoryVaultService(password: "made up", chunkSize: 4 << 20)
         let model = AppModel(service: service)

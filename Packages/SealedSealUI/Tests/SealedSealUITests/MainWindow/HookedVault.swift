@@ -79,6 +79,7 @@ actor HookedVault: VaultService {
     }
     func path(to id: FileID) async throws -> [CatalogEntry] { try await vault.path(to: id) }
     func status(of id: FileID) async throws -> ItemStatus { try await vault.status(of: id) }
+    func isSynchronized() async throws -> Bool { try await vault.isSynchronized() }
     func setKeptOnDevice(_ isKept: Bool, _ id: FileID) async throws -> Int {
         try await vault.setKeptOnDevice(isKept, id)
     }

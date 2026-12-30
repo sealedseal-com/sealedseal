@@ -20,12 +20,18 @@ public final class ViewerModel {
     private(set) var content = Content.loading
     var zoom = PhotoZoom()
     var isFullScreen = false
+    /// `nil` until it is known and in a vault that does not synchronize.
+    private(set) var status: ItemStatus?
+    private(set) var keepSwitch: KeepSwitch?
+    /// Why the content could not be removed from this device.
+    var refusal: VaultError?
 
     let folderName: String?
     @ObservationIgnored private let photos: [CatalogEntry]
     @ObservationIgnored private let service: any VaultService
     @ObservationIgnored private let onClose: () -> Void
     @ObservationIgnored private let onLocked: () -> Void
+    @ObservationIgnored private let onDeleted: () -> Void
     @ObservationIgnored private var loading: Task<DecodedContent, any Error>?
     @ObservationIgnored private var loadNumber = 0
 
@@ -35,15 +41,17 @@ public final class ViewerModel {
     ///   - folderName: Shown on the button back; `nil` at the top level.
     ///   - onClose: The user leaves the viewer or its view disappears; the content is already released.
     ///   - onLocked: The vault turned out to be locked; the content is already released.
+    ///   - onDeleted: The file is no longer in the vault; the content is already released.
     public init(
         service: any VaultService, entry: CatalogEntry, folderItems: [CatalogEntry], folderName: String?,
-        onClose: @escaping () -> Void, onLocked: @escaping () -> Void
+        onClose: @escaping () -> Void, onLocked: @escaping () -> Void, onDeleted: @escaping () -> Void = {}
     ) {
         self.service = service
         self.entry = entry
         self.folderName = folderName
         self.onClose = onClose
         self.onLocked = onLocked
+        self.onDeleted = onDeleted
         photos = entry.kind == .photo ? folderItems.filter { $0.kind == .photo } : []
     }
 
@@ -54,6 +62,7 @@ public final class ViewerModel {
         loadNumber += 1
         let number = loadNumber
         content = .loading
+        (status, keepSwitch, refusal) = (nil, nil, nil)
         zoom = PhotoZoom()
         let task = Task { [entry, service] in try await DecodedContent.load(entry, from: service) }
         loading = task
@@ -72,6 +81,45 @@ public final class ViewerModel {
                 })
         case .failure(let error): fail(error)
         }
+        await refresh()
+    }
+
+    /// Asks whether the file still exists and where its content is. Called also after a change from another device.
+    func refresh() async {
+        let id = entry.id
+        guard isShowing(id) else { return }
+        do {
+            _ = try await service.item(id)
+            var newStatus: ItemStatus?
+            var folderName: String?
+            if try await service.isSynchronized() {
+                newStatus = try await service.status(of: id)
+                if case .byFolder(let folder) = newStatus?.pin { folderName = try? await service.item(folder).name }
+            }
+            guard isShowing(id) else { return }
+            status = newStatus
+            keepSwitch = newStatus.flatMap { KeepSwitch([(entry.kind, $0)]) { _ in folderName } }
+        } catch {
+            guard isShowing(id), let error = error as? VaultError else { return }
+            guard [.itemNotFound, .locked].contains(error) else { return }
+            close()
+            if error == .locked { onLocked() } else { onDeleted() }
+        }
+    }
+
+    private func isShowing(_ id: FileID) -> Bool {
+        if case .closed = content { false } else { entry.id == id }
+    }
+
+    /// The switch Keep on This Device. When the content cannot be removed, the switch stays on and `refusal` says why.
+    func setKeptOnDevice(_ isKept: Bool) async {
+        let id = entry.id
+        do { _ = try await service.setKeptOnDevice(isKept, id) } catch {
+            let error = VaultError(error)
+            // `refresh` deals with these two.
+            if isShowing(id), ![.itemNotFound, .locked].contains(error) { refusal = error }
+        }
+        if isShowing(id) { await refresh() }
     }
 
     private func fail(_ error: any Error) {
@@ -81,6 +129,8 @@ public final class ViewerModel {
         // An unknown error must not show its own text, which could contain a name.
         let vaultError = error as? VaultError ?? .storage(code: 0)
         content = .failed(error as? ViewerProblem ?? .vault(vaultError))
+        // A video fails only when it reads on, long after the load.
+        if vaultError == .itemNotFound { Task { await refresh() } }
     }
 
     /// Whether a video really plays now: not paused, waiting for data or at the end.
@@ -104,6 +154,7 @@ public final class ViewerModel {
         default: break
         }
         content = .closed
+        (status, keepSwitch, refusal) = (nil, nil, nil)
         // The way back must be visible again, for example above an error message.
         isFullScreen = false
     }

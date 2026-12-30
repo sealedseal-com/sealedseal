@@ -55,6 +55,7 @@ struct SidebarView: View {
         )
         .accessibilityValue(Text(.mainWindow("Level \(folder.depth + 1)")))
         .contextMenu { ItemMenu(model: model, entries: [folder.entry], isInTrash: false, onPrompt: onPrompt) }
+        .task(id: model.revision) { await model.loadStatusForMenu(of: folder.id) }
         .onDrag { VaultItemsDrag.provider(for: [folder.id]) }
         .dropsIntoFolder(folder.id, of: model)
     }

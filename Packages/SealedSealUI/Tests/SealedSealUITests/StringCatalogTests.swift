@@ -6,7 +6,7 @@ import Testing
 
 /// Reads the string catalogs in the sources, so it covers every feature that adds one.
 @Suite struct StringCatalogTests {
-    private struct Catalog: Decodable {
+    struct Catalog: Decodable {
         struct Entry: Decodable {
             let localizations: [String: Localization]?
             let shouldTranslate: Bool?
@@ -26,6 +26,23 @@ import Testing
         let resources = package.appending(path: "Sources/SealedSealUI/Resources")
         let files = try? FileManager.default.contentsOfDirectory(at: resources, includingPropertiesForKeys: nil)
         return (files ?? []).filter { $0.pathExtension == "xcstrings" }
+    }
+
+    /// The text as the user sees it, with `argument` in the place of a number or a text. From the sources, because
+    /// packages built by Xcode 26 have no compiled catalogs, so the system finds only the English keys there.
+    static func text(
+        _ resource: LocalizedStringResource, in language: String, argument: String = "", count: Int? = nil
+    ) throws -> String {
+        let url = try #require(catalogs.first { $0.lastPathComponent == "\(resource.table ?? "").xcstrings" })
+        let catalog = try JSONDecoder().decode(Catalog.self, from: Data(contentsOf: url))
+        let entry = try #require(catalog.strings[resource.key])
+        var text = language == catalog.sourceLanguage ? resource.key : nil
+        if let localization = entry.localizations?[language] {
+            let isFew = language == "cs" && count.map((2...4).contains) == true
+            let form = count == 1 ? "one" : isFew ? "few" : "other"
+            text = (localization.variations?.plural?[form] ?? localization).stringUnit?.value
+        }
+        return try #require(text).replacing(/%(lld|@)/, with: argument)
     }
 
     @Test func everyTextIsInCzech() throws {

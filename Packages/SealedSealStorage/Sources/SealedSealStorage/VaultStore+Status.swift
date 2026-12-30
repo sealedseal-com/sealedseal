@@ -167,4 +167,7 @@ extension VaultStore {
         }
         return result
     }
+
+    /// Whether the vault belongs to an iCloud account.
+    public func isSynchronized() throws -> Bool { try Self.isSynchronized(try openDatabase()) }
 }
