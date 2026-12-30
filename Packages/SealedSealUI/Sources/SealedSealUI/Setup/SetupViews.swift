@@ -147,6 +147,38 @@ struct UnlockView: View {
     }
 }
 
+/// The space of the form in `UnlockView`, for the cover. Without fields, which would offer saved passwords.
+struct UnlockFormSpace: View {
+    let biometrics: BiometricStatus
+    let form: UnlockModel.Form
+
+    var body: some View {
+        if case .lost(let loss) = biometrics.key { WarningBox(text: VaultError.biometricKeyLost(loss).message) }
+        switch form {
+        case .unknown: EmptyView()
+        case .biometrics(let method):
+            button(method.unlockTitle, icon: method.icon)
+            LinkButton(title: .setup("Unlock with the password")) {}
+        case .password(let alternative):
+            VStack(alignment: .leading, spacing: 6) {
+                Text(.setup("Password")).font(Theme.Fonts.caption)
+                Text(verbatim: " ").padding(.vertical, 8).frame(minHeight: Theme.Metrics.controlHeight)
+            }
+            button(.setup("Unlock"))
+            Button {
+            } label: {
+                Text(.setup("Forgot your password?")).frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.themeSecondary)
+            if let alternative { LinkButton(title: alternative.unlockTitle) {} }
+        }
+    }
+
+    private func button(_ title: LocalizedStringResource, icon: String? = nil) -> some View {
+        SubmitButton(title: title, icon: icon, isWorking: false, isEnabled: false, isDefault: false) {}
+    }
+}
+
 extension BiometricMethod {
     fileprivate var unlockTitle: LocalizedStringResource {
         switch self {
