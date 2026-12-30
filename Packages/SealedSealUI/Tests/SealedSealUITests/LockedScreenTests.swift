@@ -265,6 +265,10 @@ import SwiftUI
         BiometricStatus(method: .faceID, isReady: true, key: .lost(.enrollmentChanged)), .unavailable,
     ])
     func sealStaysWhereCoverShowedIt(status: BiometricStatus) async throws {
+        // Without the picture the titles would be compared, and those are different.
+        try #require(
+            Bundle.module.image(forResource: "LockSeal") != nil,
+            "The asset catalog is not compiled; run the tests with make test")
         let model = AppModel(service: service)
         await model.start()
         let first = try unlockModel(model)
