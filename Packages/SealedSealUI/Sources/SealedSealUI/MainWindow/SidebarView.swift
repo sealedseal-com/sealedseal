@@ -53,10 +53,21 @@ struct SidebarView: View {
                     .padding(.leading, CGFloat(min(folder.depth, 6)) * 20)
             }
         )
+        #if os(macOS)
+        .overlay {
+            // The button stays for the keyboard and VoiceOver.
+            ItemMouse { _ in
+                go(to: .folder(folder.id))
+            } onDrag: {
+                model.startDrag(of: [folder.entry])
+            }
+        }
+        #else
+        .onDrag { VaultItemsDrag.provider(for: [folder.id]) }
+        #endif
         .accessibilityValue(Text(.mainWindow("Level \(folder.depth + 1)")))
         .contextMenu { ItemMenu(model: model, entries: [folder.entry], isInTrash: false, onPrompt: onPrompt) }
         .task(id: model.revision) { await model.loadStatusForMenu(of: folder.id) }
-        .onDrag { VaultItemsDrag.provider(for: [folder.id]) }
         .dropsIntoFolder(folder.id, of: model)
     }
 

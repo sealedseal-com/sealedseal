@@ -185,6 +185,7 @@ Everything is displayed from memory; no readable form is ever written to disk.
 - Always a deliberate action with a warning that the file is leaving the vault.
 - iPhone and iPad: to Files, to Photos or through the share sheet.
 - Mac: a save dialog or dragging out of the window.
+- Mac, dragging out: one or several files, not folders. After the drop the app shows the same warning, once for the whole drag, and writes nothing before the answer. The files are decrypted straight to the place the other app gives, without a temporary copy, and stay in the vault, whatever keys are held. An existing file is never overwritten and an unfinished one is removed. After a lock nothing that was dragged is written any more. The picture of the drag and the data that comes with it contain neither names nor thumbnails; the other app gets the name only when it asks for it.
 - No "Open in another app" without an export, and no vault content on the clipboard.
 
 ## 6. Locking and protection while sharing
