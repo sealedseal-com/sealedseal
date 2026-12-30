@@ -21,7 +21,7 @@ The directory is excluded from device backups. Files and directories the storage
 
 ## Handoff from the share extension
 
-The share extension never opens the vault. `HandoffWriter` seals a file under the same formats and with the key of the vault, and leaves it in a directory shared by the app and the extension, from which `VaultStore.takeOverHandoff` takes it over. The extension does not exist yet, and the app gets no shared directory until then.
+The share extension never opens the vault. `HandoffWriter` seals a file under the same formats and with the key of the vault, and leaves it in a directory shared by the app and the extension, from which `VaultStore.takeOverHandoff` takes it over. The directory is `Library/Application Support/Handoff` in the App Group that the app and the extension name in their Info.plist (`AppGroup`, from `APP_GROUP` in `Config/App.xcconfig`). An unsigned build and the Mac app have no group, so nothing is written or taken over there.
 
 | Path | Content |
 | --- | --- |
@@ -45,7 +45,7 @@ An extension may use much less memory than an app. When the free memory is lower
 
 A file that is damaged, comes from a newer version of the app or does not fit stays where it is and is reported; the others are taken over. At the start, directories in `staging` that nobody locks and that were last changed more than an hour ago are removed. The hour protects a directory that the extension has just created and not locked yet.
 
-The app (`StoredVaultService`) writes `vault.json` whenever it creates or opens the vault, turns the unlocking with biometrics on or off, or finds out its state, and removes it when there is no vault. It takes files over after each unlock, without delaying it, and when the interface asks for it because the app became active. Only one take-over runs at a time and a lock ends it.
+The app (`StoredVaultService`) writes `vault.json` whenever it creates or opens the vault, turns the unlocking with biometrics on or off, or finds out its state, and removes it when there is no vault. It takes files over after each unlock, without delaying it, and when the interface asks for it: the app became active, or the extension sent `HandoffSignal`, a Darwin notification without content that any process could send, so it is only a hint. Files that were not taken over are found and reported by every call; the interface tells the user once until something changes. Only one take-over runs at a time and a lock ends it.
 
 The extension reads the key only through the target `SealedSealKeychain`, which has nothing that could store or delete one. It sees another state of biometrics than the app, so it never compares it, and no answer of the Keychain makes it change anything.
 

@@ -29,6 +29,8 @@ public enum BrowserProblem: Equatable, Sendable {
     case filesStay(count: Int)
     /// Another device has deleted the file that was open in the viewer.
     case openFileDeleted
+    /// These files from the share extension could not be added. They wait outside of the vault.
+    case sharedFilesWait([SharedFileProblem])
 }
 
 /// The state of the main window: the folder tree, the open folder or the trash, the selection and the actions.

@@ -15,5 +15,10 @@
 	<array>
 		<string>CloudKit</string>
 	</array>
+	<!-- Only for the sealed files from the share extension; the vault itself is never there. -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>$(APP_GROUP)</string>
+	</array>
 </dict>
 </plist>

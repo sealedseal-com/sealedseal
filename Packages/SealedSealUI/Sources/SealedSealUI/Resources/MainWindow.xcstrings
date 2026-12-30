@@ -1028,6 +1028,72 @@
           }
         }
       }
+    },
+    "%lld shared files are not in the vault" : {
+      "localizations" : {
+        "cs" : {
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld sdílené soubory nejsou v trezoru"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld sdílený soubor není v trezoru"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld sdílených souborů není v trezoru"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld shared file is not in the vault"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld shared files are not in the vault"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "A newer version of SealedSeal is needed. Update the app." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je potřeba novější verze SealedSeal. Aktualizujte aplikaci."
+          }
+        }
+      }
+    },
+    "The saved data is damaged. Share the originals again." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uložená data jsou poškozená. Nasdílejte originály znovu."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

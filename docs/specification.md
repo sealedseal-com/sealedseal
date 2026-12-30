@@ -69,7 +69,7 @@ All data is encrypted with one random 256-bit vault key that never leaves a devi
 
 ### What must never happen
 
-- Readable data or a key anywhere outside the running app's memory: temporary files, system previews, the clipboard, logs. The single exception is copying a new recovery key, described below.
+- Readable data or a key anywhere outside the running app's memory: temporary files, system previews, the clipboard, logs. The app itself has a single exception, copying a new recovery key, described below. The system may make a short-lived readable copy while it hands a shared file to the share extension, see section 5.
 - Readable file names, folder names or thumbnails on the iCloud side.
 
 **Copying a new recovery key:** a button next to a newly created recovery key, at setup and after a replacement, copies it to the clipboard, for example for a password manager. Contents, names and the password never get there.
@@ -165,6 +165,17 @@ Everything is displayed from memory; no readable form is ever written to disk.
 - iPhone and iPad: when the app goes to the background with a lock delay, a running import continues for as long as the system allows, usually well under a minute. If that is not enough, the import stops by itself, no unfinished file stays in the vault, and after the return the app lists the files that were not imported.
 - When the vault locks during an import, for whatever reason, the import ends at once and no unfinished file stays in the vault.
 - When the vault locks before the user has confirmed the result of an import, whether the lock ended the import or it had finished or stopped by itself before, the app says after the unlock how many files were not imported. Only this number is kept in memory while the vault is locked, without names; several imports give one number. A result that the user has confirmed and files that the user has cancelled are not reported.
+
+#### From the share sheet on iPhone and iPad
+
+- SealedSeal is offered when at least one of the shared files has a supported type. The others are refused in the sheet, each with a message.
+- Face ID or Touch ID is asked for at every use, also when the vault is open in the app. There is no password in the sheet; without biometrics, or without a vault, it says what to do in the app and saves nothing.
+- The files are encrypted in the sheet, one after another, with the progress of each. The sheet stays open until the last one is finished or cancelled. A file that is not finished leaves nothing behind.
+- The encrypted files wait outside of the vault, in a directory only the app and its extension can reach. The app adds them to the top level of the vault after the next unlock or return to the app, and at once when it is unlocked next to the other app on iPad. Only then are they synchronized.
+- The original stays where it was. The sheet advises keeping it until the file is in the vault.
+- Nothing is saved while the screen or audio is shared, as far as the system tells the extension; when the sharing starts later, the current file is cancelled.
+- A file that cannot be added to the vault, because it is damaged, comes from a newer version or there is not enough space, is never deleted. The app says how many such files there are and what to do, once until something changes.
+- While the system hands a file to the extension, it may make a readable copy for a short time. This is the only exception from the rule about readable data on the disk that the system decides about; the app never makes, moves or keeps such a copy.
 
 ### Exporting from the vault
 

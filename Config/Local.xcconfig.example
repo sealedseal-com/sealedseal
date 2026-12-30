@@ -3,6 +3,8 @@ CODE_SIGNING_ALLOWED = YES
 CODE_SIGN_STYLE = Automatic
 CODE_SIGN_IDENTITY = Apple Development
 DEVELOPMENT_TEAM = YOUR_TEAM_ID
+// On iPhone and iPad the App IDs of the app and of its share extension need the App Group group.com.sealedseal.app,
+// which Xcode does not assign by itself.
 
 // Sync through iCloud. Only after the App ID has iCloud with the container and push notifications: with automatic
 // signing Xcode would otherwise add them to the developer account. make package-macos also needs a new profile.

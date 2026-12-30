@@ -24,6 +24,12 @@ public struct HandoffDescriptor: Codable, Sendable, Equatable {
             .appending(path: "Library/Application Support/Handoff", directoryHint: .isDirectory)
     }
 
+    /// The container in the App Group that the app or the extension names in its Info.plist.
+    public static func container(for bundle: Bundle) -> URL? {
+        guard let group = bundle.object(forInfoDictionaryKey: "AppGroup") as? String, !group.isEmpty else { return nil }
+        return container(ofGroup: group)
+    }
+
     /// `nil` when there is none, and also when it is damaged or of another version: the app writes a new one.
     public static func read(from container: URL) -> HandoffDescriptor? {
         guard let data = try? Data(contentsOf: file(in: container)),

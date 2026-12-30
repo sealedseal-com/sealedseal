@@ -1,4 +1,5 @@
 import SealedSealCloudKit
+import SealedSealStorage
 import SealedSealUI
 import SealedSealVault
 import SwiftUI
@@ -13,7 +14,9 @@ struct SealedSealApp: App {
     init() {
         // Only in a build with the entitlements for iCloud.
         let cloud = CloudKitDatabase(bundle: .main)
-        let service = StoredVaultService(biometrics: BiometricKeys(store: KeychainKeyStore()), cloud: cloud)
+        let service = StoredVaultService(
+            biometrics: BiometricKeys(store: KeychainKeyStore()), cloud: cloud,
+            handoff: HandoffDescriptor.container(for: .main))
         let model = AppModel(service: service, sharingSource: PhoneSharingSource())
         let backgroundLock = BackgroundLock(model: model)
         let lockMonitor = PhoneLockMonitor(model: model, backgroundLock: backgroundLock)
@@ -23,6 +26,8 @@ struct SealedSealApp: App {
         _backgroundLock = State(initialValue: backgroundLock)
         _lockMonitor = State(initialValue: lockMonitor)
         if cloud != nil { Self.startSync(of: service) }
+        // On iPad the app can stay active next to the one that shares.
+        Task { for await _ in HandoffSignal().arrivals() { await model.takeOverSharedFiles() } }
     }
 
     var body: some Scene {

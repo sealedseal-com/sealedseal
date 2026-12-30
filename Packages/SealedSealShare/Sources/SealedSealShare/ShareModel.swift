@@ -97,6 +97,7 @@ public final class ShareModel {
                 files[index].state = .cancelled
             }
             work = nil
+            if savedCount > 0 { HandoffSignal().send() }
             phase = .finished(stopReason ?? reason)
         }
     }

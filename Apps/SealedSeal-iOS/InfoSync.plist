@@ -10,6 +10,9 @@
 	<!-- Info.plist and the work in the background, only for builds with sync; keep the rest the same. -->
 	<key>CloudContainer</key>
 	<string>$(CLOUD_CONTAINER)</string>
+	<!-- Empty in an unsigned build; nothing can then come from the share extension. -->
+	<key>AppGroup</key>
+	<string>$(APP_GROUP)</string>
 	<!-- Localized in InfoPlist.xcstrings. -->
 	<key>NSFaceIDUsageDescription</key>
 	<string>Face ID unlocks the vault without typing the password.</string>

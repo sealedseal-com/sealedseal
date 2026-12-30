@@ -30,7 +30,12 @@ public final class AppModel {
     /// after the return.
     public internal(set) var isCovered = false {
         didSet {
-            if isCovered { viewer?.pause() } else if oldValue { userDidReturn() }
+            if isCovered {
+                viewer?.pause()
+            } else if oldValue {
+                userDidReturn()
+                Task { await takeOverSharedFiles() }
+            }
         }
     }
     /// Whether the locked screen may show the prompt for biometrics without a button: once after a start or a lock of
@@ -53,6 +58,10 @@ public final class AppModel {
     /// Files that were not imported before a lock, which ended the import or hid its result before the user confirmed
     /// it. Only the number, because names must not stay in memory while the vault is locked.
     @ObservationIgnored private(set) var unreportedFileCount = 0
+
+    /// What the user already knows about shared files that wait. They stay where they are, so it would come up again with
+    /// every return to the app.
+    @ObservationIgnored private var reportedSharedFiles: [SharedFileProblem] = []
 
     let sharing: SharingGuard
     private let gate: VaultGate
@@ -243,6 +252,24 @@ public final class AppModel {
         sync.vaultDidOpen()
         // The vault can be opened without an event that counts as activity, for example with VoiceOver.
         autoLock?.registerActivity()
+        Task { await takeOverSharedFiles() }
+    }
+
+    /// Moves files from the share extension to the open vault. Call it when some may have come; without any it is cheap.
+    /// The new files appear as any other change of the catalog.
+    public func takeOverSharedFiles() async {
+        guard case .unlocked(let browser) = phase else { return }
+        let problems: [SharedFileProblem]
+        do { problems = try await service.takeOverSharedFiles() } catch {
+            // A lock ends it, and the next unlock starts it again.
+            guard !(error is CancellationError), VaultError(error) != .locked else { return }
+            problems = [.failed(VaultError(error))]
+        }
+        guard !browser.isLocked, !problems.hasSameItems(as: reportedSharedFiles) else { return }
+        // Another message is not replaced; the next take-over finds the same files.
+        guard problems.isEmpty || browser.problem == nil else { return }
+        reportedSharedFiles = problems
+        if !problems.isEmpty { browser.problem = .sharedFilesWait(problems) }
     }
 
     /// The import may end only after the next unlock.
@@ -301,6 +328,13 @@ public final class AppModel {
             RecoveryModel(
                 gate: gate, onUnlock: { [weak self] in self?.showOpenVault() },
                 onCancel: { [weak self] in self?.showLocked() }))
+    }
+}
+
+extension [SharedFileProblem] {
+    /// The files come in any order.
+    fileprivate func hasSameItems(as other: Self) -> Bool {
+        count == other.count && allSatisfy { item in count { $0 == item } == other.count { $0 == item } }
     }
 }
 

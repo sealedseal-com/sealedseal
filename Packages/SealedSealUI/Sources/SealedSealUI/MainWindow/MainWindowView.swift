@@ -194,6 +194,7 @@ extension BrowserProblem {
         case .vault, .originalsKept: .mainWindow("Something went wrong")
         case .filesStay(let count): .mainWindow("\(count) files stay until they are uploaded")
         case .openFileDeleted: .mainWindow("The file was deleted on another device.")
+        case .sharedFilesWait(let problems): .mainWindow("\(problems.count) shared files are not in the vault")
         }
     }
 
@@ -202,8 +203,17 @@ extension BrowserProblem {
         switch self {
         case .filesStay, .openFileDeleted: nil
         case .vault(let error): error.message
+        case .sharedFilesWait(let problems): Self.message(of: problems)
         case .originalsKept(let count):
             .mainWindow("\(count) originals were not moved to the Trash. They changed or cannot be deleted.")
         }
+    }
+
+    /// One message is enough: first what the user can do something about.
+    private static func message(of problems: [SharedFileProblem]) -> LocalizedStringResource {
+        for case .failed(let error) in problems { return error.message }
+        return problems.contains(.newerVersion)
+            ? .mainWindow("A newer version of SealedSeal is needed. Update the app.")
+            : .mainWindow("The saved data is damaged. Share the originals again.")
     }
 }
