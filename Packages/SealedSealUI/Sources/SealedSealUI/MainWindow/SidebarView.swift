@@ -4,6 +4,7 @@ import SwiftUI
 struct SidebarView: View {
     let model: VaultBrowser
     let onPrompt: (Prompt) -> Void
+    let onSettings: (() -> Void)?
     @Environment(\.isTouch) private var isTouch
 
     var body: some View {
@@ -75,17 +76,25 @@ struct SidebarView: View {
                 }
                 .accessibilityElement(children: .combine)
             }
-            Button {
-                model.lock()
-            } label: {
-                Label {
-                    Text(.common("Lock"))
-                } icon: {
-                    Image(systemName: "lock")
-                }.frame(maxWidth: .infinity)
+            HStack(spacing: 8) {
+                Button {
+                    model.lock()
+                } label: {
+                    Label {
+                        Text(.common("Lock"))
+                    } icon: {
+                        Image(systemName: "lock")
+                    }.frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.themeSecondary)
+                .keyboardShortcut("l")
+                if let onSettings {
+                    Button(action: onSettings) { HeaderIcon(name: "gearshape") }
+                        .buttonStyle(.themeSecondary)
+                        .keyboardShortcut(",")
+                        .accessibilityLabel(Text(.settings("Settings")))
+                }
             }
-            .buttonStyle(.themeSecondary)
-            .keyboardShortcut("l")
             .padding(.top, 6)
         }
         .padding(EdgeInsets(top: 14, leading: 8, bottom: 18, trailing: 8))

@@ -75,12 +75,14 @@ final class VideoPlayerModel {
         isPlaying = false
     }
 
+    func pause() {
+        playsAfterSeek = false
+        player.pause()
+    }
+
     func togglePlayback() {
         guard isReady else { return }
-        if isPlaying || playsAfterSeek {
-            playsAfterSeek = false
-            return player.pause()
-        }
+        if isPlaying || playsAfterSeek { return pause() }
         if time >= duration - 0.1 { seek(to: 0) }
         // A player that is still at the end would stop again at once.
         if isSeeking { playsAfterSeek = true } else { player.play() }

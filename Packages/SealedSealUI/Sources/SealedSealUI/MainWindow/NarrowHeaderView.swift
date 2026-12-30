@@ -5,6 +5,7 @@ struct NarrowHeaderView: View {
     let model: VaultBrowser
     @Binding var layout: MainWindowView.ItemLayout
     let onPrompt: (Prompt) -> Void
+    let onSettings: (() -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -71,6 +72,10 @@ struct NarrowHeaderView: View {
         }
         if model.location != .trash {
             Button(.mainWindow("Trash"), systemImage: "trash") { go(to: .trash) }
+        }
+        if let onSettings {
+            Divider()
+            Button(.settings("Settings"), systemImage: "gearshape", action: onSettings)
         }
     }
 

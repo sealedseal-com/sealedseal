@@ -19,6 +19,8 @@ public final class AppModel {
     public private(set) var phase = Phase.loading
     /// The open file; it covers the main window of the unlocked vault.
     public private(set) var viewer: ViewerModel?
+    /// Whether the settings of iPhone and iPad take the place of the main window. The Mac has a window for them.
+    private(set) var isShowingSettings = false
     /// Whether the content of the window is hidden because the app is not active.
     public internal(set) var isCovered = false
     public let service: any VaultService
@@ -59,6 +61,7 @@ public final class AppModel {
     public func beginLocking() -> Task<Void, Never> {
         let locking = gate.lock()
         keys.vaultDidLock()
+        isShowingSettings = false
         switch phase {
         case .unlocked(let browser):
             browser.close()
@@ -69,6 +72,16 @@ public final class AppModel {
         case .recoveryKey, .loading, .failed: break
         }
         return locking
+    }
+
+    func openSettings() {
+        guard case .unlocked = phase, viewer == nil else { return }
+        isShowingSettings = true
+    }
+
+    func closeSettings() {
+        keys.cancel()
+        isShowingSettings = false
     }
 
     private func showSetup() {

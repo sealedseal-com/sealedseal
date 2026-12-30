@@ -5,6 +5,7 @@ public struct RootView: View {
     private let model: AppModel
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.isTouch) private var isTouch
     /// Here, so that it survives an open viewer.
     @State private var layout = MainWindowView.ItemLayout.list
 
@@ -24,6 +25,16 @@ public struct RootView: View {
     }
 
     @ViewBuilder private var screen: some View {
+        // Above everything, also when the vault locked meanwhile: the key cannot be shown again and the old one no
+        // longer works. The Mac shows it in the window with the settings.
+        if isTouch, case .recoveryKey(let recoveryKey) = model.keys.screen {
+            RecoveryKeyView(model: recoveryKey)
+        } else {
+            phase
+        }
+    }
+
+    @ViewBuilder private var phase: some View {
         switch model.phase {
         case .loading:
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -42,13 +53,15 @@ public struct RootView: View {
         case .unlocked(let browser):
             if let viewer = model.viewer {
                 ViewerView(model: viewer).id(ObjectIdentifier(viewer))
+            } else if model.isShowingSettings {
+                PhoneSettingsView(model: model)
             } else {
                 VStack(spacing: 0) {
-                    #if os(macOS)
-                    // Leads to the settings, which exist only on the Mac.
-                    if model.keys.isRecoveryKeyDamaged { DamagedRecoveryKeyBanner() }
-                    #endif
-                    MainWindowView(model: browser, layout: $layout)
+                    if model.keys.isRecoveryKeyDamaged {
+                        DamagedRecoveryKeyBanner { model.openSettings() }
+                    }
+                    MainWindowView(
+                        model: browser, layout: $layout, onSettings: isTouch ? { model.openSettings() } : nil)
                 }
             }
         }
