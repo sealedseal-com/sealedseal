@@ -66,9 +66,6 @@ struct VideoView<Info: View>: View {
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willExitFullScreenNotification)) {
             if $0.object as? NSWindow === window { isFullScreen = false }
         }
-        #else
-        .statusBarHidden(isFullScreen)
-        .persistentSystemOverlays(isFullScreen ? .hidden : .automatic)
         #endif
     }
 
