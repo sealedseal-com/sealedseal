@@ -18,6 +18,7 @@ struct ViewerRenderings {
         try await vault.addFile(named: "3.pdf", content: ViewerTests.pdf(pages: pages))
         let text = String(repeating: "Příliš žluťoučký kůň úpěl ďábelské ódy. ", count: 100)
         try await vault.addFile(named: "4.txt", content: Data(text.utf8))
+        try await vault.addFile(named: "5.mov", content: await VideoViewerTests.video.value)
         let items = try await vault.children(of: nil)
         for entry in items {
             // A viewer that disappeared stays empty, so every image needs a new one.
