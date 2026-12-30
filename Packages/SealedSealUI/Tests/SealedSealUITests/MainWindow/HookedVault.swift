@@ -11,6 +11,8 @@ actor HookedVault: VaultService {
     private var beforeImport: (@Sendable (_ number: Int) async -> Void)?
     private var duringImport: (@Sendable (Int, @escaping @Sendable (ImportStep) -> Void) async -> Void)?
 
+    private var duringUsage: (@Sendable () async -> Void)?
+
     private var madeUpItems: [CatalogEntry]?
     private var madeUpThumbnail: Data?
     private(set) var thumbnailCount = 0
@@ -22,6 +24,9 @@ actor HookedVault: VaultService {
     func setBeforeImport(_ action: @escaping @Sendable (_ number: Int) async -> Void) {
         beforeImport = action
     }
+
+    /// Called when the answer is known and before it is returned.
+    func setDuringUsage(_ action: @escaping @Sendable () async -> Void) { duringUsage = action }
 
     /// Every item has the same thumbnail.
     func setMadeUpItems(_ items: [CatalogEntry], thumbnail: Data) {
@@ -93,7 +98,11 @@ actor HookedVault: VaultService {
     func setKeptOnDevice(_ isKept: Bool, _ id: FileID) async throws -> Int {
         try await vault.setKeptOnDevice(isKept, id)
     }
-    func usage() async throws -> StorageUsage { try await vault.usage() }
+    func usage() async throws -> StorageUsage {
+        let answer = try await vault.usage()
+        await duringUsage?()
+        return answer
+    }
     func thumbnail(of id: FileID) async throws -> Data? {
         thumbnailCount += 1
         if let madeUpThumbnail { return madeUpThumbnail }

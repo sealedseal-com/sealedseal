@@ -7,8 +7,8 @@ import SealedSealCore
 final class SyncModel {
     /// At most four changes a second reach the screen.
     static let refreshInterval = Duration.milliseconds(250)
-    /// After a part of a file has arrived for a reader or was removed. A video brings one after another, and its status
-    /// need not follow each of them.
+    /// After a part of a file has arrived or was removed. A video brings one after another, and its status need not follow
+    /// each of them.
     static let contentInterval = Duration.seconds(1)
 
     private(set) var state = SyncState()
@@ -29,6 +29,8 @@ final class SyncModel {
     @ObservationIgnored var onCatalogChange: () async -> Void = {}
     /// Where the content of files is may have changed, but not the catalog. The next change waits until it returns.
     @ObservationIgnored var onProgress: () async -> Void = {}
+    /// Content came to this device or left it.
+    @ObservationIgnored var onContentMove: () -> Void = {}
     @ObservationIgnored private let service: any VaultService
 
     init(
@@ -43,6 +45,7 @@ final class SyncModel {
                 guard let shown = self?.state, let change = self?.take(state) else { return }
                 let hasMoved = (state.contentVersion, state.cacheVersion) != (shown.contentVersion, shown.cacheVersion)
                 let start = ContinuousClock.now
+                if hasMoved { self?.onContentMove() }
                 switch change {
                 case .none: break
                 case .catalog: await self?.onCatalogChange()

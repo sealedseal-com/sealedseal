@@ -352,7 +352,7 @@ public actor StoredVaultService: VaultService {
 
     public func setKeptOnDevice(_ isKept: Bool, _ id: FileID) async throws -> Int {
         let store = try openStore()
-        guard isKept else { return try await mappingErrors { try await store.release(id) } }
+        guard isKept else { return try await release(id, in: store) }
         try await mappingErrors { try await store.pin(id) }
         // What is only in iCloud now waits to be downloaded.
         await engine?.vaultChanged()

@@ -232,6 +232,102 @@ import Testing
         #expect(fixture.browser.problem == .vault(.exportFailed))
     }
 
+    // MARK: Size on this device
+
+    /// Lets a test decide when a question for the total is answered and when a pause ends.
+    private struct UsageFixture {
+        let service: InMemoryVaultService
+        let browser: VaultBrowser
+        let file: FileID
+        let questions, pauses: AsyncStream<CheckedContinuation<Void, Never>>
+    }
+
+    private func makeUsageFixture() async throws -> UsageFixture {
+        let service = InMemoryVaultService(chunkSize: 10)
+        _ = try await service.createVault(password: "made-up password")
+        let file = try await service.addFile(named: "a.mov", content: Data(count: 100)).id
+        await service.setState(.inCloudOnly, of: file)
+        let hooked = HookedVault(service)
+        let browser = VaultBrowser(service: hooked, onLocked: {})
+        await browser.reload()
+        #expect(browser.usage == StorageUsage(vaultBytes: 100, localBytes: 0))
+        let (questions, question) = AsyncStream<CheckedContinuation<Void, Never>>.makeStream()
+        await hooked.setDuringUsage { await withCheckedContinuation { _ = question.yield($0) } }
+        let (pauses, pause) = AsyncStream<CheckedContinuation<Void, Never>>.makeStream()
+        browser.pauseUsageUpdates = { duration in
+            #expect(duration >= .seconds(1))
+            await withCheckedContinuation { _ = pause.yield($0) }
+        }
+        return UsageFixture(
+            service: service, browser: browser, file: file, questions: questions, pauses: pauses)
+    }
+
+    /// The answer to the first question is old before it comes, and the changes after it are asked about only once.
+    @Test func totalEndsWithLastChange() async throws {
+        let fixture = try await makeUsageFixture()
+        let browser = fixture.browser
+        var questions = fixture.questions.makeAsyncIterator()
+        var pauses = fixture.pauses.makeAsyncIterator()
+        browser.contentDidMove()
+        let first = await questions.next()
+        for chunks in 1...7 {
+            await fixture.service.setState(.partial(percent: 1), of: fixture.file, localChunks: chunks)
+            browser.contentDidMove()
+        }
+        first?.resume()
+        let pause = await pauses.next()
+        #expect(browser.usage?.localBytes == 0)
+        pause?.resume()
+        await questions.next()?.resume()
+        await pauses.next()?.resume()
+        #expect(browser.usage?.localBytes == 70)
+        // Nothing has changed since, so nothing is asked any more.
+        await browser.usageUpdates?.value
+        #expect(browser.usageUpdates == nil && !browser.isUsageStale)
+    }
+
+    /// A question of a load waits for the one that runs, so an older answer never replaces a newer one.
+    @Test func totalIsNeverAskedTwiceAtOnce() async throws {
+        let fixture = try await makeUsageFixture()
+        let browser = fixture.browser
+        var questions = fixture.questions.makeAsyncIterator()
+        var pauses = fixture.pauses.makeAsyncIterator()
+        browser.contentDidMove()
+        let first = await questions.next()
+        let running = try #require(browser.usageQuery)
+        await fixture.service.setState(.onDevice, of: fixture.file)
+        let load = Task { await browser.reload() }
+        first?.resume()
+        let second = await questions.next()
+        // The first one has ended before the second began.
+        #expect(browser.usageQuery != nil && browser.usageQuery != running)
+        #expect(browser.usage?.localBytes == 0)
+        second?.resume()
+        await load.value
+        #expect(browser.usage?.localBytes == 100)
+        await pauses.next()?.resume()
+        await browser.usageUpdates?.value
+    }
+
+    @Test func totalIsDroppedAfterLock() async throws {
+        let fixture = try await makeUsageFixture()
+        let browser = fixture.browser
+        var questions = fixture.questions.makeAsyncIterator()
+        var pauses = fixture.pauses.makeAsyncIterator()
+        await fixture.service.setState(.onDevice, of: fixture.file)
+        browser.contentDidMove()
+        let question = await questions.next()
+        let updates = try #require(browser.usageUpdates)
+        browser.contentDidMove()
+        browser.lock()
+        question?.resume()
+        await pauses.next()?.resume()
+        await updates.value
+        #expect(browser.usage == nil)
+        browser.contentDidMove()
+        #expect(browser.usageUpdates == nil)
+    }
+
     // MARK: Lock
 
     @Test func lockForgetsEverythingOnce() async throws {
