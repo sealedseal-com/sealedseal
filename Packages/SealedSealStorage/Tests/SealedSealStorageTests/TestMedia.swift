@@ -36,8 +36,10 @@ enum TestMedia {
         return data as Data
     }
 
-    /// 640 × 320 in 10 frames per second. The first half of the time it is black.
-    static func movie(seconds: Double, transform: CGAffineTransform = .identity) async throws -> Data {
+    /// 640 × 320 in 10 frames per second. The first half of the time, or always, it is black.
+    static func movie(
+        seconds: Double, transform: CGAffineTransform = .identity, isBlack: Bool = false
+    ) async throws -> Data {
         let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).mov")
         defer { try? FileManager.default.removeItem(at: url) }
         let (width, height) = (640, 320)
@@ -66,7 +68,7 @@ enum TestMedia {
                     bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue))
             let area = CGRect(x: 0, y: 0, width: width, height: height)
             context.fill(area)
-            if frame >= frames / 2 { drawHalves(in: context, area) }
+            if !isBlack, frame >= frames / 2 { drawHalves(in: context, area) }
             CVPixelBufferUnlockBaseAddress(buffer, [])
             adaptor.append(buffer, withPresentationTime: CMTime(value: Int64(frame), timescale: 10))
         }

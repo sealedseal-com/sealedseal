@@ -692,7 +692,7 @@ Rules:
 @Test func thumbnailIsStoredSealed() async throws { /* the row does not begin with FF D8 and opens to the same JPEG after reopening */ }
 @Test func thumbnailStaysAfterRelease() async throws { /* remove the content of the file → thumbnail(of:) still returns the image */ }
 @Test func permanentDeletionRemovesThumbnail() async throws { /* no row left; if Task 8 is not merged yet, it adds this test */ }
-@Test func renderingWritesNoFiles() async throws { /* in a process of its own: the system counts no bytes written by it */ }
+@Test func renderingWritesNoFiles() async throws { /* in a process of its own: the system counts no bytes written by it, except for its own graphics programs with the first video, an unrelated one */ }
 ```
 
 - [ ] **Step 2: Verify the tests fail** – Run: `ThumbnailTests`. Expected: compile error.

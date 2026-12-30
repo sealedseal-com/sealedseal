@@ -67,7 +67,7 @@ The thumbnail is a JPEG in sRGB, at most 512 pixels wide and high, never enlarge
 - PDF: the first page on white.
 - A text, a PDF protected by a password and a damaged file have none.
 
-It is made by ImageIO, AVFoundation and PDFKit from the source in place and exists only in memory until it is sealed. QuickLook is never used, because it keeps previews of its own. `thumbnail(of:)` returns it also when the content is only in iCloud or the file is in the trash, and nothing when it is missing or cannot be opened. Files imported before thumbnails existed have none.
+It is made by ImageIO, AVFoundation and PDFKit from the source in place and exists only in memory until it is sealed. QuickLook is never used, because it keeps previews of its own. With the first video a process renders, macOS 26 may store its own compiled programs for the graphics chip in the cache directory of the user (`com.apple.metal`); they are the same for every video and hold nothing of it. A test checks that nothing else is written. `thumbnail(of:)` returns it also when the content is only in iCloud or the file is in the trash, and nothing when it is missing or cannot be opened. Files imported before thumbnails existed have none.
 
 ### Release and the cache limit
 
