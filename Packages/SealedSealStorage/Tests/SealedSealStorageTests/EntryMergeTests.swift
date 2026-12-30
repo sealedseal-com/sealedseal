@@ -72,6 +72,26 @@ import Testing
         #expect(CatalogEntry.merge(base: nil, local: remote, remote: local) == local)
     }
 
+    /// The server has stored `sent`, also when the other device has changed something else on top of it since.
+    @Test(arguments: [false, true]) func returnAfterSentChangeIsAChange(_ isChangedThere: Bool) {
+        let folder = FileID()
+        let sent = changed(after: 1) { $0.name = "b" }
+        let remote = changed(after: isChangedThere ? 9 : 1) {
+            $0.name = "b"
+            if isChangedThere { $0.parentID = folder }
+        }
+        let merged = CatalogEntry.merge(base: base, sent: [sent], local: changed(after: 2) { _ in }, remote: remote)
+        #expect(merged.name == "a")
+        #expect(merged.parentID == remote.parentID)
+    }
+
+    @Test(arguments: [(3.0, "there"), (1.5, "a")]) func returnCompetesWithNewerRename(_ time: Double, _ name: String) {
+        let merged = CatalogEntry.merge(
+            base: base, sent: [changed(after: 1) { $0.name = "b" }], local: changed(after: 2) { _ in },
+            remote: changed(after: time) { $0.name = "there" })
+        #expect(merged.name == name)
+    }
+
     @Test func deletionWinsOverNewerChange() {
         let deleted = base.tombstone(at: Self.start + 1)
         let renamed = changed(after: 2) { $0.name = "b" }

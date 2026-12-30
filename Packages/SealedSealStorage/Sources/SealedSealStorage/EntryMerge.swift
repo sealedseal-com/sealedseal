@@ -8,15 +8,21 @@ extension CatalogEntry {
     /// newer `modifiedAt` wins, and the one from iCloud when they are equal. Without a `base` every field that differs
     /// counts as changed on both sides. A permanent deletion wins over everything. What never changes after the import,
     /// and `modifiedAt`, is taken from iCloud.
-    static func merge(base: CatalogEntry?, local: CatalogEntry, remote: CatalogEntry) -> CatalogEntry {
+    ///
+    /// `sent` are the versions sent from this device since `base` with no answer. The version from iCloud may be made from
+    /// any of them, so a value it has from them was not changed there, and a return to the value of `base` is a change.
+    static func merge(
+        base: CatalogEntry?, sent: [CatalogEntry] = [], local: CatalogEntry, remote: CatalogEntry
+    ) -> CatalogEntry {
         if remote.deletedAt != nil { return remote }
         if local.deletedAt != nil { return local }
         let isLocalNewer = local.modifiedAt > remote.modifiedAt
+        let known = sent + (base.map { [$0] } ?? [])
 
         func takesLocal(_ isSame: (CatalogEntry, CatalogEntry) -> Bool) -> Bool {
-            guard let base else { return isLocalNewer }
-            if isSame(local, base) { return false }
-            return isSame(remote, base) || isLocalNewer
+            if known.isEmpty { return isLocalNewer }
+            if known.allSatisfy({ isSame(local, $0) }) { return false }
+            return known.contains { isSame(remote, $0) } || isLocalNewer
         }
 
         var merged = remote

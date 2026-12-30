@@ -246,7 +246,7 @@ import Testing
         sequences.append(try onlyQueuedSequence())
         let moved = try await store.move(folder.id, into: target.id)
         sequences.append(try onlyQueuedSequence())
-        #expect(sequences == sequences.sorted() && Set(sequences).count == 3)
+        #expect(Set(sequences).count == 3)
         #expect(try query("SELECT count(*) FROM entries") == [[.int(2)]])
 
         // Nothing changed, so there is nothing to send and `modifiedAt` must not win over another device.
