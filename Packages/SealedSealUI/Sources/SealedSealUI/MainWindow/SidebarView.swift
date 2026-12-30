@@ -76,6 +76,8 @@ struct SidebarView: View {
                     ThinProgressBar(value: Double(usage.localBytes) / Double(max(usage.vaultBytes, 1)), height: 4)
                 }
                 .accessibilityElement(children: .combine)
+                // VoiceOver then does not announce every change of the number.
+                .accessibilityAddTraits(.updatesFrequently)
             }
             HStack(spacing: 8) {
                 Button {
