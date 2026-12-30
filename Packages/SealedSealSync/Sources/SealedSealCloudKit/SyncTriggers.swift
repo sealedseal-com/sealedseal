@@ -15,10 +15,10 @@ public final class SyncTriggers: Sendable {
     /// `sleep` can be replaced in tests; it must end when its task is cancelled.
     public init(
         target: any SyncTarget,
-        sleep: @escaping @Sendable (Double) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
+        sleep: (@Sendable (Double) async throws -> Void)? = nil
     ) {
         self.target = target
-        self.sleep = sleep
+        self.sleep = sleep ?? { try await Task.sleep(for: .seconds($0)) }
     }
 
     /// Runs as long as the sources do. `activations` tells that the app became active, `network` whether there is a
