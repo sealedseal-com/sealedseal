@@ -265,8 +265,8 @@ import Testing
         let storing = clock.now - start
         print("Check of 10,000 files: listing \(listing), storing \(storing)")
         #expect(try await store.contentsToCheck().isEmpty)
-        // Generous.
-        #expect(max(listing, storing) < .seconds(20))
+        // Usually 5 seconds; 25 were measured on a computer busy with other builds.
+        #expect(max(listing, storing) < .seconds(90))
     }
 }
 
