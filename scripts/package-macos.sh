@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the Mac app in Release, signs it, packs it into build/package/SealedSeal-<version>-<build>.dmg
+# Builds the Mac app in Release, signs it, packs it into build/package/SealedSeal-<version>.dmg
 # and checks the result. Never starts the app. Uploads nothing unless NOTARY_PROFILE is set.
 #
 # Usage: scripts/package-macos.sh [--ad-hoc] [--label <text>]
@@ -140,8 +140,6 @@ sign() {
 
 # --- Build ---
 
-[ "$(git rev-parse --is-shallow-repository)" = false ] || fail "the build number needs the full git history"
-BUILD=$(git rev-list --count HEAD)
 [ -z "$(git status --porcelain)" ] || echo "warning: the working tree has changes that are not committed" >&2
 
 make generate
@@ -150,7 +148,7 @@ mkdir -p "$STAGE"
 # Built unsigned and signed below, so that Xcode adds neither a debugging entitlement nor a profile.
 scripts/safetest.sh xcodebuild build -quiet -project "$NAME.xcodeproj" -scheme SealedSeal-macOS \
   -configuration Release -destination "generic/platform=macOS" -derivedDataPath "$DERIVED" \
-  -onlyUsePackageVersionsFromResolvedFile -jobs 3 CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION="$BUILD"
+  -onlyUsePackageVersionsFromResolvedFile -jobs 3 CODE_SIGNING_ALLOWED=NO
 ditto --norsrc --noextattr "$DERIVED/Build/Products/Release/$NAME.app" "$APP"
 
 # --- Sign ---
@@ -179,7 +177,8 @@ sign --options runtime --entitlements "$ENTITLEMENTS" "$APP"
 # --- Disk image ---
 
 VERSION=$(plutil -extract CFBundleShortVersionString raw "$APP/Contents/Info.plist")
-DMG="$OUT/$NAME-$VERSION-$BUILD${LABEL:+-$LABEL}.dmg"
+[[ "$VERSION" =~ ^[1-9][0-9]*$ ]] || fail "the version is not a whole number: $VERSION"
+DMG="$OUT/$NAME-$VERSION${LABEL:+-$LABEL}.dmg"
 IMAGE="$(pwd -P)/$DMG"
 
 # Detaches our image wherever it is attached, also when it has no mounted volume. Other images are not touched.
@@ -270,8 +269,8 @@ else
   [ ! -e "$EMBEDDED" ] || fail "unexpected provisioning profile"
 fi
 
-[ "$(plutil -extract CFBundleVersion raw "$PLIST")" = "$BUILD" ] || fail "wrong build number"
-ok "version $VERSION, build $BUILD"
+[ "$(plutil -extract CFBundleVersion raw "$PLIST")" = "$VERSION" ] || fail "the build number differs from the version"
+ok "version $VERSION"
 
 [ "$(plutil -extract LSMinimumSystemVersion raw "$PLIST")" = "$MINIMUM_SYSTEM" ] || fail "wrong minimum system in Info.plist"
 for ARCH in $(lipo -archs "$PACKED/Contents/MacOS/$NAME"); do
