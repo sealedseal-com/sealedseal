@@ -7,9 +7,11 @@ extension VaultStore {
     public func openContent(_ id: FileID) throws -> ContentReader {
         let file = try contentEntry(id)
         let reader = try ContentReader(
-            entry: file.entry, layout: file.layout, opener: try opener(for: file), session: session, chunks: chunks)
+            entry: file.entry, layout: file.layout, opener: try opener(for: file), session: session, root: root,
+            chunks: chunks)
         do {
-            try recordUse(of: id)
+            // A lost chunk may be one that should be here.
+            if try recordUse(of: id) { refreshDownloads() }
         } catch StorageError.diskFull {
             // Only bookkeeping, which must not prevent reading on a full disk.
         }
@@ -18,49 +20,38 @@ extension VaultStore {
         return reader
     }
 
-    /// Stores one sealed chunk downloaded from iCloud. A chunk already present is left alone.
-    ///
-    /// Throws `StorageError.contentDamaged`, and stores nothing, when it is not this chunk of this file.
-    public func storeChunk(_ sealed: Data, index: Int, of id: FileID) throws {
+    /// Asks for the content of a file. Returns `false` when there is nothing to download: it is complete on this device, or
+    /// not complete in iCloud. A folder is `StorageError.itemNotFound`.
+    public func requestDownload(of id: FileID, priority: TransferPriority) throws -> Bool {
         let file = try contentEntry(id)
-        do {
-            _ = try opener(for: file).open(chunk: sealed, index: index)
-        } catch let error as CoreError {
-            throw StorageError.damage(error, chunk: index)
+        let database = try openDatabase()
+        return try database.transaction {
+            guard try !Self.downloadable(in: database, from: [storedEntry(id)]).isEmpty else { return false }
+            try SyncStore.queueDownload(of: id, layout: file.layout, priority: priority, in: database)
+            return true
         }
+    }
 
-        var isAdopted = false
-        do {
-            try openDatabase().transaction {
-                let database = try openDatabase()
-                let key: [SQLValue] = [.text(id.hex), .int(Int64(index))]
-                if try chunks.localIndexes(of: id).contains(index) {
-                    if try isRecorded(index, of: id, in: database) { return }
-                    // A leftover of an interrupted change; it may be incomplete.
-                    try removeChunkFile(index, of: id)
-                }
-
-                let staging = try chunks.makeStaging()
-                defer { chunks.discard(staging) }
-                try chunks.write(sealed, index: index, to: staging)
-                try chunks.adoptChunk(index, from: staging, into: id)
-                isAdopted = true
-                try database.run(
-                    """
-                    INSERT INTO contents (file_id, chunk_count, uploaded, last_use)
-                    VALUES (?, ?, 1, (SELECT COALESCE(MAX(last_use), 0) + 1 FROM contents))
-                    ON CONFLICT (file_id) DO NOTHING
-                    """, [.text(id.hex), .int(Int64(file.layout.chunkCount))])
-                try database.run(
-                    "INSERT OR REPLACE INTO chunks (file_id, idx, size) VALUES (?, ?, ?)",
-                    key + [.int(Int64(sealed.count))])
-            }
-        } catch {
-            // What cannot be removed now is removed when the vault is opened again.
-            if isAdopted { try? removeUnrecordedChunk(index, of: id) }
-            throw error
+    /// Checks at most `limit` chunks that `SyncStore.storeDownloaded` has stored without the key, and applies the cache
+    /// limit. A wrong chunk is dropped and waits to be downloaded again; when it is wrong for the second time, it stays
+    /// and reading it throws `StorageError.contentDamaged`.
+    ///
+    /// Returns the number of checked chunks, 0 when nothing is left.
+    public func verifyDownloaded(limit: Int) throws -> Int {
+        let database = try openDatabase()
+        var count = 0
+        for row in try database.rows("SELECT file_id, idx FROM chunks WHERE verified = 0") where count < limit {
+            // The entry may have become unreadable; its chunks are checked when they are read.
+            guard case .text(let hex) = row[0], let id = FileID(hex: hex), case .int(let index) = row[1],
+                let file = try? contentEntry(id)
+            else { continue }
+            let check = DownloadCheck(
+                id: id, layout: file.layout, opener: try opener(for: file), chunks: chunks, session: session)
+            _ = try check.run(Int(index), in: database)
+            count += 1
         }
-        applyCacheLimit()
+        if count > 0 { applyCacheLimit() }
+        return count
     }
 
     private func contentEntry(_ id: FileID) throws -> (entry: CatalogEntry, layout: ChunkLayout) {
@@ -75,36 +66,21 @@ extension VaultStore {
     }
 
     /// Makes the content the most recently used one and forgets chunks whose files no longer exist.
-    private func recordUse(of id: FileID) throws {
+    /// Returns whether there were any.
+    private func recordUse(of id: FileID) throws -> Bool {
         let database = try openDatabase()
         let file = SQLValue.text(id.hex)
-        try database.transaction {
+        return try database.transaction {
+            var isIncomplete = false
             let local = try chunks.localIndexes(of: id)
             for row in try database.rows("SELECT idx FROM chunks WHERE file_id = ?", [file]) {
                 guard case .int(let index) = row[0], !local.contains(Int(index)) else { continue }
                 try database.run("DELETE FROM chunks WHERE file_id = ? AND idx = ?", [file, .int(index)])
+                isIncomplete = true
             }
             try database.run(
                 "UPDATE contents SET last_use = (SELECT MAX(last_use) + 1 FROM contents) WHERE file_id = ?", [file])
+            return isIncomplete
         }
-    }
-
-    /// The failed transaction has released its lock, so another process may have stored the same chunk since.
-    private func removeUnrecordedChunk(_ index: Int, of id: FileID) throws {
-        let database = try openDatabase()
-        try database.transaction {
-            guard try !isRecorded(index, of: id, in: database) else { return }
-            try removeChunkFile(index, of: id)
-        }
-    }
-
-    private func isRecorded(_ index: Int, of id: FileID, in database: Database) throws -> Bool {
-        try !database.rows(
-            "SELECT 1 FROM chunks WHERE file_id = ? AND idx = ?", [.text(id.hex), .int(Int64(index))]
-        ).isEmpty
-    }
-
-    private func removeChunkFile(_ index: Int, of id: FileID) throws {
-        try fileSystem.remove(root.appending(path: "chunks/\(id.hex)/\(index)"))
     }
 }

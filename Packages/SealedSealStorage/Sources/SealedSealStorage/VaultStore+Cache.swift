@@ -44,6 +44,7 @@ extension VaultStore {
     public func pin(_ id: FileID) throws {
         _ = try storedEntry(id)
         try openDatabase().run("INSERT OR IGNORE INTO pins (file_id) VALUES (?)", [.text(id.hex)])
+        refreshPinnedDownloads()
     }
 
     /// Removes the pin and at once the local content of the item, or of all files in the folder. Content that is still
@@ -74,6 +75,7 @@ extension VaultStore {
         }
         Self.removeFiles(of: released, in: database, chunks: chunks)
         applyCacheLimit()
+        refreshPinnedDownloads()
     }
 
     public func status(of id: FileID) throws -> ItemStatus {
@@ -147,37 +149,88 @@ extension VaultStore {
     public func setConfiguration(_ configuration: StorageConfiguration) throws {
         try session.check()
         self.configuration = configuration
+        refreshDownloads()
         try enforceCacheLimit()
     }
 
-    /// To be called when all chunks of the file are in iCloud. From then on its local content may be released.
-    public func markUploaded(_ id: FileID) throws {
-        guard try storedEntry(id).entry.kind != .folder else { throw StorageError.itemNotFound }
-        try openDatabase().run("UPDATE contents SET uploaded = 1 WHERE file_id = ?", [.text(id.hex)])
-        applyCacheLimit()
+    /// Files that should be on this device and are not complete, in no particular order: the pinned ones, or all with
+    /// `keepEverythingLocal`. Without content that is not complete in iCloud.
+    public func contentToDownload() throws -> [FileID] {
+        try Self.wantedContents(configuration, in: openDatabase(), catalog: catalog()).map(\.id)
     }
 
-    /// Files that should be on this device and are not complete, in no particular order: the pinned ones, or all with
-    /// `keepEverythingLocal`. Without content that has not been uploaded, because iCloud does not have it either.
-    public func contentToDownload() throws -> [FileID] {
-        let catalog = try catalog()
-        let database = try openDatabase()
-        let pins = try Self.pins(in: database)
-        let contents = try Self.localContents(in: database)
-        let contentByID = Dictionary(uniqueKeysWithValues: contents.map { ($0.id, $0) })
-        return catalog.all.map(\.entry).filter { entry in
-            guard entry.kind != .folder, let layout = entry.layout else { return false }
-            if let content = contentByID[entry.id] {
-                guard content.isUploaded, content.chunkCount < layout.chunkCount else { return false }
+    /// Brings the queue of downloads in line with `contentToDownload`. To be called after a change of what is complete in
+    /// iCloud, of the configuration or of the content on this device. A failure must not look like a failure of the
+    /// change; the queue is made again when the vault is opened.
+    func refreshDownloads() {
+        guard let database = try? openDatabase(), let catalog = try? catalog() else { return }
+        try? Self.updateDownloads(configuration, in: database, catalog: catalog)
+    }
+
+    /// After a change of pins or of the folder tree, which do not matter with `keepEverythingLocal`.
+    func refreshPinnedDownloads() {
+        if !configuration.keepEverythingLocal { refreshDownloads() }
+    }
+
+    /// Static, because `open` needs it before the actor exists. Requests with a higher priority stay.
+    static func updateDownloads(
+        _ configuration: StorageConfiguration, in database: Database, catalog: CatalogIndex
+    ) throws {
+        let wanted = try wantedContents(configuration, in: database, catalog: catalog)
+        let wantedIDs = Set(wanted.map(\.id.hex))
+        let queued = Set(
+            try database.rows("SELECT file_id FROM downloads WHERE priority = 0").compactMap { row in
+                if case .text(let hex) = row[0] { hex } else { nil }
+            })
+        guard queued != wantedIDs else { return }
+        try database.transaction {
+            for hex in queued.subtracting(wantedIDs) {
+                try database.run("DELETE FROM downloads WHERE file_id = ? AND priority = 0", [.text(hex)])
             }
-            return configuration.keepEverythingLocal || Self.isPinned(entry.id, by: pins, in: catalog)
-        }.map(\.id)
+            for entry in wanted where !queued.contains(entry.id.hex) {
+                guard let layout = entry.layout else { continue }
+                try SyncStore.queueDownload(of: entry.id, layout: layout, priority: .pinned, in: database)
+            }
+        }
+    }
+
+    private static func wantedContents(
+        _ configuration: StorageConfiguration, in database: Database, catalog: CatalogIndex
+    ) throws -> [CatalogEntry] {
+        let pins = try pins(in: database)
+        guard configuration.keepEverythingLocal || !pins.isEmpty else { return [] }
+        return try downloadable(in: database, from: catalog.all).map(\.entry).filter {
+            configuration.keepEverythingLocal || isPinned($0.id, by: pins, in: catalog)
+        }
+    }
+
+    /// Those of the entries whose content is complete in iCloud and not on this device.
+    static func downloadable(in database: Database, from entries: [StoredEntry]) throws -> [StoredEntry] {
+        let single = entries.count == 1 ? entries[0] : nil
+        let rows = try database.rows(
+            "SELECT record_name FROM entries WHERE cloud_content = 1 \(single == nil ? "" : "AND record_name = ?")",
+            single.map { [.text($0.recordName)] } ?? [])
+        // Nothing before the first sync.
+        guard !rows.isEmpty else { return [] }
+        let complete = Set(rows.map(\.first))
+        let contents = try localContents(in: database, of: single?.entry.id)
+        let contentByID = Dictionary(uniqueKeysWithValues: contents.map { ($0.id, $0) })
+        return entries.filter { stored in
+            guard stored.entry.kind != .folder, let layout = stored.entry.layout,
+                complete.contains(.text(stored.recordName))
+            else { return false }
+            guard let content = contentByID[stored.entry.id] else { return true }
+            // Content of this device that was not confirmed is not downloaded over.
+            return content.isUploaded && content.chunkCount < layout.chunkCount
+        }
     }
 
     /// Releases whole files from the least recently used one until the cache fits the limit. While another handle of
     /// this vault is open, also in another process, nothing is released, because its readers cannot be seen from here;
     /// the limit is then applied at the next opportunity.
-    func enforceCacheLimit() throws {
+    ///
+    /// To be called after `SyncStore.confirmContent`; changes made through this vault apply the limit themselves.
+    public func enforceCacheLimit() throws {
         try Self.enforceCacheLimit(
             configuration, in: try openDatabase(), contents: (try catalog(), unreadableEntryCount), chunks: chunks,
             session: session)
@@ -286,9 +339,11 @@ extension VaultStore {
         }
     }
 
-    /// The row in `contents` stays, so the content is known to be in iCloud.
+    /// The row in `contents` stays, so the content is known to be in iCloud. A running download would bring back what is
+    /// being released.
     private static func forgetChunks(of id: FileID, in database: Database) throws {
         try database.run("DELETE FROM chunks WHERE file_id = ?", [.text(id.hex)])
+        try database.run("DELETE FROM downloads WHERE file_id = ?", [.text(id.hex)])
     }
 
     /// To be called after the commit that removed the rows. What cannot be removed now is removed when the vault is

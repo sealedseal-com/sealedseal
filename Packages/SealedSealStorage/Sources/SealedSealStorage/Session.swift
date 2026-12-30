@@ -11,6 +11,7 @@ final class Session: Sendable {
         var onLastRelease: (@Sendable (FileID) -> Void)?
         var handleLock: HandleLock?
         var closeActions: [UUID: @Sendable () -> Void] = [:]
+        var refusedChunks: [FileID: Set<Int>] = [:]
     }
 
     private let state: Mutex<State>
@@ -86,6 +87,15 @@ final class Session: Sendable {
     /// Called on any thread when the last reader of a file is gone, but not by `close`.
     func setOnLastRelease(_ action: @escaping @Sendable (FileID) -> Void) {
         state.withLock { $0.onLastRelease = action }
+    }
+
+    /// Whether a downloaded chunk was already found wrong once since the vault was opened.
+    func wasRefused(_ index: Int, of id: FileID) -> Bool {
+        state.withLock { $0.refusedChunks[id]?.contains(index) ?? false }
+    }
+
+    func setRefused(_ index: Int, of id: FileID) {
+        state.withLock { _ = $0.refusedChunks[id, default: []].insert(index) }
     }
 
     /// Whether some reader of the file exists.

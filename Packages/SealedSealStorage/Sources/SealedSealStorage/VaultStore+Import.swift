@@ -178,7 +178,6 @@ extension VaultStore {
                         "INSERT INTO chunks (file_id, idx, size) VALUES (?, ?, ?)",
                         [file, .int(Int64(index)), .int(Int64(size))])
                 }
-                try enqueue(.content, key: prepared.id.hex, .save, in: database)
             }
         } catch {
             // What cannot be removed now is removed when the vault is opened again.

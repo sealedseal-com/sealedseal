@@ -22,7 +22,7 @@ import Testing
         try Schema.migrate(database)
         let expected = ["chunks", "contents", "downloads", "entries", "inbox", "meta", "outbox", "pins", "thumbnails"]
         #expect(try tableNames() == expected.map { [.text($0)] })
-        #expect(try database.value("PRAGMA user_version") == .int(2))
+        #expect(try database.value("PRAGMA user_version") == .int(3))
         let strict = try database.value(
             "SELECT count(*) FROM pragma_table_list WHERE strict = 1 AND schema = 'main'")
         #expect(strict == .int(9))
@@ -36,9 +36,9 @@ import Testing
     }
 
     @Test func newerDatabaseIsRefused() throws {
-        try database.run("PRAGMA user_version = 3")
-        #expect(throws: StorageError.newerDatabase(version: 3)) { try Schema.migrate(database) }
-        #expect(try database.value("PRAGMA user_version") == .int(3))
+        try database.run("PRAGMA user_version = 4")
+        #expect(throws: StorageError.newerDatabase(version: 4)) { try Schema.migrate(database) }
+        #expect(try database.value("PRAGMA user_version") == .int(4))
         #expect(try tableNames().isEmpty)
     }
 
@@ -114,7 +114,6 @@ import Testing
                 == [
                     [.int(1), .text("entry"), .text("a"), .text("save")],
                     [.int(3), .text("entry"), .text("b"), .text("save")],
-                    [.int(4), .text("content"), .text("f1"), .text("save")],
                     [.int(5), .text("entry"), .text("c"), .text("save")],
                 ])
         // Higher also than the dropped deletion.
@@ -126,7 +125,7 @@ import Testing
 
     @Test func interruptedMigrationLeavesVersionOne() throws {
         try makeVersionOne()
-        // Makes the last statement fail.
+        // Makes the last statement of version 2 fail.
         try #require(Schema.steps[1].last?.contains("CREATE TABLE downloads") == true)
         try database.run("CREATE TABLE downloads (x INTEGER)")
         let tables = ["sqlite_schema", "sqlite_sequence", "meta", "entries", "pins", "contents", "chunks", "outbox"]
@@ -137,7 +136,7 @@ import Testing
 
         try database.run("DROP TABLE downloads")
         try Schema.migrate(database)
-        #expect(try database.value("PRAGMA user_version") == .int(2))
+        #expect(try database.value("PRAGMA user_version") == .int(3))
     }
 
     /// The fixture was written by the app before version 2, with chunks of 1024 bytes and the password of `TestVault`.

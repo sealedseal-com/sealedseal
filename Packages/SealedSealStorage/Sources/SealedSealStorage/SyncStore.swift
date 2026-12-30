@@ -54,10 +54,18 @@ public struct OutgoingRecord: Sendable, Equatable {
 /// lock.
 public actor SyncStore {
     let database: Database
+    let fileSystem: any FileSystem
+    let chunks: ChunkStore
 
     /// Throws `StorageError.vaultNotFound` when there is no vault.
     public init(root: URL) throws {
+        try self.init(root: root, fileSystem: PosixFileSystem())
+    }
+
+    init(root: URL, fileSystem: any FileSystem) throws {
         database = try VaultStore.openDatabase(at: root)
+        self.fileSystem = fileSystem
+        chunks = ChunkStore(root: root, fileSystem: fileSystem)
     }
 
     // MARK: Account and zones
@@ -196,16 +204,19 @@ public actor SyncStore {
     /// To be called when the server has confirmed the record. What was sent becomes the base of later merges; an entry
     /// that changed meanwhile stays queued on top of it.
     public func confirm(_ sent: OutgoingRecord, systemFields: Data) throws {
-        try database.transaction {
-            try database.run(
-                "UPDATE entries SET base_sealed = ?, system_fields = ?, cloud_content = ? WHERE record_name = ?",
-                [
-                    .blob(sent.sealed), .blob(systemFields), sent.content.map { .int(Int64($0)) } ?? .null,
-                    .text(sent.name),
-                ])
-            // A later change has another `sequence`.
-            try database.run("DELETE FROM outbox WHERE sequence = ?", [.int(sent.sequence)])
-        }
+        try database.transaction { try storeConfirmation(of: sent, systemFields: systemFields) }
+    }
+
+    /// To be called in a transaction.
+    func storeConfirmation(of sent: OutgoingRecord, systemFields: Data) throws {
+        try database.run(
+            "UPDATE entries SET base_sealed = ?, system_fields = ?, cloud_content = ? WHERE record_name = ?",
+            [
+                .blob(sent.sealed), .blob(systemFields), sent.content.map { .int(Int64($0)) } ?? .null,
+                .text(sent.name),
+            ])
+        // A later change has another `sequence`.
+        try database.run("DELETE FROM outbox WHERE sequence = ?", [.int(sent.sequence)])
     }
 }
 
@@ -215,7 +226,7 @@ extension SyncStore {
     private static func tokenKey(_ zone: CloudZone) -> String { "token." + zone.rawValue }
     private static func idKey(_ zone: CloudZone) -> String { "zone." + zone.rawValue }
 
-    private static func data(_ value: SQLValue?) -> Data? {
+    static func data(_ value: SQLValue?) -> Data? {
         if case .blob(let data)? = value { data } else { nil }
     }
 

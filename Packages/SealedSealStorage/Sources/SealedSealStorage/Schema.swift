@@ -3,7 +3,7 @@ enum Schema {
     static var version: Int { steps.count }
 
     /// The statements leading from each version to the next one. A released step never changes.
-    static let steps = [version1, version2]
+    static let steps = [version1, version2, version3]
 
     /// Brings the database to the current version. A database of a newer version of the app stays unchanged.
     static func migrate(_ database: Database) throws {
@@ -86,7 +86,7 @@ enum Schema {
             CHECK (release_when_uploaded IN (0, 1))
         """,
         "ALTER TABLE chunks ADD COLUMN uploaded INTEGER NOT NULL DEFAULT 0 CHECK (uploaded IN (0, 1))",
-        // 1 for a chunk sealed or verified on this device, 0 for one downloaded without the key.
+        // 0 for a chunk downloaded without the key, until it is checked.
         "ALTER TABLE chunks ADD COLUMN verified INTEGER NOT NULL DEFAULT 1 CHECK (verified IN (0, 1))",
         // Received entries wait here for the key. `system_fields` is NULL when the zone of the record was lost since.
         """
@@ -129,5 +129,13 @@ enum Schema {
             priority INTEGER NOT NULL
         ) STRICT
         """,
+    ]
+
+    /// The queues of transfers.
+    private static let version3 = [
+        // The upload queue is read from `contents`. These rows stood right after the entry of the same file.
+        "DELETE FROM outbox WHERE kind = 'content' AND operation = 'save'",
+        // The size before sealing. The default is never used, the table was empty until now.
+        "ALTER TABLE downloads ADD COLUMN chunk_size INTEGER NOT NULL DEFAULT 0",
     ]
 }
