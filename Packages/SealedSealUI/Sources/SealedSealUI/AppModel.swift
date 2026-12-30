@@ -25,8 +25,8 @@ public final class AppModel {
     public internal(set) var isCovered = false {
         didSet { if oldValue, !isCovered { userDidReturn() } }
     }
-    /// Whether the locked screen may show the prompt for biometrics without a button: once after a start or a lock,
-    /// but not after a lock by hand.
+    /// Whether the locked screen may show the prompt for biometrics without a button: once after a start or a lock of
+    /// an open vault, but not after a lock by hand.
     @ObservationIgnored private var mayAskByItself = true
     public let service: any VaultService
     /// The part of the settings about the password and the recovery key.
@@ -75,7 +75,8 @@ public final class AppModel {
     @discardableResult
     public func beginLocking(isByHand: Bool = false) -> Task<Void, Never> {
         let locking = gate.lock()
-        mayAskByItself = !isByHand
+        // Locking a locked vault again, for example in the background, must not allow another prompt.
+        if case .unlocked = phase { mayAskByItself = !isByHand }
         keys.vaultDidLock()
         isShowingSettings = false
         switch phase {

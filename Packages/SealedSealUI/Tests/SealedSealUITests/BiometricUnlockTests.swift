@@ -97,6 +97,34 @@ import SwiftUI
         #expect(isUnlocked(model))
     }
 
+    /// Going to the background and the timer of the Mac lock also a vault that is already locked.
+    @Test(arguments: [true, false]) func repeatedLockDoesNotAllowAnotherPrompt(isLockedByHand: Bool) async throws {
+        let model = await newModel()
+        if !isLockedByHand { await service.setFailure(.biometricsCancelled, for: .biometrics) }
+        await model.start()
+        if isLockedByHand {
+            try await wait { isUnlocked(model) }
+            guard case .unlocked(let browser) = model.phase else { throw WrongScreen() }
+            browser.lock()
+        } else {
+            let unlock = try unlockModel(model)
+            try await wait { await service.promptCount == 1 && !unlock.isWorking }
+        }
+        model.isCovered = true
+        await model.lock()
+        model.isCovered = false
+        await comeBack(model)
+        #expect(await service.promptCount == 1)
+        #expect(!isUnlocked(model))
+        // A new unlocking starts from the beginning.
+        await service.setFailure(nil, for: .biometrics)
+        try await unlockWithPassword(model)
+        await model.lock()
+        await comeBack(model)
+        #expect(await service.promptCount == 2)
+        #expect(isUnlocked(model))
+    }
+
     /// Nobody may be there when the time is over, so the prompt waits for the user.
     @Test func asksAfterAutomaticLockWhenUserReturns() async throws {
         let model = await newModel()
@@ -140,7 +168,8 @@ import SwiftUI
         await #expect(throws: VaultError.locked) { try await service.children(of: nil) }
         await service.answerPrompts()
         await comeBack(model)
-        #expect(isUnlocked(model))
+        #expect(await service.promptCount == 1)
+        try await unlockWithPassword(model)
     }
 
     @Test(arguments: [true, false]) func sharingDuringPromptKeepsVaultLocked(isNoticed: Bool) async throws {
