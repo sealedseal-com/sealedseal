@@ -47,10 +47,13 @@ extension VaultStore {
 
     /// Like `SyncStore.storeDownloaded`, for a chunk a reader asked for. The file does not have to wait in the queue,
     /// so its other chunks are not downloaded, and nothing is left there when the app ends.
-    public func storeRequested(_ file: URL, index: Int, of id: FileID) throws {
+    public func storeRequested(
+        _ file: URL, index: Int, of id: FileID, ifSuspensionsAre expected: Int? = nil
+    ) throws {
         let layout = try contentEntry(id).layout
         let database = try openDatabase()
         try chunks.store(file, index: index, of: id, in: database) {
+            try Suspensions.check(expected, in: database)
             guard try isDownloadable(id, in: database) else { throw StorageError.itemNotFound }
             return (Int64(layout.chunkCount), Int64(layout.chunkSize))
         }

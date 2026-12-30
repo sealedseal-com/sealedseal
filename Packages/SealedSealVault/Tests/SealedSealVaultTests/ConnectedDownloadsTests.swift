@@ -67,6 +67,8 @@ import Testing
         #expect(await loadCount() == 0)
         #expect(try await read(video, 0..<10, on: phone) == content[0..<10])
         #expect(await loadCount() == 1)
+        // The interface learns that the file is partly here now.
+        await phone.waitForState { $0.contentVersion == 1 }
 
         await phone.restart()
         try await phone.service.unlock(password: password)

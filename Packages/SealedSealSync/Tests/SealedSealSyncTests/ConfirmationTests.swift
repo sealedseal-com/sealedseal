@@ -48,11 +48,11 @@ import Testing
         return counts
     }
 
-    /// Confirmations are suspended by a cycle in another account.
-    private func visitOtherAccount(_ device: Device) async throws {
-        device.cloud.signIn(to: "other")
+    /// Confirmations are suspended by a cycle in another account, or in none.
+    private func visitOtherAccount(_ device: Device, _ account: String? = "other") async throws {
+        device.cloud.signIn(to: account)
         await device.sync()
-        #expect(try await device.state.pause == .otherAccount)
+        #expect(try await device.state.pause == (account == nil ? .noAccount : .otherAccount))
         device.cloud.signIn(to: FakeCloud.defaultAccount)
     }
 
@@ -74,11 +74,11 @@ import Testing
 
     // MARK: The check
 
-    @Test func accountRoundTripRestoresConfirmations() async throws {
+    @Test(arguments: [nil, "other"]) func accountRoundTripRestoresConfirmations(account: String?) async throws {
         let mac = try await Device("Mac", vaults, cloud)
         let files = try await makeFiles(on: mac)
         let sent = await cloud.sentChunks().count
-        try await visitOtherAccount(mac)
+        try await visitOtherAccount(mac, account)
         for file in [files.whole, files.part] {
             await #expect(throws: StorageError.cloudNotChecked) { try await mac.vault.release(file.id) }
         }

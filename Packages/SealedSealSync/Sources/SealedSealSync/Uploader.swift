@@ -77,19 +77,28 @@ extension SyncEngine {
         return try await store.newEntries().isEmpty
     }
 
+    /// `SyncStore.suspensions` for a chunk about to be transferred. A stop of the sync first cancels the transfers and then
+    /// raises the number, so with the old one the store refuses the answer, and with the new one this throws.
+    func currentSuspensions() async throws -> Int {
+        let suspensions = try await store.suspensions
+        try Task.checkCancellation()
+        return suspensions
+    }
+
     /// Throws only what stops all uploads. A chunk that failed otherwise waits for the next cycle.
     private func upload(_ index: Int, of item: UploadItem) async throws {
         let (id, cloud, publisher) = (item.id, cloud, publisher)
         chunkStarts(of: id)
         defer { chunkEnds(of: id) }
         do {
+            let suspensions = try await currentSuspensions()
             let file = try await store.uploadFile(index, of: id)
             try await request {
                 try await cloud.saveChunk(file, name: Self.chunkName(index, of: id)) {
                     publisher.setProgress($0, of: index, in: id)
                 }
             }
-            try await store.confirmChunk(index, of: id)
+            try await store.confirmChunk(index, of: id, ifSuspensionsAre: suspensions)
         } catch StorageError.itemNotFound, StorageError.contentNotLocal {
             // Deleted meanwhile, or lost on this device.
             return publisher.end([id])

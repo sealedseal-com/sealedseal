@@ -83,9 +83,11 @@ extension SyncStore {
 
     /// To be called when the server has confirmed the chunk. The content is safe only after `confirmContent`.
     ///
-    /// Throws `StorageError.itemNotFound` for a chunk that is no longer known, for example of a deleted file.
-    public func confirmChunk(_ index: Int, of id: FileID) throws {
+    /// Throws `StorageError.itemNotFound` for a chunk that is no longer known, for example of a deleted file, and
+    /// `CancellationError` when `suspensions` is not `expected` any more.
+    public func confirmChunk(_ index: Int, of id: FileID, ifSuspensionsAre expected: Int? = nil) throws {
         try database.transaction {
+            try Suspensions.check(expected, in: database)
             guard try Self.isRecorded(index, of: id, in: database) else { throw StorageError.itemNotFound }
             try database.run(
                 "UPDATE chunks SET uploaded = 1 WHERE file_id = ? AND idx = ?", Self.key(index, of: id))
@@ -222,9 +224,13 @@ extension SyncStore {
     /// already present is left alone and the file is removed.
     ///
     /// Throws `StorageError.itemNotFound` when the file does not wait for a download any more, and
-    /// `StorageError.contentDamaged` when this cannot be its chunk. Nothing is then stored.
-    public func storeDownloaded(_ file: URL, index: Int, of id: FileID) throws {
+    /// `StorageError.contentDamaged` when this cannot be its chunk, and `CancellationError` when `suspensions` is not
+    /// `expected` any more: it would count as safely in iCloud, which nobody knows then. Nothing is then stored.
+    public func storeDownloaded(
+        _ file: URL, index: Int, of id: FileID, ifSuspensionsAre expected: Int? = nil
+    ) throws {
         try chunks.store(file, index: index, of: id, in: database) {
+            try Suspensions.check(expected, in: database)
             let row = try database.rows(
                 "SELECT chunk_count, chunk_size FROM downloads WHERE file_id = ?", [.text(id.hex)]
             ).first

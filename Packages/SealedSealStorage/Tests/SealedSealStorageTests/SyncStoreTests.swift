@@ -243,8 +243,10 @@ import Testing
         var expected = try state()
         try await sync.suspendConfirmations()
         #expect(try vault.query("SELECT uploaded, checked FROM contents") == [[.int(1), .int(0)]])
-        // Nothing else changed, so also the tokens and the bases stay.
-        let after = try state()
+        // Nothing else changed but the number of suspensions, so also the tokens and the bases stay.
+        var after = try state()
+        #expect(try await sync.suspensions == 1)
+        after["meta"]?.removeAll { $0[0] == .text("suspensions") }
         expected["contents"] = after["contents"]
         #expect(after == expected)
     }

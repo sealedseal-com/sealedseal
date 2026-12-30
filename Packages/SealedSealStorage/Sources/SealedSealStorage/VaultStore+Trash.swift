@@ -315,10 +315,15 @@ extension VaultStore {
 
     /// To be called when the server has confirmed records of the request; those without `systemFields` stay waiting. What
     /// is left of a deleted item on this device is removed and the removal of its content from iCloud is queued.
-    public func confirmDeletion(_ request: DeletionRequest, systemFields: [String: Data]) throws {
+    ///
+    /// Throws `CancellationError` and changes nothing when `SyncStore.suspensions` is not `expected` any more.
+    public func confirmDeletion(
+        _ request: DeletionRequest, systemFields: [String: Data], ifSuspensionsAre expected: Int? = nil
+    ) throws {
         let database = try openDatabase()
         let cipher = CatalogCipher(vaultKey: try vaultKey())
         let deleted = try database.transaction { () -> [FileID] in
+            try Suspensions.check(expected, in: database)
             var deleted: [FileID] = []
             for record in request.records {
                 guard let fields = systemFields[record.name] else { continue }
@@ -349,10 +354,11 @@ extension VaultStore {
     }
 
     /// To be called when the thumbnails and chunks from `SyncStore.contentToRemove` are gone from iCloud. Queues the
-    /// message about it for the other devices.
-    public func confirmContentRemoval(of ids: Set<FileID>) throws {
+    /// message about it for the other devices. Throws as `confirmDeletion`.
+    public func confirmContentRemoval(of ids: Set<FileID>, ifSuspensionsAre expected: Int? = nil) throws {
         let database = try openDatabase()
         try database.transaction {
+            try Suspensions.check(expected, in: database)
             for (name, tombstone) in try unfinishedTombstones(in: database) where ids.contains(tombstone.id) {
                 try database.run("UPDATE entries SET cloud_content = 2 WHERE record_name = ?", [.text(name)])
                 try enqueue(.entry, key: name, .save, in: database)
