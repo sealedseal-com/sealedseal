@@ -34,7 +34,6 @@ extension SyncEngine {
             }
         }
         uploads = nil
-        publisher.endRunningUploads()
         // Asked for after these were cancelled.
         if needsUploads { return startUploads() }
         // The entries of the finished files go together in the next cycle.
@@ -85,7 +84,6 @@ extension SyncEngine {
         defer { chunkEnds(of: id) }
         do {
             let file = try await store.uploadFile(index, of: id)
-            publisher.setProgress(0, of: index, in: id)
             try await request {
                 try await cloud.saveChunk(file, name: "\(id.hex)-\(index)") {
                     publisher.setProgress($0, of: index, in: id)

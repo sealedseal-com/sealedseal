@@ -305,7 +305,8 @@ private actor FakeTarget: SyncTarget {
         await phone.engine.waitUntilIdle()
         await cloud.setBeforeCall(nil)
         await phone.sync()
-        #expect(try await phone.vault.status(of: file.id).state == .inCloudOnly)
+        #expect(try await phone.vault.status(of: file.id).state == .downloading(percent: 0))
+        #expect(try await phone.vault.chunkCounts(of: file.id).local == 0)
 
         await phone.engine.resumeTransfers()
         await phone.sync()

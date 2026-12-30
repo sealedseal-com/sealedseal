@@ -144,12 +144,12 @@ private struct Devices {
         await mac.engine.syncNow()
         while mac.engine.transfers[file] != 6 { await Task.yield() }
         #expect(try await state(of: file, on: mac) == .uploading(percent: 50))
-        // Not confirmed, so it is sent again.
+        // A pause keeps the number.
         await mac.engine.stop()
-        #expect(mac.engine.transfers.isEmpty)
-        #expect(try await state(of: file, on: mac) == .waitingForUpload)
+        #expect(try await state(of: file, on: mac) == .uploading(percent: 50))
         gate.open()
         await mac.sync()
+        #expect(mac.engine.transfers.isEmpty)
         #expect(try await state(of: file, on: mac) == .onDevice)
 
         let phone = try await Device("Phone", vaults, cloud)
@@ -167,17 +167,22 @@ private struct Devices {
         #expect(try await state(of: file, on: phone) == .onDevice)
     }
 
-    /// The row says that the file waits, and the status bar why.
-    @Test func nothingIsOnItsWayOffline() async throws {
+    /// The row keeps the number, and the status bar says why the upload waits.
+    @Test func lostConnectionKeepsNumber() async throws {
         let retry = RetryPolicy(sleep: { _ in try await Task.sleep(for: .seconds(1000)) })
         let mac = try await Device("Mac", vaults, cloud, retry: retry)
         await mac.sync()
-        let file = try await mac.importFile("a.mov", chunks: 3, vaults).id
-        await cloud.setBeforeCall { call in if call.operation == .saveChunk { mac.cloud.setOffline(true) } }
+        let file = try await mac.importFile("a.mov", chunks: 10, vaults).id
+        await cloud.setAfterCall { [cloud] call in
+            if call.operation == .saveChunk, await cloud.sentChunks().count == 6 { mac.cloud.setOffline(true) }
+        }
         await mac.engine.syncNow()
         while try await mac.state.pause != .offline { await Task.yield() }
-        #expect(mac.engine.transfers.isEmpty)
-        #expect(try await state(of: file, on: mac) == .waitingForUpload)
+        guard case .uploading(let percent) = try await state(of: file, on: mac) else {
+            Issue.record("The upload has begun.")
+            return
+        }
+        #expect((10...90).contains(percent))
         await mac.close()
     }
 }

@@ -151,23 +151,17 @@ final class StatePublisher: Sendable {
 
     // MARK: Transfers
 
-    /// The files whose chunks are on their way right now, each with the finished parts of these chunks added up. Nothing
-    /// while the requests only wait.
+    /// The files being transferred, each with the finished parts of its chunks on the way added up. An upload that has
+    /// begun stays here until iCloud confirms the file, so that a pause does not take its number away.
     var transfers: [FileID: Double] {
         content.withLock { content in
-            guard content.stop == nil, content.waitsFor == nil else { return [:] }
-            var transfers: [FileID: Double] = [:]
-            for (id, transfer) in Array(content.uploads) + Array(content.downloads) where !transfer.running.isEmpty {
-                transfers[id] = transfer.running.values.reduce(0, +)
-            }
-            return transfers
+            let downloads = content.downloads.filter { !$0.value.running.isEmpty }
+            return content.uploads.merging(downloads) { upload, _ in upload }
+                .mapValues { $0.running.values.reduce(0, +) }
         }
     }
 
     // MARK: Uploads
-
-    /// What was being sent when the uploads ended waits again.
-    func endRunningUploads() { publish { for id in $0.uploads.keys { $0.uploads[id]?.running = [:] } } }
 
     var uploading: Set<FileID> { content.withLock { Set($0.uploads.keys) } }
 
