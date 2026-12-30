@@ -244,7 +244,7 @@ import Testing
         var sequences = [try onlyQueuedSequence()]
         _ = try await store.rename(folder.id, to: "b")
         sequences.append(try onlyQueuedSequence())
-        _ = try await store.move(folder.id, into: target.id)
+        let moved = try await store.move(folder.id, into: target.id)
         sequences.append(try onlyQueuedSequence())
         #expect(sequences == sequences.sorted() && Set(sequences).count == 3)
         #expect(try query("SELECT count(*) FROM entries") == [[.int(2)]])
@@ -253,7 +253,7 @@ import Testing
         clock.advance(by: 60)
         let same = try await store.rename(folder.id, to: "b")
         #expect(try await store.move(folder.id, into: target.id) == same)
-        #expect(same.modifiedAt == Self.start)
+        #expect(same == moved)
         #expect(try onlyQueuedSequence() == sequences.last)
     }
 

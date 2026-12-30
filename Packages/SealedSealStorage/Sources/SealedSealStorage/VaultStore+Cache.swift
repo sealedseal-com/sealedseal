@@ -119,7 +119,7 @@ extension VaultStore {
         let catalog = try catalog()
         let database = try openDatabase()
         let pins = try Self.pins(in: database)
-        let isComplete = unreadableEntryCount == 0
+        let isComplete = try Self.isComplete(unreadableCount: unreadableEntryCount, in: database)
         var (readable, local): (Int64, Int64) = (0, 0)
         var (pinned, cache): (Int64, Int64) = (0, 0)
         var waiting: Int64 = 0
@@ -204,9 +204,10 @@ extension VaultStore {
         // more: it removes the files itself, and chunks it then downloads have rows again, which `removeFiles` respects.
         let release = { () throws -> [FileID] in
             let pins = try Self.pins(in: database)
+            let isComplete = try Self.isComplete(unreadableCount: contents.unreadableCount, in: database)
             let cache = try localContents(in: database).filter {
                 $0.isUploaded && $0.chunkCount > 0
-                    && !mayBePinned($0.id, by: pins, in: contents.index, isComplete: contents.unreadableCount == 0)
+                    && !mayBePinned($0.id, by: pins, in: contents.index, isComplete: isComplete)
             }
             var size = cache.reduce(0) { $0 + $1.bytes }
             var released: [FileID] = []
@@ -251,6 +252,11 @@ extension VaultStore {
         guard !isComplete, !pins.isEmpty, !catalog.isInTrash(id) else { return false }
         guard let parent = (catalog.ancestors(of: id).last ?? entry).parentID else { return false }
         return catalog[parent] == nil
+    }
+
+    /// Whether no entry is missing from the catalog in memory. A received one may still wait to be merged.
+    private static func isComplete(unreadableCount: Int, in database: Database) throws -> Bool {
+        try unreadableCount == 0 && database.rows("SELECT 1 FROM inbox LIMIT 1").isEmpty
     }
 
     /// The nearest folder that keeps the item pinned.

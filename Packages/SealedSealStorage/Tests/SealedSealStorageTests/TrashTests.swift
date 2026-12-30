@@ -313,7 +313,7 @@ extension TrashTests {
     }
 }
 
-private final class TestClock: Sendable {
+final class TestClock: Sendable {
     private let time = Mutex(Date(timeIntervalSince1970: 1_800_000_000))
 
     var now: Date { time.withLock { $0 } }
