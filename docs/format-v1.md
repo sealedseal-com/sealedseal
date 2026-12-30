@@ -18,7 +18,7 @@ How `SealedSealCore` derives keys and stores encrypted data. The format is froze
 | Password key | Argon2id from the password | Wraps the vault key |
 | Recovery key | 32 random bytes | Wraps the vault key |
 | Catalog key | HKDF, `info` = `sealedseal/v1/catalog` | Catalog entries |
-| Thumbnail key | HKDF, `info` = `sealedseal/v1/thumbnail` | Reserved for thumbnails; their layout is not part of this document yet |
+| Thumbnail key | HKDF, `info` = `sealedseal/v1/thumbnail` | Thumbnails |
 | File key | HKDF, `info` = `sealedseal/v1/file/` ‖ file ID (16) | Chunks of one file |
 
 HKDF is HKDF-SHA256 (RFC 5869) with the vault key as the input key material, an empty salt and a 32-byte output. The file ID is 16 random bytes and is not secret.
@@ -85,11 +85,29 @@ The content is a UTF-8 JSON object with keys sorted by name. Fields without a va
 | `kind` | `folder`, `photo`, `video`, `pdf` or `text` |
 | `layout` | object with `chunkSize` and `plaintextLength` in bytes; always missing for a folder |
 | `createdAt`, `modifiedAt` | seconds since 1970-01-01 00:00 UTC, may have a fractional part |
+| `originalDate` | when the photo was taken or the document made, same form; always missing for a folder, and in entries stored before the field existed |
 | `trashedAt` | when the entry was moved to the trash, same form; missing when it is not there |
+| `deletedAt` | when the item was permanently deleted, same form; missing for an existing item, and in entries stored before the field existed |
+
+### Tombstones
+
+The entry of a permanently deleted item stays as a tombstone, so that the item does not come back from another device. It is an ordinary sealed entry under the same record name:
+
+- `name` is empty, `originalDate` and `trashedAt` are missing,
+- `deletedAt` and `modifiedAt` are the time of the deletion,
+- `id`, `parentID`, `kind`, `layout` and `createdAt` stay.
+
+## Thumbnails
+
+Sealed thumbnail, 29 bytes longer than its content: version (1), always 1 ‖ nonce (12) ‖ ciphertext ‖ tag (16).
+
+Key: the thumbnail key. Authenticated data (40 bytes): `sealedseal/v1/thumbnail/` (24) ‖ file ID (16). The content is the bytes of the image; this format does not say which image format they are in.
+
+A thumbnail therefore cannot be shown for another file.
 
 ## What the version number means
 
-The first byte of a chunk and of a catalog entry and the `version` field of the header say how to read the rest. This document describes version 1 of all three. A reader that finds another number refuses the data as an unsupported version and does not try to read it. Any change of a layout, a format string, an algorithm or the meaning of a field needs a new number, and version 1 must stay readable.
+The first byte of a chunk, of a catalog entry and of a thumbnail and the `version` field of the header say how to read the rest. This document describes version 1 of all four. A reader that finds another number refuses the data as an unsupported version and does not try to read it. Any change of a layout, a format string, an algorithm or the meaning of a field needs a new number, and version 1 must stay readable.
 
 ## Test vectors
 
@@ -100,7 +118,10 @@ The file contains these outputs. Byte strings are in lowercase hex, except in `h
 | `catalogKey`, `thumbnailKey`, `fileKey` | – |
 | `passwordKey` | – |
 | `sealedChunk` | content `sealedseal`, index 0, last chunk |
-| `sealedEntry` | the entry below, record name `rec-1` |
+| `sealedThumbnail` | content `sealedseal`; the file ID below |
+| `sealedEntry` | the entry below, record name `rec-1`; sealed before `originalDate` and `deletedAt` existed |
+| `sealedEntryWithAllFields` | the same entry with `originalDate` 1600000000.25 and `deletedAt` 1700000300.5, record name `rec-1` |
+| `sealedTombstone` | the tombstone of the same entry, deleted at 1700000300.5, record name `rec-1` |
 | `recoveryKey` | random, made only for the vectors |
 | `header` | wraps the vault key with `passwordKey` and `recoveryKey` |
 

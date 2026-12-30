@@ -16,7 +16,10 @@ private struct Vectors: Decodable {
     let fileKey: String
     let passwordKey: String
     let sealedChunk: String
+    let sealedThumbnail: String
     let sealedEntry: String
+    let sealedEntryWithAllFields: String
+    let sealedTombstone: String
     let recoveryKey: String
     let header: VaultHeader
 
@@ -33,6 +36,25 @@ private func vaultKey() throws -> VaultKey {
 
 private func fileID() throws -> FileID {
     try FileID(bytes: Data(repeating: 1, count: 16))
+}
+
+/// The entry in `sealedEntry`, which was sealed before `originalDate` and `deletedAt` existed.
+private func olderEntry() throws -> CatalogEntry {
+    CatalogEntry(
+        id: try fileID(), parentID: try FileID(bytes: Data(repeating: 2, count: 16)),
+        name: "N\u{E1}jemn\u{ED} smlouva.pdf", kind: .pdf,
+        layout: ChunkLayout(chunkSize: 4_194_304, plaintextLength: 10_000_000),
+        createdAt: Date(timeIntervalSince1970: 1_700_000_000),
+        modifiedAt: Date(timeIntervalSince1970: 1_700_000_100.5),
+        trashedAt: Date(timeIntervalSince1970: 1_700_000_200))
+}
+
+/// No real entry has both new dates, because a deletion drops the original one; the format allows it.
+private func entryWithAllFields() throws -> CatalogEntry {
+    var entry = try olderEntry()
+    entry.originalDate = Date(timeIntervalSince1970: 1_600_000_000.25)
+    entry.deletedAt = Date(timeIntervalSince1970: 1_700_000_300.5)
+    return entry
 }
 
 private func hex(_ key: SymmetricKey) -> String {
@@ -68,15 +90,35 @@ private func bytes(_ hex: String) throws -> Data {
     #expect(plaintext == Data("sealedseal".utf8))
 }
 
-@Test func storedEntryStillOpens() throws {
-    let expected = CatalogEntry(
-        id: try fileID(), parentID: try FileID(bytes: Data(repeating: 2, count: 16)),
-        name: "N\u{E1}jemn\u{ED} smlouva.pdf", kind: .pdf, layout: ChunkLayout(plaintextLength: 10_000_000),
-        createdAt: Date(timeIntervalSince1970: 1_700_000_000),
-        modifiedAt: Date(timeIntervalSince1970: 1_700_000_100.5),
-        trashedAt: Date(timeIntervalSince1970: 1_700_000_200))
-    let sealed = try bytes(Vectors.load().sealedEntry)
-    #expect(try CatalogCipher(vaultKey: vaultKey()).open(sealed, recordName: "rec-1") == expected)
+@Test func storedThumbnailStillOpens() throws {
+    let sealed = try bytes(Vectors.load().sealedThumbnail)
+    #expect(try ThumbnailCipher(vaultKey: vaultKey()).open(sealed, for: fileID()) == Data("sealedseal".utf8))
+}
+
+@Test func storedEntriesStillOpen() throws {
+    let vectors = try Vectors.load()
+    let cipher = CatalogCipher(vaultKey: try vaultKey())
+    let full = try cipher.open(bytes(vectors.sealedEntryWithAllFields), recordName: "rec-1")
+    #expect(try full == entryWithAllFields())
+    let tombstone = try cipher.open(bytes(vectors.sealedTombstone), recordName: "rec-1")
+    #expect(try tombstone == entryWithAllFields().tombstone(at: Date(timeIntervalSince1970: 1_700_000_300.5)))
+}
+
+/// The header, the entry and the chunk were made before `originalDate` and `deletedAt` existed.
+@Test func vaultStoredBeforeTheNewDatesStillOpens() throws {
+    let vectors = try Vectors.load()
+    let vaultKey = try vectors.header.unlock(password: password)
+    let entry = try CatalogCipher(vaultKey: vaultKey).open(bytes(vectors.sealedEntry), recordName: "rec-1")
+    #expect(entry.originalDate == nil)
+    #expect(entry.deletedAt == nil)
+    #expect(try entry == olderEntry())
+    let cipher = ChunkCipher(key: vaultKey.fileKey(for: entry.id), fileID: entry.id)
+    #expect(try cipher.open(bytes(vectors.sealedChunk), index: 0, isFinal: true) == Data("sealedseal".utf8))
+}
+
+/// The chunk size of new files is a part of the frozen format.
+@Test func newFilesHaveChunksOfFourMebibytes() {
+    #expect(ChunkLayout.defaultChunkSize == 4_194_304)
 }
 
 /// An entry written by a later app with one more optional field still opens; the field is ignored.
