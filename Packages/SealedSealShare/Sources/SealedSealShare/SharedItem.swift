@@ -21,24 +21,34 @@ public protocol SharedItem: Sendable {
 }
 
 extension SharedItem {
-    /// The name for the vault: the one the sheet shows, with an extension that says what was really delivered.
+    /// The name for the vault: the one the sheet shows, with an extension that says what was really delivered. When
+    /// nothing of it can be used, it is the name of the delivered file.
     func savedName(delivered: URL) -> String {
         let original = delivered.lastPathComponent
         let isKnown = CatalogCipher.kind(forFilename: original) != nil
-        guard let known = isKnown ? delivered.pathExtension : fileExtension else { return name ?? original }
-        let fallback = isKnown ? original : "\(original).\(known)"
-        // The system has already made a valid name of such a one.
-        guard let name = name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty,
-            !name.unicodeScalars.contains(where: { $0 == "/" || $0 == "\0" })
-        else { return fallback }
-        let own = (name as NSString).pathExtension
+        // Without an extension the vault refuses the file, whatever it is called.
+        guard let known = isKnown ? delivered.pathExtension : fileExtension else { return original }
+        return [name, original].lazy.compactMap { $0.flatMap { acceptedName($0, extension: known) } }.first ?? original
+    }
+
+    /// Every name goes through here, so the vault accepts whatever this returns. `nil` when nothing is left of it.
+    private func acceptedName(_ name: String, extension known: String) -> String? {
+        guard !name.unicodeScalars.contains(where: { $0 == "/" || $0 == "\0" }) else { return nil }
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Not `pathExtension`, which finds none in a name that is only an extension.
+        let dot = name.lastIndex(of: ".")
+        let own = dot.map { String(name[name.index(after: $0)...]) } ?? ""
+        let isAccepted = CatalogCipher.kind(forFilename: "a.\(own)") != nil
         let isSameType = UTType(filenameExtension: own) == UTType(filenameExtension: known)
-        let isAccepted = CatalogCipher.kind(forFilename: name) != nil
-        if isSameType && isAccepted { return name }
         // Only an extension is replaced, not a part of the name after a dot.
-        let base = isSameType || isAccepted ? (name as NSString).deletingPathExtension : name
-        let whole = "\(base).\(known)"
-        return whole.utf8.count <= 255 ? whole : fallback
+        let base = if let dot, isAccepted || isSameType { name[..<dot] } else { name[...] }
+        guard base.contains(where: { $0 != "." && !$0.isWhitespace }) else { return nil }
+
+        let suffix = ".\(isAccepted && isSameType ? own : known)"
+        // The limit of the vault is in bytes, but only whole characters are left out.
+        var short = base.prefix(255)
+        while short.utf8.count + suffix.utf8.count > 255 { short.removeLast() }
+        return short.isEmpty ? nil : short + suffix
     }
 }
 

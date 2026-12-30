@@ -92,18 +92,56 @@ import UniformTypeIdentifiers
         // The same type, but the vault knows only one of its extensions.
         NameCase("notes.text", "tmp.txt", "txt", "notes.txt"),
         NameCase("notes.text", "notes.text", "txt", "notes.txt"),
-        NameCase("IMG_1.jpe", "tmp.jpg", "jpeg", "IMG_1.jpg"), NameCase("Diary.txt ", "tmp.txt", "txt", "Diary.txt"),
+        NameCase("IMG_1.jpe", "tmp.jpg", "jpeg", "IMG_1.jpg"),
         // The content decides, not the name of the original.
         NameCase("IMG_1.HEIC", "tmp.jpeg", "heic", "IMG_1.jpeg"),
         NameCase("IMG_1.JPG", "tmp.jpeg", "jpeg", "IMG_1.JPG"),
-        // The vault does not accept such names.
-        NameCase("a/b", "a:b.pdf", "pdf", "a:b.pdf"), NameCase(" ", "tmp.pdf", "pdf", "tmp.pdf"),
-        NameCase(nil, "tmp", "pdf", "tmp.pdf"),
-        NameCase(String(repeating: "x", count: 254), "tmp.pdf", "pdf", "tmp.pdf"),
+        // Names the vault does not accept.
+        NameCase("a/b", "a:b.pdf", "pdf", "a:b.pdf"), NameCase("a\0b.pdf", "tmp.pdf", "pdf", "tmp.pdf"),
         // Not supported whatever it is called.
-        NameCase("a.zip", "a.zip", nil, "a.zip"),
+        NameCase("a.zip", "a.zip", nil, "a.zip"), NameCase("a.txt", "a.zip", nil, "a.zip"),
     ])
-    func savedNameIsFromSheet(test: NameCase) {
+    func savedNameIsFromSheet(test: NameCase) { expectSavedName(test) }
+
+    /// Nothing is left without the extension, or nothing was there at all.
+    @Test(arguments: [
+        NameCase(nil, "tmp.pdf", "pdf", "tmp.pdf"), NameCase(nil, "tmp", "pdf", "tmp.pdf"),
+        NameCase("", "tmp.pdf", "pdf", "tmp.pdf"), NameCase(" \n", "tmp.pdf", "pdf", "tmp.pdf"),
+        NameCase(".", "tmp.pdf", "pdf", "tmp.pdf"), NameCase("..", "tmp.pdf", "pdf", "tmp.pdf"),
+        NameCase(".pdf", "tmp.pdf", "pdf", "tmp.pdf"), NameCase(".pdf", "tmp", "pdf", "tmp.pdf"),
+        NameCase(".text", "tmp.txt", "txt", "tmp.txt"), NameCase(" .pdf", "tmp.pdf", "pdf", "tmp.pdf"),
+        NameCase("..pdf", "tmp.pdf", "pdf", "tmp.pdf"), NameCase(".jpg", "tmp.pdf", "pdf", "tmp.pdf"),
+        NameCase(".hidden", "tmp.txt", "txt", ".hidden.txt"), NameCase(" Diary.txt ", "tmp.txt", "txt", "Diary.txt"),
+    ])
+    func emptyNameIsReplaced(test: NameCase) { expectSavedName(test) }
+
+    /// The vault accepts 255 bytes in UTF-8. Whole characters are left out, the extension stays.
+    @Test(arguments: [
+        NameCase(x(251) + ".txt", "tmp.txt", "txt", x(251) + ".txt"),
+        NameCase(x(252) + ".txt", "tmp.txt", "txt", x(251) + ".txt"),
+        NameCase(x(251), "tmp.txt", "txt", x(251) + ".txt"), NameCase(x(252), "tmp.txt", "txt", x(251) + ".txt"),
+        NameCase(x(255), "tmp", "txt", x(251) + ".txt"), NameCase(x(100_000), "tmp", "txt", x(251) + ".txt"),
+        NameCase(x(251) + ".text", "tmp.txt", "txt", x(251) + ".txt"),
+        // Two bytes, exactly at the limit and over it.
+        NameCase(x(249) + "ž.txt", "tmp.txt", "txt", x(249) + "ž.txt"),
+        NameCase(x(250) + "ž.txt", "tmp.txt", "txt", x(250) + ".txt"),
+        NameCase(x(250) + "ž", "tmp", "txt", x(250) + ".txt"),
+        // One character of several scalars, 25 bytes.
+        NameCase(x(226) + "👨‍👩‍👧‍👦.txt", "tmp.txt", "txt", x(226) + "👨‍👩‍👧‍👦.txt"),
+        NameCase(x(227) + "👨‍👩‍👧‍👦.txt", "tmp.txt", "txt", x(227) + ".txt"),
+        // One character that is too long itself.
+        NameCase("a" + String(repeating: "\u{301}", count: 200), "tmp.txt", "txt", "tmp.txt"),
+        // The delivered name gets an extension too.
+        NameCase(nil, x(255), "txt", x(251) + ".txt"),
+    ])
+    func longNameIsShortened(test: NameCase) {
+        expectSavedName(test)
+        #expect(test.expected.utf8.count <= 255)
+    }
+
+    private static func x(_ count: Int) -> String { String(repeating: "x", count: count) }
+
+    private func expectSavedName(_ test: NameCase) {
         struct Item: SharedItem {
             let name: String?
             let fileExtension: String?
