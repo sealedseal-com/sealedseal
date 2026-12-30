@@ -14,12 +14,14 @@ public struct SyncConfiguration: Sendable {
     public var interval = 900.0
     /// Seconds after which a full storage is tried again without the user.
     public var fullStorageRetry = 3600.0
+    /// Bytes that downloads leave free on this device.
+    public var freeSpaceReserve: Int64 = 100_000_000
 
     public init() {}
 }
 
-/// Keeps the vault and iCloud in step: fetches, applies and sends changes in one cycle at a time, and uploads content next
-/// to it. Works also while the vault is locked, as far as it can without the key.
+/// Keeps the vault and iCloud in step: fetches, applies and sends changes in one cycle at a time, and transfers content
+/// next to it. Works also while the vault is locked, as far as it can without the key.
 ///
 /// The first cycle binds the vault to the account and creates the zones, so make the engine only for a vault the user
 /// wants to synchronize.
@@ -28,9 +30,11 @@ public actor SyncEngine {
     let cloud: any CloudDatabase
     let configuration: SyncConfiguration
     let publisher = StatePublisher()
-    private let retry: RetryPolicy
+    let retry: RetryPolicy
     private let now: @Sendable () -> Date
     private let sleep: @Sendable (Double) async throws -> Void
+    /// `nil` asks the storage.
+    let freeBytes: (@Sendable () -> Int64?)?
 
     private(set) var vault: VaultStore?
     private var onChange: @Sendable (CatalogChanges) -> Void = { _ in }
@@ -44,6 +48,9 @@ public actor SyncEngine {
     var uploads: Task<Void, Never>?
     var needsUploads = false
     var hasConfirmedChunk = false
+    var downloads: Task<Void, Never>?
+    var needsDownloads = false
+    var downloadState = DownloadState()
 
     /// Of the confirmations in the store when this cycle began.
     private var suspensions = 0
@@ -57,11 +64,12 @@ public actor SyncEngine {
     /// A full storage is tried with one record.
     private var isProbing = false
 
-    /// `now` and `sleep` can be replaced in tests; `sleep` must end when its task is cancelled.
+    /// `now`, `sleep` and `freeBytes` can be replaced in tests; `sleep` must end when its task is cancelled.
     public init(
         store: SyncStore, cloud: any CloudDatabase, configuration: SyncConfiguration = SyncConfiguration(),
         retry: RetryPolicy = RetryPolicy(), now: @escaping @Sendable () -> Date = { Date() },
-        sleep: @escaping @Sendable (Double) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
+        sleep: @escaping @Sendable (Double) async throws -> Void = { try await Task.sleep(for: .seconds($0)) },
+        freeBytes: (@Sendable () -> Int64?)? = nil
     ) {
         self.store = store
         self.cloud = cloud
@@ -69,6 +77,7 @@ public actor SyncEngine {
         self.retry = retry
         self.now = now
         self.sleep = sleep
+        self.freeBytes = freeBytes
     }
 
     public nonisolated var states: AsyncStream<SyncState> { publisher.states }
@@ -77,6 +86,7 @@ public actor SyncEngine {
     public func attach(_ vault: VaultStore?, onChange: @escaping @Sendable (CatalogChanges) -> Void = { _ in }) {
         self.vault = vault
         self.onChange = onChange
+        if vault == nil { endRequestsOfClosedVault() }
     }
 
     /// To be called when `vault` closes. Another vault attached meanwhile stays.
@@ -85,7 +95,7 @@ public actor SyncEngine {
     }
 
     /// Runs one cycle, after the current one if there is one. For the unlock, a return to the app, a notification, a
-    /// permanent deletion and "Try Again". Uploads may go on after it.
+    /// permanent deletion and "Try Again". Transfers may go on after it.
     public func syncNow() async {
         triesFullStorage = true
         startCycle()
@@ -97,7 +107,7 @@ public actor SyncEngine {
 
     /// Waits until nothing runs; what failed or cannot be sent now does not count.
     public func waitUntilIdle() async {
-        while let task = cycle ?? uploads { await task.value }
+        while let task = cycle ?? uploads ?? downloads { await task.value }
     }
 
     /// Ends all requests. What was not confirmed is sent again later, also by another engine.
@@ -106,6 +116,7 @@ public actor SyncEngine {
         timer = nil
         (needsCycle, needsUploads) = (false, false)
         for task in [cycle, uploads] { task?.cancel() }
+        cancelDownloads(because: CancellationError())
         await waitUntilIdle()
     }
 
@@ -160,14 +171,14 @@ public actor SyncEngine {
         refused = []
         suspensions = await store.suspensions
         publisher.update { ($0.phase, $0.failure) = (.fetching, nil) }
-        guard try await checkAccount(), try await checkZones() else {
-            cancelUploads()
-            return
-        }
+        // Otherwise it has stopped the transfers too.
+        guard try await checkAccount(), try await checkZones() else { return }
         publisher.setStop(nil)
         try await fetchCatalog()
         publisher.update { $0.phase = .applying }
         try await applyInbox()
+        try Task.checkCancellation()
+        startDownloads()
         publisher.update { ($0.phase, $0.loadedItems) = (.fetching, nil) }
         try await fetchThumbnails()
 
@@ -221,7 +232,9 @@ public actor SyncEngine {
         case CloudError.storageFull: setStorageFull(true)
         case CloudError.notSignedIn: await stopSync(.noAccount)
         case CloudError.zoneMissing, CloudError.zoneDeletedByUser: await stopSync(.removedFromCloud)
-        case StorageError.wrongVaultKey: await stopSync(.otherVault)
+        case StorageError.wrongVaultKey:
+            await stopSync(.otherVault)
+            do { try await store.rejectFirstSync() } catch { publisher.update { $0.failure = .other } }
         case let error as CloudError: publisher.update { $0.failure = .cloud(code: error.code) }
         case let error as StorageError: publisher.update { $0.failure = .storage(error) }
         default: publisher.update { $0.failure = .other }
@@ -229,8 +242,9 @@ public actor SyncEngine {
     }
 
     /// The confirmations may not hold now, so nothing may be released from this device.
-    private func stopSync(_ reason: SyncState.Pause) async {
+    func stopSync(_ reason: SyncState.Pause) async {
         cancelUploads()
+        cancelDownloads(because: reason.requestError)
         publisher.setStop(reason)
         do { try await store.suspendConfirmations() } catch { publisher.update { $0.failure = .other } }
     }

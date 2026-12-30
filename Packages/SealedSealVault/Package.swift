@@ -22,7 +22,7 @@ let package = Package(
         .testTarget(
             name: "SealedSealVaultTests",
             dependencies: [
-                "SealedSealVault", "SealedSealCore", "SealedSealStorage", "SealedSealUI",
+                "SealedSealVault", "SealedSealCore", "SealedSealStorage", "SealedSealSync", "SealedSealUI",
                 .product(name: "SealedSealFakeCloud", package: "SealedSealSync"),
             ]
         ),

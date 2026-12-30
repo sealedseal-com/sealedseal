@@ -5,6 +5,8 @@ public enum StorageError: Error, Equatable {
     case vaultNotFound
     case vaultAlreadyExists
     case wrongVaultKey
+    /// The header is in iCloud, so it cannot be changed only on this device.
+    case headerIsSynchronized
     /// The vault was closed; its data can no longer be read or changed.
     case closed
     /// The database was written by a newer version of the app.

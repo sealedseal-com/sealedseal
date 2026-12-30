@@ -1,6 +1,7 @@
 import Foundation
 import SealedSealCore
 import SealedSealStorage
+import SealedSealSync
 import SealedSealUI
 import Synchronization
 
@@ -64,17 +65,19 @@ final class ChunkCache: Sendable {
     var isEmpty: Bool { state.withLock { $0.entries.isEmpty } }
 }
 
-/// Random access for the viewers and for the export.
+/// Random access for the viewers and for the export. With `engine`, content that is only in iCloud is downloaded first.
 final class StoredContentReader: SealedSealUI.ContentReader {
     var entry: CatalogEntry { reader.entry }
 
     private let reader: SealedSealStorage.ContentReader
     private let cache: ChunkCache
+    private let engine: SyncEngine?
     private let id = UUID()
 
-    init(_ reader: SealedSealStorage.ContentReader, cache: ChunkCache) {
+    init(_ reader: SealedSealStorage.ContentReader, cache: ChunkCache, engine: SyncEngine? = nil) {
         self.reader = reader
         self.cache = cache
+        self.engine = engine
     }
 
     deinit {
@@ -88,17 +91,47 @@ final class StoredContentReader: SealedSealUI.ContentReader {
         guard let layout = entry.layout else { throw VaultError.itemNotFound }
         guard range.lowerBound >= 0, range.upperBound <= layout.plaintextLength else { throw VaultError.invalidRange }
         guard !range.isEmpty else { return Data() }
+        try await download(range)
         var result = Data(capacity: range.count)
         let indexes =
             layout.chunkIndex(forOffset: range.lowerBound)...layout.chunkIndex(forOffset: range.upperBound - 1)
         for index in indexes {
             let chunkRange = layout.plaintextRange(ofChunk: index)
-            let chunk = try cache.chunk(index, of: id) { try mappingErrors { try reader.read(chunkRange) } }
+            let chunk = try await readChunk(index, chunkRange)
             let part = range.clamped(to: chunkRange)
             let start = chunk.startIndex + Int(part.lowerBound - chunkRange.lowerBound)
             result.append(chunk[start..<start + part.count])
         }
         return result
+    }
+
+    private func readChunk(_ index: Int, _ range: Range<Int64>) async throws -> Data {
+        func read() throws -> Data {
+            try cache.chunk(index, of: id) { try mappingErrors { try reader.read(range) } }
+        }
+        do { return try read() } catch VaultError.contentNotLocal where engine != nil {
+            // The downloaded chunk was wrong and was dropped. The storage does so only once.
+            try await download(range)
+            return try read()
+        }
+    }
+
+    /// Returns when all chunks of the range are on this device. Does nothing without `engine`.
+    @concurrent
+    func download(_ range: Range<Int64>) async throws {
+        guard let engine else { return }
+        let missing = reader.missingChunks(in: range)
+        guard !missing.isEmpty else { return }
+        let entry = entry
+        try await mappingErrors {
+            do {
+                try await engine.requestChunks(
+                    missing, of: entry.id, priority: entry.kind == .video ? .playback : .opened)
+            } catch let error as CloudError {
+                // The state of the sync says what is wrong.
+                throw error == .offline ? VaultError.notAvailableOffline : .contentNotLocal
+            }
+        }
     }
 }
 
@@ -109,6 +142,8 @@ final class StoredContentReader: SealedSealUI.ContentReader {
 @concurrent
 func export(_ reader: StoredContentReader, to target: URL) async throws {
     guard let layout = reader.entry.layout else { throw VaultError.itemNotFound }
+    // Whole and several chunks at once, so that the network cannot end the export in the middle.
+    try await reader.download(0..<layout.plaintextLength)
     // Before the target is touched, so that a locked vault or a damaged beginning does not destroy an existing file.
     let first = try await reader.read(layout.plaintextRange(ofChunk: 0))
     let file = open(target.path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0o600)

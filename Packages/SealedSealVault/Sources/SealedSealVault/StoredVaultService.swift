@@ -15,12 +15,31 @@ public actor StoredVaultService: VaultService {
         URL.applicationSupportDirectory.appending(path: "SealedSeal/Vault", directoryHint: .isDirectory)
     }
 
-    /// Without iCloud everything must stay on the device, so the limit of the cache is not used.
-    static let defaultConfiguration = StorageConfiguration(cacheLimitBytes: .max, keepEverythingLocal: true)
+    /// How much content that is not pinned a synchronized vault keeps on an iPhone or iPad.
+    static let mobileCacheLimitBytes: Int64 = 5_000_000_000
+    /// The same on a Mac, when not everything is kept there.
+    static let macCacheLimitBytes: Int64 = 20_000_000_000
+
+    /// Without iCloud everything must stay on the device, and on the Mac it stays there by default. An iPhone or iPad has
+    /// no such option, so a synchronized vault releases what was not used for the longest time and is safely in iCloud.
+    static func defaultConfiguration(isSynchronized: Bool, isMac: Bool) -> StorageConfiguration {
+        StorageConfiguration(
+            cacheLimitBytes: isMac ? macCacheLimitBytes : mobileCacheLimitBytes,
+            keepEverythingLocal: isMac || !isSynchronized)
+    }
+
+    #if os(macOS)
+    static let isMac = true
+    #else
+    static let isMac = false
+    #endif
 
     private let root: URL
     private let hasher: any PasswordHashing
-    private let configuration: StorageConfiguration
+    /// `nil` for the default one.
+    private let configuration: StorageConfiguration?
+    /// Which default configuration applies.
+    private let isMac: Bool
     private let biometrics: BiometricKeys?
     /// The open prompt, so that a lock can close it.
     private var keyRequest: (any BiometricKeyRequest)?
@@ -46,16 +65,16 @@ public actor StoredVaultService: VaultService {
         root: URL = StoredVaultService.defaultLocation, hasher: any PasswordHashing = Argon2idHasher(),
         biometrics: BiometricKeys? = nil, cloud: (any CloudDatabase)? = nil
     ) {
-        self.init(
-            root: root, hasher: hasher, configuration: Self.defaultConfiguration, biometrics: biometrics, cloud: cloud)
+        self.init(root: root, hasher: hasher, configuration: nil, biometrics: biometrics, cloud: cloud)
     }
 
-    /// For tests of another configuration.
+    /// For tests of another configuration or of the default one of another device.
     init(
-        root: URL, hasher: any PasswordHashing, configuration: StorageConfiguration, biometrics: BiometricKeys? = nil,
-        cloud: (any CloudDatabase)? = nil
+        root: URL, hasher: any PasswordHashing, configuration: StorageConfiguration?, biometrics: BiometricKeys? = nil,
+        cloud: (any CloudDatabase)? = nil, isMac: Bool = StoredVaultService.isMac
     ) {
         self.root = root
+        self.isMac = isMac
         self.hasher = hasher
         self.configuration = configuration
         self.biometrics = biometrics
@@ -81,7 +100,8 @@ public actor StoredVaultService: VaultService {
             // Before anything is stored: a vault whose recovery key cannot be shown must not come into being.
             guard let code = RecoveryKeyCode(rawBytes: recoveryKey.rawBytes) else { throw CoreError.invalidKeyLength }
             store = try VaultStore.create(
-                at: root, header: header, vaultKey: vaultKey, configuration: configuration)
+                at: root, header: header, vaultKey: vaultKey, configuration: currentConfiguration(isSynchronized: false)
+            )
             biometrics?.forgetEverything()
             return code
         }
@@ -94,7 +114,7 @@ public actor StoredVaultService: VaultService {
             biometrics?.forgetLostKey(of: header.vaultID)
             // An open vault stays as it is; the password was only checked.
             guard store == nil else { return }
-            store = try VaultStore.open(at: root, vaultKey: vaultKey, configuration: configuration)
+            store = try VaultStore.open(at: root, vaultKey: vaultKey, configuration: currentConfiguration())
         }
         await vaultDidOpen()
     }
@@ -106,11 +126,10 @@ public actor StoredVaultService: VaultService {
         let (opened, newHeader) = try mappingErrors {
             guard let header = try storedHeader() else { throw VaultError.vaultNotFound }
             let vaultKey = try Self.vaultKey(of: header, recoveryKey: recoveryKey)
-            try checkKeysCanChange()
             let newHeader = try header.changingPassword(to: newPassword, vaultKey: vaultKey, hasher: hasher)
             // The catalog must open before the password changes, so a failure leaves the old password valid.
             return (
-                try VaultStore.open(at: root, vaultKey: vaultKey, configuration: configuration), newHeader
+                try VaultStore.open(at: root, vaultKey: vaultKey, configuration: currentConfiguration()), newHeader
             )
         }
         do {
@@ -200,7 +219,8 @@ public actor StoredVaultService: VaultService {
             try FolderLock.createFolder(root)
             guard try storedHeader() == nil else { throw VaultError.vaultAlreadyExists }
             return try VaultStore.create(
-                at: root, header: header, vaultKey: vaultKey, configuration: configuration, joining: account)
+                at: root, header: header, vaultKey: vaultKey, configuration: currentConfiguration(isSynchronized: true),
+                joining: account)
         }
         biometrics?.forgetEverything()
         guard lockCount == startedAt else { return await joined.close() }
@@ -212,13 +232,13 @@ public actor StoredVaultService: VaultService {
         _ = try openStore()
         guard let cloud else { throw VaultError.noCloudAccount }
         let account = try await mappingErrors { try await cloud.accountID() }
-        // A change of the keys that is running must not end after the vault belongs to the account.
-        await beginHeaderChange()
-        defer { endHeaderChange() }
         if try mappingErrors({ try !VaultStore.isSynchronized(at: root) }) {
             let syncStore = try mappingErrors { try SyncStore(root: root) }
             try await mappingErrors { try await syncStore.bindAccount(account) }
         }
+        // It was opened as a vault that is only on this device. The sync is on whatever happens here, and the next
+        // unlock applies the same.
+        try? await store?.setConfiguration(currentConfiguration())
         await connect()
     }
 
@@ -273,18 +293,11 @@ public actor StoredVaultService: VaultService {
         let store = try openStore()
         let (newHeader, result) = try mappingErrors {
             guard let header = try storedHeader() else { throw VaultError.vaultNotFound }
-            let vaultKey = try header.unlock(password: password, hasher: hasher)
-            try checkKeysCanChange()
-            return try change(header, vaultKey)
+            return try change(header, try header.unlock(password: password, hasher: hasher))
         }
         // A lock may come during the `await`: the store then either has the new header, or refuses it as closed.
         try await mappingErrors { try await store.replaceHeader(newHeader) }
         return result
-    }
-
-    /// The change would stay on this device and the next one from iCloud would undo it.
-    private func checkKeysCanChange() throws {
-        guard try !VaultStore.isSynchronized(at: root) else { throw VaultError.keysCannotChangeYet }
     }
 
     private func beginHeaderChange() async {
@@ -349,7 +362,7 @@ public actor StoredVaultService: VaultService {
             let vaultKey = try biometrics.key(from: answer, for: vaultID)
             // Opened in another way during the prompt.
             guard store == nil else { return }
-            store = try VaultStore.open(at: root, vaultKey: vaultKey, configuration: configuration)
+            store = try VaultStore.open(at: root, vaultKey: vaultKey, configuration: currentConfiguration())
         }
         await vaultDidOpen()
     }
@@ -478,8 +491,10 @@ public actor StoredVaultService: VaultService {
     private func openReader(_ id: FileID) async throws -> StoredContentReader {
         let store = try openStore()
         // Of this session: after a lock it stays closed.
-        let cache = cache
-        return try await mappingErrors { StoredContentReader(try await store.openContent(id), cache: cache) }
+        let (cache, engine) = (cache, engine)
+        return try await mappingErrors {
+            StoredContentReader(try await store.openContent(id), cache: cache, engine: engine)
+        }
     }
 
     // MARK: Helpers
@@ -496,6 +511,14 @@ public actor StoredVaultService: VaultService {
         let result = try await mappingErrors { try await body(store) }
         await engine?.vaultChanged()
         return result
+    }
+
+    /// Without `isSynchronized` for the vault stored here. A vault that synchronizes belongs to an account; when that
+    /// cannot be told, everything stays.
+    private func currentConfiguration(isSynchronized: Bool? = nil) -> StorageConfiguration {
+        if let configuration { return configuration }
+        let isSynchronized = isSynchronized ?? (try? VaultStore.isSynchronized(at: root)) ?? false
+        return Self.defaultConfiguration(isSynchronized: isSynchronized, isMac: isMac)
     }
 
     private func openStore() throws -> VaultStore {

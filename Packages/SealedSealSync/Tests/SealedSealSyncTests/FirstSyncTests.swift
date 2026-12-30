@@ -135,5 +135,8 @@ struct FirstSyncTests {
         let header = try #require(await cloud.records(in: .catalog)[SyncStore.headerName])
         #expect(try header.sealed == VaultStore.encoded(other.header))
         #expect(try await mine.vault.children(of: nil).map(\.name) == ["mine"])
+        // Nothing of this vault is there, so its keys can be changed.
+        #expect(try await mine.store.zoneIDs().isEmpty)
+        try await mine.vault.replaceHeader(vaults.header.replacingRecoveryKey(vaultKey: vaults.key).header)
     }
 }
