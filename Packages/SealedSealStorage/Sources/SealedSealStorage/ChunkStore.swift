@@ -56,7 +56,7 @@ final class StagingArea: Sendable {
 ///
 /// `makeStaging`, `adopt`, `adoptChunk` and `removeLeftovers` must be called inside `Database.transaction`. Its write
 /// lock closes the gap between creating a staging directory and locking it, and between a move and the commit, even
-/// against another process.
+/// against another process. A handoff has no database, so there the cleanup spares new directories instead.
 struct ChunkStore: Sendable {
     private let root: URL
     private let fileSystem: any FileSystem
