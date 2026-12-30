@@ -28,6 +28,10 @@ struct VideoView<Info: View>: View {
                     pointerRests = false
                     pointerMoves += 1
                 }
+                .onChange(of: model.isStuck) {
+                    pointerRests = false
+                    pointerMoves += 1
+                }
                 .overlay { if !model.isReady { ProgressView() } }
                 .contentShape(Rectangle())
                 .onTapGesture { tapPicture() }
@@ -91,6 +95,14 @@ struct VideoView<Info: View>: View {
                 WarningBox(text: .viewers("A part of the file is damaged. The player skips it."))
                     .font(Theme.Fonts.body)
                     .foregroundStyle(Theme.Colors.textPrimary)
+            }
+            if model.isStuck {
+                WarningBox(
+                    text: .viewers("The video cannot be played right now. Check the sound output and try again.")
+                )
+                .font(Theme.Fonts.body)
+                .foregroundStyle(Theme.Colors.textPrimary)
+                Button(.common("Try Again")) { model.togglePlayback() }.buttonStyle(.themeSecondary)
             }
             HStack(spacing: 12) {
                 timeText(model.time)
