@@ -8,7 +8,7 @@ import Synchronization
 
 /// A made-up vault with its key and a shared container, removed when the instance goes away.
 final class TestPlace: Sendable {
-    let directory = FileManager.default.temporaryDirectory
+    let directory = FileManager.default.testDirectory
         .appending(path: "SealedSealShareTests-\(UUID().uuidString)", directoryHint: .isDirectory)
     let header: VaultHeader
     let vaultKey: VaultKey
