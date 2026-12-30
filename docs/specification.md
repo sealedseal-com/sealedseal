@@ -53,6 +53,7 @@ All data is encrypted with one random 256-bit vault key that never leaves a devi
 - A lock closes an open prompt and its answer is dropped. While the screen or audio is shared, biometrics are not offered.
 - With the password on a new device, after the biometric enrollment changes, after the device passcode is removed, and on a Mac without a fingerprint reader.
 - With the recovery key when the password is forgotten, followed by setting a new password.
+- A password has at least 12 characters.
 - The password can be changed in the settings after entering the current one. The files are not encrypted again.
 - Losing both the password and the recovery key means the data is lost for good. The app says so plainly at setup.
 
@@ -148,6 +149,8 @@ The vault is a tree of folders holding files of four types; each type opens in a
 
 Everything is displayed from memory; no readable form is ever written to disk.
 
+**Damaged video:** the healthy part plays and a message says that a part of the file is damaged. The player skips the time that depends on the damaged data, up to the next key frame. A chunk that fails authentication is never used. When the index of the video is damaged, nothing can be played and only a message is shown.
+
 ### Importing into the vault
 
 - iPhone and iPad: pick from Photos, pick from Files, and a "Save to vault" item in other apps' share sheet.
@@ -174,6 +177,7 @@ The vault locks itself according to its settings and does not unlock while the d
 - iPhone and iPad: locking the device locks the vault at once, whatever the delay is, when the app can find out. The system announces it only on a device with a passcode, some seconds later.
 - iPhone and iPad: the vault also locks after inactivity in the open app, by default after 5 minutes. Touches, scrolling, typing, a pointer, a hardware keyboard and moving through the screen with VoiceOver count as activity. In the background only the delay above counts, and returning to the app starts the time again.
 - Mac: by default the vault locks after 5 minutes of inactivity and always when the screen locks or the Mac sleeps.
+- A video that is really playing counts as activity, so the vault does not lock for inactivity. A paused, stalled or finished video does not count. All other reasons to lock work also during playback.
 - Manual locking with the Lock button.
 - On locking, keys and decrypted content are wiped from memory.
 
@@ -181,10 +185,10 @@ The vault locks itself according to its settings and does not unlock while the d
 
 - iPhone and iPad: the app does not allow keyboards of other developers, because they could read the password and the names. The system keyboard is used instead.
 
-### Window blur
+### Window cover
 
-- As soon as the app stops being active, its window is blurred. This applies on iPhone, iPad and Mac, even when a lock delay is set.
-- On Mac an opaque cover is used instead of a blur, because large text and pictures can be recognized through a blur.
+- As soon as the app stops being active, an opaque cover hides the content of its window. This applies on iPhone, iPad and Mac, even when a lock delay is set.
+- Covering the content pauses a video, picture and sound, also in full screen. After the return it stays paused at the same place until the user continues.
 - On Mac sheets, alerts, panels and menus are hidden while the app is not active, including those that appear only then; they show again when the app becomes active.
 - On iPhone and iPad the content is therefore not visible in the app switcher, and on Mac not when switching to another app.
 
@@ -196,9 +200,12 @@ The vault locks itself according to its settings and does not unlock while the d
 - The vault can be unlocked only after sharing ends. The app does not turn sharing off or reroute it by itself.
 - The video player has external playback of the picture turned off, and the app has no AirPlay button.
 - The device speaker and headphones (wired or Bluetooth) do not count as sharing.
-- Mac: same behavior; the fallback for audio is a fixed output device on the player.
+- Mac: same behavior for mirroring and AirPlay, but see the accepted gaps; the fallback for audio is a fixed output device on the player.
 
-**Accepted gap:** the app cannot detect iPhone Mirroring to a Mac. This is left as is, because it involves the user's own Mac.
+**What the app does not protect against** (accepted gaps):
+
+- On Mac the app cannot reliably detect that another app records the screen or shares it, for example in a video call. The vault then stays open and whoever sees the recording or the call sees its content. Lock the vault before sharing the screen.
+- The app cannot detect iPhone Mirroring to a Mac. This is left as is, because it involves the user's own Mac.
 
 ## 7. UX and visual design
 
@@ -266,7 +273,7 @@ The previews show the Czech localization. File names and numbers in them are sam
 | Moving gigabytes through CloudKit             | Uploading and downloading 5 GB, network interruptions, going to the background, full storage | Smaller chunks, uploading only in the foreground |
 | First sync of a new device                    | A catalog of 10,000 items with thumbnails                                                    | Catalog in batches, thumbnails on demand         |
 | Detecting the audio target and screen sharing | iPhone, iPad and Mac with AirPlay, mirroring and screen recording                            | A fixed audio output on Mac                      |
-| Window blur on Mac                            | Whether it also shows in Mission Control previews                                            | Lock as soon as the window loses focus           |
+| Window cover on Mac                           | Whether it also shows in Mission Control previews                                            | Lock as soon as the window loses focus           |
 
 ### Not verified
 

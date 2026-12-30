@@ -57,7 +57,15 @@ The chosen rule is therefore simpler: while the screen is mirrored or recorded, 
 - The system reports when the screen is being recorded, mirrored or streamed over AirPlay. Sources: [UIScreen isCaptured](https://developer.apple.com/documentation/uikit/uiscreen/iscaptured), [Protecting sensitive content when screen sharing](https://developer.apple.com/documentation/swiftui/protecting-sensitive-content-when-screen-sharing).
 - On Mac a player can be assigned a specific audio output device, which is the fallback there.
 - iPhone Mirroring to a Mac cannot be detected, according to a developer report. Source: [Apple Developer Forums, thread 764466](https://developer.apple.com/forums/thread/764466). Accepted as a gap, because it involves the user's own Mac.
+- On Mac no public interface reliably says that another app records the screen or shares it in a call. The owner accepted this gap on 30 December 2026; the specification says so plainly.
 - Not verified: how reliably the audio target can be detected on iPhone and iPad, and how reliably screen sharing and AirPlay output can be detected on Mac. Both are covered by a spike.
+
+### Cover and playback
+
+Decisions of the owner of 30 December 2026:
+
+- The cover of an inactive window is opaque on all devices. The first version of the specification asked for a blur, but large text and pictures can be recognized through it.
+- A playing video holds off the lock for inactivity, because nobody touches the device while watching. So that a video in the background never does that, covering the content pauses it, and only the user continues.
 
 ## 7. Organization of the vault
 

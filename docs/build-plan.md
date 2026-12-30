@@ -22,7 +22,7 @@ The specification leaves the language and UI technology to the builder. This pla
 | 1. Crypto core | The `SealedSealCore` package: keys, wrapping with the password and the recovery key, chunked file encryption, catalog encryption | Tests pass, including frozen format test vectors |
 | 2. Local storage | The catalog in a local database, an encrypted chunk cache, pinning and releasing | A file can be imported, the app closed, and the file read again with no network |
 | 3. Sync | Transfer of the catalog, chunks and thumbnails through the private CloudKit database, resuming interrupted transfers | Two devices agree on the content even after a network interruption and after storage was full |
-| 4. Vault and lock | Vault setup, password, recovery key, Keychain with biometrics, auto-lock, window blur, blocking while screen or audio is shared | A manual scenario passes: set up, lock, unlock with biometrics, add a second device with the password, recover with the key |
+| 4. Vault and lock | Vault setup, password, recovery key, Keychain with biometrics, auto-lock, window cover, blocking while screen or audio is shared | A manual scenario passes: set up, lock, unlock with biometrics, add a second device with the password, recover with the key |
 | 5. Browsing and files | Folders, list and grid, import, export, trash, item statuses | Matches the screen designs for Mac and for a narrow window |
 | 6. Viewers | Photos, PDF, TXT, video with seeking and full screen | Nothing is written to disk in readable form; video plays even when stored in iCloud only |
 | 7. Finishing | Settings, EN and CS localization, the remaining screens, App Store preparation | The app passes a point-by-point check against the specification |

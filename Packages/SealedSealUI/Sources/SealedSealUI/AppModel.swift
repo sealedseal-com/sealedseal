@@ -21,9 +21,12 @@ public final class AppModel {
     public private(set) var viewer: ViewerModel?
     /// Whether the settings of iPhone and iPad take the place of the main window. The Mac has a window for them.
     private(set) var isShowingSettings = false
-    /// Whether the content of the window is hidden because the app is not active.
+    /// Whether the content of the window is hidden because the app is not active. A video stops then and stays paused
+    /// after the return.
     public internal(set) var isCovered = false {
-        didSet { if oldValue, !isCovered { userDidReturn() } }
+        didSet {
+            if isCovered { viewer?.pause() } else if oldValue { userDidReturn() }
+        }
     }
     /// Whether the locked screen may show the prompt for biometrics without a button: once after a start or a lock of
     /// an open vault, but not after a lock by hand.
@@ -33,7 +36,10 @@ public final class AppModel {
     public let keys: KeySettingsModel
     /// Locks after inactivity; the app sets it when it starts. Call its `registerActivity` for a use of the app that is
     /// not an event of the system.
-    public var autoLock: AutoLock?
+    public var autoLock: AutoLock? {
+        didSet { observeVideo() }
+    }
+    @ObservationIgnored private var videoObserver: Task<Void, Never>?
 
     let sharing: SharingGuard
     private let gate: VaultGate
@@ -98,6 +104,16 @@ public final class AppModel {
         case .recoveryKey, .loading, .failed: break
         }
         return locking
+    }
+
+    /// Tells `autoLock` when a video plays.
+    private func observeVideo() {
+        videoObserver?.cancel()
+        guard let autoLock else { return }
+        let changes = Observations { [weak self] in self?.viewer?.isVideoRunning ?? false }
+        videoObserver = Task { [weak autoLock] in
+            for await isRunning in changes { autoLock?.videoChanged(isRunning: isRunning) }
+        }
     }
 
     /// A sign that somebody uses the app, from the monitor of the Mac or of iPhone and iPad.

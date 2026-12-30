@@ -83,6 +83,11 @@ public final class ViewerModel {
         content = .failed(error as? ViewerProblem ?? .vault(vaultError))
     }
 
+    /// Whether a video really plays now: not paused, waiting for data or at the end.
+    var isVideoRunning: Bool {
+        if case .video(let video) = content { video.isRunning } else { false }
+    }
+
     /// Stops a video; the content stays open.
     func pause() {
         if case .video(let video) = content { video.pause() }
