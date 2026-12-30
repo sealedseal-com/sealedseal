@@ -9,9 +9,18 @@ final class Session: Sendable {
         var isClosed = false
         var openers: [UUID: (id: FileID, opener: FileOpener)] = [:]
         var onLastRelease: (@Sendable (FileID) -> Void)?
+        var handleLock: HandleLock?
     }
 
-    private let state = Mutex(State())
+    private let state: Mutex<State>
+
+    /// The session keeps the lock, because a reader may live longer than its store.
+    init(handleLock: HandleLock?) {
+        state = Mutex(State(handleLock: handleLock))
+    }
+
+    /// Nil also after `close`.
+    var handleLock: HandleLock? { state.withLock { $0.handleLock } }
 
     func check() throws {
         try state.withLock { if $0.isClosed { throw StorageError.closed } }
@@ -22,6 +31,7 @@ final class Session: Sendable {
             $0.isClosed = true
             $0.openers.removeAll()
             $0.onLastRelease = nil
+            $0.handleLock = nil
         }
     }
 

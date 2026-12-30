@@ -1,0 +1,106 @@
+import Foundation
+import Observation
+
+/// Which screen the app shows. It owns the models of the screens before unlocking.
+@MainActor @Observable
+public final class AppModel {
+    public enum Phase {
+        case loading
+        /// It is not known whether a vault exists. Setup must not be offered then.
+        case failed(VaultError)
+        case setup(SetupModel)
+        case recoveryKey(RecoveryKeyModel)
+        case locked(UnlockModel)
+        case recovery(RecoveryModel)
+        case unlocked(VaultBrowser)
+    }
+
+    public private(set) var phase = Phase.loading
+    /// Whether the content of the window is hidden because the app is not active.
+    public internal(set) var isCovered = false
+    public let service: any VaultService
+
+    private let gate: VaultGate
+
+    public init(service: any VaultService) {
+        self.service = service
+        gate = VaultGate(service: service)
+    }
+
+    /// Finds out whether there is a vault. Called when the app starts and after a failure.
+    public func start() async {
+        switch phase {
+        case .loading, .failed: break
+        default: return
+        }
+        phase = .loading
+        do {
+            if try await service.vaultExists() { showLocked() } else { showSetup() }
+        } catch {
+            phase = .failed(VaultError(error))
+        }
+    }
+
+    public func lock() async {
+        await beginLocking().value
+    }
+
+    /// Hides everything at once and wipes the keys outside the main actor; the task ends when they are wiped.
+    ///
+    /// Typed passwords and recovery keys are dropped too. Only a new recovery key stays on the screen until the user
+    /// confirms it, because it cannot be shown again.
+    @discardableResult
+    public func beginLocking() -> Task<Void, Never> {
+        let locking = gate.lock()
+        switch phase {
+        case .unlocked(let browser):
+            browser.close()
+            showLocked()
+        case .locked, .recovery: showLocked()
+        // A running creation already has its own copy of the password.
+        case .setup(let setup): setup.newPassword = NewPassword()
+        case .recoveryKey, .loading, .failed: break
+        }
+        return locking
+    }
+
+    private func showSetup() {
+        phase = .setup(
+            SetupModel(gate: gate) { [weak self] key in
+                self?.showRecoveryKey(key)
+            })
+    }
+
+    private func showRecoveryKey(_ key: RecoveryKeyCode) {
+        phase = .recoveryKey(RecoveryKeyModel(key: key) { [weak self] in self?.showOpenVault() })
+    }
+
+    /// The one step into the unlocked vault. After a lock that came meanwhile it asks for the password.
+    private func showOpenVault() {
+        guard gate.isOpen else { return showLocked() }
+        // The viewers of https://github.com/sealedseal-com/sealedseal/issues/24 come in through `onOpenFile`.
+        phase = .unlocked(VaultBrowser(service: service, onLocked: { [weak self] in self?.beginLocking() }))
+    }
+
+    private func showLocked() {
+        phase = .locked(
+            UnlockModel(
+                gate: gate, onUnlock: { [weak self] in self?.showOpenVault() },
+                onForgottenPassword: { [weak self] in self?.showRecovery() }))
+    }
+
+    private func showRecovery() {
+        phase = .recovery(
+            RecoveryModel(
+                gate: gate, onUnlock: { [weak self] in self?.showOpenVault() },
+                onCancel: { [weak self] in self?.showLocked() }))
+    }
+}
+
+extension VaultError {
+    /// Any error of a `VaultService`; one it should not throw becomes `.storage` without its description,
+    /// which could contain a name or a path.
+    init(_ error: any Error) {
+        self = error as? VaultError ?? .storage(code: -1)
+    }
+}

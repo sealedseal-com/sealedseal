@@ -45,7 +45,7 @@ public actor VaultStore {
     var configuration: StorageConfiguration
     let now: @Sendable () -> Date
     let chunkSize: Int
-    nonisolated let session = Session()
+    nonisolated let session: Session
 
     /// Read it through `catalog()`, which fails once the vault is closed. Change it only after a commit.
     var index: CatalogIndex
@@ -54,8 +54,10 @@ public actor VaultStore {
 
     private init(
         root: URL, database: sending Database, vaultKey: VaultKey, configuration: StorageConfiguration,
-        environment: StorageEnvironment, contents: (index: CatalogIndex, unreadableCount: Int)
+        environment: StorageEnvironment, session: Session,
+        contents: (index: CatalogIndex, unreadableCount: Int)
     ) {
+        self.session = session
         self.root = root
         self.database = database
         key = vaultKey
@@ -164,17 +166,18 @@ extension VaultStore {
         try Schema.migrate(database)
         // The names of the new files must be durable before the vault counts as created.
         try environment.fileSystem.flush(root)
-        try database.transaction {
+        let session = try database.transaction { () -> Session in
             // Entries without a header would be a damaged vault, which must not get a new key.
             guard try database.rows("SELECT 1 FROM meta UNION ALL SELECT 1 FROM entries LIMIT 1").isEmpty else {
                 throw StorageError.vaultAlreadyExists
             }
             // `Self`, because older compilers would take the constant below for it.
             try Self.store(header, in: database)
+            return Session(handleLock: ChunkStore(root: root, fileSystem: environment.fileSystem).lockHandle())
         }
         let store = VaultStore(
             root: root, database: database, vaultKey: vaultKey, configuration: configuration,
-            environment: environment,
+            environment: environment, session: session,
             contents: (CatalogIndex(), 0))
         store.applyCacheLimitAfterReading()
         return store
@@ -200,18 +203,19 @@ extension VaultStore {
         let database = try Database(url: databaseURL(root), create: false)
         guard try headerData(in: database) != nil else { throw StorageError.vaultNotFound }
         try Schema.migrate(database)
-        try database.transaction {
-            try ChunkStore(root: root, fileSystem: environment.fileSystem).removeLeftovers(
-                known: storedChunks(in: database))
+        let chunks = ChunkStore(root: root, fileSystem: environment.fileSystem)
+        let session = try database.transaction { () -> Session in
+            let session = Session(handleLock: chunks.lockHandle())
+            try chunks.removeLeftovers(known: storedChunks(in: database))
+            return session
         }
         let contents = try readCatalog(in: database, vaultKey: vaultKey)
         // Only bookkeeping, which must not prevent opening the vault.
         try? enforceCacheLimit(
-            configuration, in: database, contents: contents,
-            chunks: ChunkStore(root: root, fileSystem: environment.fileSystem), isOpen: { _ in false })
+            configuration, in: database, contents: contents, chunks: chunks, session: session)
         let store = VaultStore(
             root: root, database: database, vaultKey: vaultKey, configuration: configuration,
-            environment: environment, contents: contents)
+            environment: environment, session: session, contents: contents)
         store.applyCacheLimitAfterReading()
         return store
     }

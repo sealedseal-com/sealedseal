@@ -166,11 +166,13 @@ extension VaultStore {
         }.map(\.id)
     }
 
-    /// Releases whole files from the least recently used one until the cache fits the limit.
+    /// Releases whole files from the least recently used one until the cache fits the limit. While another handle of
+    /// this vault is open, also in another process, nothing is released, because its readers cannot be seen from here;
+    /// the limit is then applied at the next opportunity.
     func enforceCacheLimit() throws {
         try Self.enforceCacheLimit(
             configuration, in: try openDatabase(), contents: (try catalog(), unreadableEntryCount), chunks: chunks,
-            isOpen: session.isOpen)
+            session: session)
     }
 
     /// For the end of a change that is already stored: a failure must not look like a failure of the change.
@@ -182,15 +184,17 @@ extension VaultStore {
     /// Static, because `open` needs it before the actor exists.
     static func enforceCacheLimit(
         _ configuration: StorageConfiguration, in database: Database,
-        contents: (index: CatalogIndex, unreadableCount: Int), chunks: ChunkStore, isOpen: (FileID) -> Bool
+        contents: (index: CatalogIndex, unreadableCount: Int), chunks: ChunkStore, session: Session
     ) throws {
-        guard !configuration.keepEverythingLocal else { return }
+        guard !configuration.keepEverythingLocal, let handleLock = session.handleLock else { return }
         // Usually everything fits, which can be told without the write lock and the pins.
         let uploaded = try database.rows(
             "SELECT COALESCE(SUM(size), 0) FROM chunks JOIN contents USING (file_id) WHERE uploaded = 1")
         guard case .int(let bytes)? = uploaded.first?.first, bytes > configuration.cacheLimitBytes else { return }
 
-        let released = try database.transaction { () -> [FileID] in
+        // The files are removed after the exclusive lock ends. A handle opened in between does not know these chunks any
+        // more: it removes the files itself, and chunks it then downloads have rows again, which `removeFiles` respects.
+        let release = { () throws -> [FileID] in
             let pins = try Self.pins(in: database)
             let cache = try localContents(in: database).filter {
                 $0.isUploaded && $0.chunkCount > 0
@@ -198,13 +202,14 @@ extension VaultStore {
             }
             var size = cache.reduce(0) { $0 + $1.bytes }
             var released: [FileID] = []
-            for content in cache where size > configuration.cacheLimitBytes && !isOpen(content.id) {
+            for content in cache where size > configuration.cacheLimitBytes && !session.isOpen(content.id) {
                 try forgetChunks(of: content.id, in: database)
                 size -= content.bytes
                 released.append(content.id)
             }
             return released
         }
+        let released = try database.transaction { try handleLock.whileAlone(release) ?? [] }
         removeFiles(of: released, in: database, chunks: chunks)
     }
 }

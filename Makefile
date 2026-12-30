@@ -6,8 +6,10 @@ TEST_PACKAGES ?= $(patsubst %/Package.swift,%,$(sort $(wildcard Packages/*/Packa
 # Folders with Swift code that exist (Apps and Spikes come later).
 SWIFT_DIRS := $(wildcard Apps Packages Spikes)
 JOBS ?= 4
+CONFIGURATION ?= Debug
+PROJECT := SealedSeal.xcodeproj
 
-.PHONY: test lint format clean
+.PHONY: test lint format generate build-macos package-macos clean
 
 test:
 	@set -e; for p in $(TEST_PACKAGES); do \
@@ -27,5 +29,22 @@ ifneq ($(SWIFT_DIRS),)
 	swift-format format -i -r $(SWIFT_DIRS)
 endif
 
+# The project uses the same versions of dependencies as the packages.
+generate:
+	xcodegen generate --quiet
+	mkdir -p $(PROJECT)/project.xcworkspace/xcshareddata/swiftpm
+	cp Packages/SealedSealUI/Package.resolved $(PROJECT)/project.xcworkspace/xcshareddata/swiftpm/
+
+# Unsigned unless Config/Local.xcconfig exists; the result is in build/DerivedData/Build/Products.
+build-macos: generate
+	scripts/safetest.sh xcodebuild build -quiet -project $(PROJECT) -scheme SealedSeal-macOS \
+		-configuration $(CONFIGURATION) -destination "platform=macOS" -derivedDataPath build/DerivedData \
+		-onlyUsePackageVersionsFromResolvedFile -jobs 3
+
+# Signed disk image in build/package; options: make package-macos PACKAGE_FLAGS="--ad-hoc --label alpha"
+package-macos:
+	scripts/package-macos.sh $(PACKAGE_FLAGS)
+
 clean:
+	rm -rf build $(PROJECT)
 	rm -rf Packages/*/.build

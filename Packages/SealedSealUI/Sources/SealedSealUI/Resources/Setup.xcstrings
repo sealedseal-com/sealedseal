@@ -1,0 +1,286 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Continue" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pokračovat"
+          }
+        }
+      }
+    },
+    "Create a vault" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vytvořit trezor"
+          }
+        }
+      }
+    },
+    "Create vault" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vytvořit trezor"
+          }
+        }
+      }
+    },
+    "Forgot your password?" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zapomněli jste heslo?"
+          }
+        }
+      }
+    },
+    "Group %lld: %@" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skupina %lld: %@"
+          }
+        }
+      }
+    },
+    "I have written down the recovery key" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obnovovací klíč mám opsaný"
+          }
+        }
+      }
+    },
+    "If you lose both the password and the recovery key, your data is lost for good." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pokud ztratíte heslo i obnovovací klíč, o data nenávratně přijdete."
+          }
+        }
+      }
+    },
+    "New password" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nové heslo"
+          }
+        }
+      }
+    },
+    "New password again" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nové heslo znovu"
+          }
+        }
+      }
+    },
+    "Nobody can reset the password. If you also lose the recovery key, your data is lost for good." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heslo nemůže nikdo obnovit. Pokud ztratíte i obnovovací klíč, o data nenávratně přijdete."
+          }
+        }
+      }
+    },
+    "Password" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heslo"
+          }
+        }
+      }
+    },
+    "Recovery key" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obnovovací klíč"
+          }
+        }
+      }
+    },
+    "Set password and unlock" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nastavit heslo a odemknout"
+          }
+        }
+      }
+    },
+    "Test version: the vault exists only in memory and disappears when you quit the app." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Testovací verze: trezor je jen v paměti a po ukončení aplikace zmizí."
+          }
+        }
+      }
+    },
+    "The passwords are not the same." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hesla se neshodují."
+          }
+        }
+      }
+    },
+    "The recovery key contains a character that is never used in it." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obnovovací klíč obsahuje znak, který se v něm nikdy nevyskytuje."
+          }
+        }
+      }
+    },
+    "The recovery key has too many characters." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obnovovací klíč má příliš mnoho znaků."
+          }
+        }
+      }
+    },
+    "The recovery key is not complete." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obnovovací klíč není úplný."
+          }
+        }
+      }
+    },
+    "The vault could not be opened" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trezor se nepodařilo otevřít"
+          }
+        }
+      }
+    },
+    "The vault is encrypted with a password that only you know." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trezor je zašifrovaný heslem, které znáte jen vy."
+          }
+        }
+      }
+    },
+    "The vault is locked" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trezor je zamčený"
+          }
+        }
+      }
+    },
+    "There is a typing mistake in the recovery key." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "V obnovovacím klíči je překlep."
+          }
+        }
+      }
+    },
+    "Type the key you wrote down when you created the vault, and choose a new password." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zadejte klíč, který jste si opsali při vytvoření trezoru, a zvolte nové heslo."
+          }
+        }
+      }
+    },
+    "Unlock" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odemknout"
+          }
+        }
+      }
+    },
+    "Unlock with the recovery key" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odemknout obnovovacím klíčem"
+          }
+        }
+      }
+    },
+    "Use at least %lld characters." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Použijte alespoň %lld znaků."
+          }
+        }
+      }
+    },
+    "Write the key down and keep it safe. It opens the vault if you forget the password. It will not be shown again." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klíč si opište a bezpečně uložte. Otevře trezor, když zapomenete heslo. Znovu se už nezobrazí."
+          }
+        }
+      }
+    },
+    "Your recovery key" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Váš obnovovací klíč"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}
