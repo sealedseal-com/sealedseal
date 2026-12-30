@@ -17,12 +17,15 @@ public struct CatalogEntry: Codable, Equatable, Sendable {
     public var layout: ChunkLayout?
     public var createdAt: Date
     public var modifiedAt: Date
+    /// When the photo was taken or the document made, before it was added to the vault. Always `nil` for a folder and
+    /// for an entry stored before this property existed.
+    public var originalDate: Date?
     /// When the entry was moved to the trash; `nil` when it is not there.
     public var trashedAt: Date?
 
     public init(
         id: FileID, parentID: FileID?, name: String, kind: EntryKind, layout: ChunkLayout?,
-        createdAt: Date, modifiedAt: Date, trashedAt: Date? = nil
+        createdAt: Date, modifiedAt: Date, originalDate: Date? = nil, trashedAt: Date? = nil
     ) {
         self.id = id
         self.parentID = parentID
@@ -31,12 +34,13 @@ public struct CatalogEntry: Codable, Equatable, Sendable {
         self.layout = layout
         self.createdAt = createdAt
         self.modifiedAt = modifiedAt
+        self.originalDate = originalDate
         self.trashedAt = trashedAt
     }
 
     fileprivate var isValid: Bool {
-        guard let layout else { return true }
-        return kind != .folder && layout.isValid
+        if kind == .folder { return layout == nil && originalDate == nil }
+        return layout?.isValid ?? true
     }
 }
 
