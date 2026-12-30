@@ -40,7 +40,8 @@ struct FastHasher: PasswordHashing {
     private let place = TemporaryPlace()
 
     @Test func keepingEverythingIsRemembered() async throws {
-        let defaults = MemoryDefaults()
+        // They have a lock of their own.
+        nonisolated(unsafe) let defaults = MemoryDefaults()
         func service() -> StoredVaultService {
             StoredVaultService(root: place.root, hasher: FastHasher(), defaults: defaults)
         }

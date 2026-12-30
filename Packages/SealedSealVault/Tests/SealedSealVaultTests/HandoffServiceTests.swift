@@ -13,7 +13,8 @@ import Testing
     private let password = "correct horse battery"
     private let place = TemporaryPlace()
     private let keyStore = FakeKeyStore()
-    private let defaults = MemoryDefaults()
+    /// They have a lock of their own.
+    private nonisolated(unsafe) let defaults = MemoryDefaults()
     private var container: URL { place.directory.appending(path: "Group/Handoff", directoryHint: .isDirectory) }
 
     private func service(hasContainer: Bool = true, cloud: FakeDevice? = nil) -> StoredVaultService {
