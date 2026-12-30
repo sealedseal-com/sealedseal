@@ -120,6 +120,7 @@ actor SlowVaultService: VaultService {
     func importFile(
         at source: URL, into parent: FileID?, progress: @escaping @Sendable (ImportStep) -> Void
     ) throws -> CatalogEntry { throw VaultError.locked }
+    func takeOverSharedFiles() throws -> [SharedFileProblem] { throw VaultError.locked }
     func export(_ id: FileID, to target: URL) throws { throw VaultError.locked }
     func moveToTrash(_ id: FileID) throws { throw VaultError.locked }
     func trash() throws -> [CatalogEntry] { throw VaultError.locked }

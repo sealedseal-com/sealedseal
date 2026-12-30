@@ -124,6 +124,12 @@ public protocol VaultService: Sendable {
     func importFile(
         at source: URL, into parent: FileID?, progress: @escaping @Sendable (ImportStep) -> Void
     ) async throws -> CatalogEntry
+    /// Takes files that the share extension has left for this vault into its top level. It happens by itself after each
+    /// unlock; call it also when the app becomes active with the vault open. Waits for one that already runs. When it
+    /// adds something, `SyncState.catalogVersion` grows.
+    ///
+    /// Returns one problem for each file that stays where it was; the next call tries it again.
+    func takeOverSharedFiles() async throws -> [SharedFileProblem]
     /// Writes the readable content of one file to `target`, which it replaces. A folder is `.itemNotFound`.
     func export(_ id: FileID, to target: URL) async throws
 
@@ -141,6 +147,14 @@ public protocol VaultService: Sendable {
 
     /// Opens a file for reading. A folder is `.itemNotFound`.
     func openContent(_ id: FileID) async throws -> any ContentReader
+}
+
+/// Why a file from the share extension is not in the vault yet.
+public enum SharedFileProblem: Error, Equatable, Sendable {
+    /// Saved by a newer version of the app.
+    case newerVersion
+    case damaged
+    case failed(VaultError)
 }
 
 /// What an import of a file is doing.

@@ -21,10 +21,11 @@ The directory is excluded from device backups. Files and directories the storage
 
 ## Handoff from the share extension
 
-The share extension never opens the vault. `HandoffWriter` seals a file under the same formats and with the key of the vault, and leaves it in a directory shared by the app and the extension, from which `VaultStore.takeOverHandoff` takes it over. Neither the extension nor the app uses it yet.
+The share extension never opens the vault. `HandoffWriter` seals a file under the same formats and with the key of the vault, and leaves it in a directory shared by the app and the extension, from which `VaultStore.takeOverHandoff` takes it over. The extension does not exist yet, and the app gets no shared directory until then.
 
 | Path | Content |
 | --- | --- |
+| `vault.json` | What the extension must know before it asks for the key: the version of this layout, the identifier of the vault and whether unlocking with biometrics is on |
 | `<vault id>/staging/<uuid>/` | A file being written, locked with `flock` like the staging of an import |
 | `<vault id>/ready/<uuid>/` | A whole and durable file: `entry`, `thumbnail` if there is one, and `chunks/<index>` |
 
@@ -43,6 +44,10 @@ An extension may use much less memory than an app. When the free memory is lower
 5. After the commit the entry of the handoff is removed first, then the rest. When this is interrupted, the next call finishes it.
 
 A file that is damaged, comes from a newer version of the app or does not fit stays where it is and is reported; the others are taken over. At the start, directories in `staging` that nobody locks and that were last changed more than an hour ago are removed. The hour protects a directory that the extension has just created and not locked yet.
+
+The app (`StoredVaultService`) writes `vault.json` whenever it creates or opens the vault, turns the unlocking with biometrics on or off, or finds out its state, and removes it when there is no vault. It takes files over after each unlock, without delaying it, and when the interface asks for it because the app became active. Only one take-over runs at a time and a lock ends it.
+
+The extension reads the key only through the target `SealedSealKeychain`, which has nothing that could store or delete one. It sees another state of biometrics than the app, so it never compares it, and no answer of the Keychain makes it change anything.
 
 ## Database
 

@@ -38,6 +38,10 @@ public actor InMemoryVaultService: VaultService {
     /// How many prompts have appeared.
     public private(set) var promptCount = 0
 
+    /// What `takeOverSharedFiles` returns.
+    private var sharedFileProblems: [SharedFileProblem] = []
+    /// How many times `takeOverSharedFiles` was called with the vault unlocked.
+    public private(set) var takeOverCount = 0
     /// How many times `syncNow` was called.
     public internal(set) var syncCount = 0
     var isKeepingEverything = true
@@ -68,6 +72,8 @@ public actor InMemoryVaultService: VaultService {
         states[id] = state
         self.localChunks[id] = localChunks
     }
+
+    public func setSharedFileProblems(_ problems: [SharedFileProblem]) { sharedFileProblems = problems }
 
     /// Files have no thumbnail until one is set.
     public func setThumbnail(_ thumbnail: Data?, of id: FileID) {
@@ -317,6 +323,12 @@ public actor InMemoryVaultService: VaultService {
     }
 
     // MARK: Changes
+
+    public func takeOverSharedFiles() throws -> [SharedFileProblem] {
+        try checkUnlocked()
+        takeOverCount += 1
+        return sharedFileProblems
+    }
 
     public func createFolder(named name: String, in parent: FileID?) throws -> CatalogEntry {
         try failIfAsked(.change)

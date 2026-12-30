@@ -100,6 +100,7 @@ actor HookedVault: VaultService {
     func move(_ id: FileID, into parent: FileID?) async throws -> CatalogEntry {
         try await vault.move(id, into: parent)
     }
+    func takeOverSharedFiles() async throws -> [SharedFileProblem] { try await vault.takeOverSharedFiles() }
     func export(_ id: FileID, to target: URL) async throws { try await vault.export(id, to: target) }
     func moveToTrash(_ id: FileID) async throws { try await vault.moveToTrash(id) }
     func trash() async throws -> [CatalogEntry] { try await vault.trash() }

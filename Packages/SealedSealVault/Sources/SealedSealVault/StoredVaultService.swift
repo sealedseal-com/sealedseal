@@ -1,5 +1,6 @@
 import Foundation
 import SealedSealCore
+import SealedSealKeychain
 import SealedSealStorage
 import SealedSealSync
 import SealedSealUI
@@ -27,7 +28,11 @@ public actor StoredVaultService: VaultService {
     var keepsEverything: Bool
     /// `UserDefaults` is safe to use from any thread.
     nonisolated(unsafe) let defaults: UserDefaults
-    private let biometrics: BiometricKeys?
+    let biometrics: BiometricKeys?
+    /// The container shared with the share extension.
+    let handoff: URL?
+    /// The last one, also when it has ended.
+    var takeOver: Task<[SharedFileProblem], any Error>?
     /// The open prompt, so that a lock can close it.
     private var keyRequest: (any BiometricKeyRequest)?
     /// Taken at the first use of an existing vault and kept until this instance goes away, also while locked.
@@ -44,22 +49,25 @@ public actor StoredVaultService: VaultService {
     private let cloud: (any CloudDatabase)?
     /// Only for a vault that belongs to an account. It goes on while the vault is locked.
     private(set) var engine: SyncEngine?
-    private let syncStatus = SyncStatus()
+    let syncStatus = SyncStatus()
 
     /// Without `biometrics` the vault opens only with the password and the recovery key, without `cloud` it stays on this
-    /// device.
+    /// device. Without `handoff`, the container from `HandoffDescriptor`, there is no share extension.
     public init(
         root: URL = StoredVaultService.defaultLocation, hasher: any PasswordHashing = Argon2idHasher(),
-        biometrics: BiometricKeys? = nil, cloud: (any CloudDatabase)? = nil, defaults: UserDefaults = .standard
+        biometrics: BiometricKeys? = nil, cloud: (any CloudDatabase)? = nil, handoff: URL? = nil,
+        defaults: UserDefaults = .standard
     ) {
         self.init(
-            root: root, hasher: hasher, configuration: nil, biometrics: biometrics, cloud: cloud, defaults: defaults)
+            root: root, hasher: hasher, configuration: nil, biometrics: biometrics, cloud: cloud, handoff: handoff,
+            defaults: defaults)
     }
 
     /// For tests of another configuration or of the default one of another device.
     init(
         root: URL, hasher: any PasswordHashing, configuration: StorageConfiguration?, biometrics: BiometricKeys? = nil,
-        cloud: (any CloudDatabase)? = nil, isMac: Bool = StoredVaultService.isMac, defaults: UserDefaults = .standard
+        cloud: (any CloudDatabase)? = nil, handoff: URL? = nil, isMac: Bool = StoredVaultService.isMac,
+        defaults: UserDefaults = .standard
     ) {
         self.root = root
         self.isMac = isMac
@@ -69,6 +77,7 @@ public actor StoredVaultService: VaultService {
         self.configuration = configuration
         self.biometrics = biometrics
         self.cloud = cloud
+        self.handoff = handoff
     }
 
     deinit {
@@ -93,6 +102,7 @@ public actor StoredVaultService: VaultService {
                 at: root, header: header, vaultKey: vaultKey, configuration: currentConfiguration(isSynchronized: false)
             )
             biometrics?.forgetEverything()
+            describeVaultForExtension()
             return code
         }
     }
@@ -209,6 +219,7 @@ public actor StoredVaultService: VaultService {
     // MARK: Biometrics
 
     public func biometricStatus() throws -> BiometricStatus {
+        defer { describeVaultForExtension() }
         guard let biometrics else { return .unavailable }
         return try mappingErrors {
             guard let header = try storedHeader() else { return .unavailable }
@@ -223,6 +234,7 @@ public actor StoredVaultService: VaultService {
             let opened = try openHeader { try $0.unlock(password: password, hasher: hasher) }
             guard let biometrics else { throw VaultError.biometricsUnavailable }
             try biometrics.turnOn(opened.vaultKey, for: opened.header.vaultID)
+            describeVaultForExtension()
         }
     }
 
@@ -231,6 +243,7 @@ public actor StoredVaultService: VaultService {
         try mappingErrors {
             guard let header = try storedHeader() else { throw VaultError.vaultNotFound }
             try biometrics?.turnOff(for: header.vaultID)
+            describeVaultForExtension()
         }
     }
 
@@ -403,7 +416,10 @@ public actor StoredVaultService: VaultService {
 
     /// The vault is already open and stays so when this fails; the next unlocking tries it again.
     private func vaultDidOpen() async {
+        describeVaultForExtension()
         _ = try? await store?.removeExpiredTrash()
+        // Nothing to do when a lock came during the `await`.
+        _ = try? startTakeOver()
         await connect()
     }
 
@@ -492,7 +508,7 @@ extension StoredVaultService {
         biometrics?.forgetEverything()
         guard lockCount == startedAt else { return await joined.close() }
         store = joined
-        await connect()
+        await vaultDidOpen()
     }
 
     public func startSync() async throws {
