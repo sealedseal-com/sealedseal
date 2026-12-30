@@ -4,11 +4,16 @@ import SealedSealInMemoryVault
 import SealedSealUI
 
 /// The in-memory vault that lets a test act right before each import, so that no test depends on timing.
+/// It can also pretend a top level with many files, which would take long to add.
 actor HookedVault: VaultService {
     private let vault: InMemoryVaultService
     private var importCount = 0
     private var beforeImport: (@Sendable (_ number: Int) async -> Void)?
     private var duringImport: (@Sendable (Int, @escaping @Sendable (ImportStep) -> Void) async -> Void)?
+
+    private var madeUpItems: [CatalogEntry]?
+    private var madeUpThumbnail: Data?
+    private(set) var thumbnailCount = 0
 
     init(_ vault: InMemoryVaultService) {
         self.vault = vault
@@ -16,6 +21,12 @@ actor HookedVault: VaultService {
 
     func setBeforeImport(_ action: @escaping @Sendable (_ number: Int) async -> Void) {
         beforeImport = action
+    }
+
+    /// Every item has the same thumbnail.
+    func setMadeUpItems(_ items: [CatalogEntry], thumbnail: Data) {
+        madeUpItems = items
+        madeUpThumbnail = thumbnail
     }
 
     /// The action can report made-up progress of the import.
@@ -55,13 +66,21 @@ actor HookedVault: VaultService {
     func unlockWithBiometrics(reason: String) async throws { try await vault.unlockWithBiometrics(reason: reason) }
     func lock() async { await vault.lock() }
     func item(_ id: FileID) async throws -> CatalogEntry { try await vault.item(id) }
-    func children(of folder: FileID?) async throws -> [CatalogEntry] { try await vault.children(of: folder) }
+    func children(of folder: FileID?) async throws -> [CatalogEntry] {
+        if folder == nil, let madeUpItems { return madeUpItems }
+        return try await vault.children(of: folder)
+    }
     func path(to id: FileID) async throws -> [CatalogEntry] { try await vault.path(to: id) }
     func status(of id: FileID) async throws -> ItemStatus { try await vault.status(of: id) }
     func setKeptOnDevice(_ isKept: Bool, _ id: FileID) async throws -> Int {
         try await vault.setKeptOnDevice(isKept, id)
     }
     func usage() async throws -> StorageUsage { try await vault.usage() }
+    func thumbnail(of id: FileID) async throws -> Data? {
+        thumbnailCount += 1
+        if let madeUpThumbnail { return madeUpThumbnail }
+        return try await vault.thumbnail(of: id)
+    }
     func createFolder(named name: String, in parent: FileID?) async throws -> CatalogEntry {
         try await vault.createFolder(named: name, in: parent)
     }

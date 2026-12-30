@@ -3,8 +3,8 @@ import SealedSealCore
 import Synchronization
 
 extension FileID {
-    /// 32 lowercase hex digits, the name of the file in the database and on the disk.
-    var hex: String {
+    /// 32 lowercase hex digits, the name of the file in the database, on the disk and in iCloud.
+    public var hex: String {
         String(unsafeUninitializedCapacity: 2 * bytes.count) { digits in
             for (index, byte) in bytes.enumerated() {
                 digits[2 * index] = Self.hexDigits[Int(byte >> 4)]
@@ -15,7 +15,7 @@ extension FileID {
     }
 
     /// Accepts only the form `hex` returns.
-    init?(hex: String) {
+    public init?(hex: String) {
         var bytes: [UInt8] = []
         var high: UInt8?
         for character in hex.utf8 {

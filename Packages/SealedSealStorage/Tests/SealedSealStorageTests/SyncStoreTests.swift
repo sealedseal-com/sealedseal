@@ -84,6 +84,24 @@ import Testing
         #expect(try await sync.token(of: .catalog) == Data("second".utf8))
     }
 
+    /// Otherwise the echo of a save would hold back the entry until the unlock.
+    @Test func confirmedVersionDoesNotWaitInInbox() async throws {
+        let folder = try await store.createFolder(named: "a", in: nil)
+        var sent = try #require(try await next().first)
+        sent.content = 1
+        try await sync.confirm(sent, systemFields: Data([7]))
+        _ = try await store.rename(folder.id, to: "b")
+
+        var echo = Self.entry(sent.name, sent.sealed)
+        try await sync.receive(Self.page([echo]))
+        #expect(try vault.query("SELECT * FROM inbox").isEmpty)
+        #expect(try await next().map(\.systemFields) == [echo.systemFields])
+        // With another state of the content it says something new.
+        echo.content = 0
+        try await sync.receive(Self.page([echo]))
+        #expect(try await next().isEmpty)
+    }
+
     @Test func thumbnailsGoToTheirTable() async throws {
         let id = FileID()
         for byte: UInt8 in [1, 2] {

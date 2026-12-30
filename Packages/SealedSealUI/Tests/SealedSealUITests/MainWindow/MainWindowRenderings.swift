@@ -26,12 +26,30 @@ struct MainWindowRenderings {
             try await service.addFile(named: name, content: Data(count: size), into: contracts)
         }
         await browser.go(to: .folder(contracts))
+        // The text and one PDF have none.
+        var pictured: [FileID] = []
+        for (number, name) in ["predavaci-protokol-01.heic", "predani-bytu.mov", "najem-byt.pdf"].enumerated() {
+            let isPage = name.hasSuffix("pdf")
+            let picture = try ThumbnailTests.thumbnail(
+                width: isPage ? 362 : 512, height: isPage ? 512 : 340, shift: number)
+            let id = try #require(browser.items.first { $0.name == name }).id
+            await service.setThumbnail(picture, of: id)
+            pictured.append(id)
+        }
         let lease = try #require(browser.items.first { $0.name == "najem-byt.pdf" })
         let video = try #require(browser.items.first { $0.kind == .video })
         browser.select(lease.id)
         await service.setState(.missing, of: video.id)
         try await OffscreenRenderer.render(
             MainWindowView(model: browser, layout: .constant(.list)).environment(AutoLock {}), named: "main-1-list")
+        for (name, layout) in [("list", MainWindowView.ItemLayout.list), ("grid", .grid)] {
+            try await OffscreenRenderer.render(
+                MainWindowView(model: browser, layout: .constant(layout)).environment(AutoLock {}),
+                named: "main-2-narrow-\(name)", size: CGSize(width: 860, height: 720)
+            ) {
+                pictured.allSatisfy { browser.thumbnails.cached($0, layout == .list ? .row : .tile) != nil }
+            }
+        }
         browser.importProgress = ImportProgress(
             fileName: "vypis-z-uctu.pdf", finishedFiles: 1, totalFiles: 3, fraction: 0.5)
         let grid = MainWindowView(model: browser, layout: .constant(.grid))

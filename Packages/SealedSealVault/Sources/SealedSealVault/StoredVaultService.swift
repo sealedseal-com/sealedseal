@@ -250,6 +250,11 @@ public actor StoredVaultService: VaultService {
         return try await mappingErrors { try await store.path(to: id) }
     }
 
+    public func thumbnail(of id: FileID) async throws -> Data? {
+        let store = try openStore()
+        return try await mappingErrors { try await store.thumbnail(of: id) }
+    }
+
     // MARK: Changes
 
     public func createFolder(named name: String, in parent: FileID?) async throws -> CatalogEntry {
