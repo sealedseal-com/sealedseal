@@ -48,6 +48,9 @@ enum VaultSyncStatus: Equatable {
         }
     }
 
+    /// Whether nothing is sent until the user decides in the settings, or signs in to the original account.
+    var needsDecision: Bool { self == .removedFromCloud || self == .otherAccount }
+
     /// For the status bar.
     var title: LocalizedStringResource {
         switch self {

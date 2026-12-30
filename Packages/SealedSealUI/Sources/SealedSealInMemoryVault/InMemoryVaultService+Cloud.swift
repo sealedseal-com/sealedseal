@@ -62,6 +62,17 @@ extension InMemoryVaultService {
         return entries.values.filter { states[$0.id] == .missing && !isInTrash($0.id) }.sorted { $0.name < $1.name }
     }
 
+    public func incompleteFileCount() throws -> Int {
+        try checkUnlocked()
+        return entries.keys.count { id in
+            guard !isInTrash(id) else { return false }
+            return switch states[id] {
+            case .notUploadedYet, .downloading, .partial, .inCloudOnly: true
+            default: false
+            }
+        }
+    }
+
     private func endPause() {
         var state = syncing.withLock { $0.state }
         state.pause = nil

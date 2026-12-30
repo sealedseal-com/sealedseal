@@ -42,7 +42,7 @@ struct PhoneSettingsView: View {
                     SyncSection(sync: model.sync)
                     languageSection
                 }
-                .task(id: model.sync.isUnlocked) { await model.sync.refresh() }
+                .task(id: model.syncSettingsID) { await model.sync.refresh() }
                 .frame(maxWidth: 440, alignment: .leading)
                 .padding(24)
                 .frame(maxWidth: .infinity)

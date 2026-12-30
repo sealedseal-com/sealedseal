@@ -132,6 +132,29 @@ import Testing
         #expect(try await store.itemsWithMissingContent().isEmpty)
     }
 
+    /// What another account would not get, although it is not lost.
+    @Test func incompleteFilesAreCountedWithoutMissing() async throws {
+        let missing = try await confirmedFile("a.pdf", local: [0])
+        try await sync.suspendConfirmations()
+        #expect(try await check([1]))
+        #expect(try await store.itemsWithMissingContent().map(\.id) == [missing.id])
+        #expect(try await store.incompleteFileCount() == 0)
+
+        _ = try await store.createFolder(named: "A", in: nil)
+        _ = try await confirmedFile("b.pdf")
+        _ = try await confirmedFile("c.pdf", local: [1])
+        let elsewhere = try await confirmedFile("d.pdf", local: [])
+        // The helper confirms all files.
+        _ = try vault.query(
+            "UPDATE contents SET uploaded = 0, checked = 0 WHERE file_id = ?", [.text(missing.id.hex)])
+        #expect(try await store.incompleteFileCount() == 2)
+        try await sync.suspendConfirmations()
+        #expect(try await store.incompleteFileCount() == 2)
+        try await store.moveToTrash(elsewhere.id)
+        #expect(try await store.incompleteFileCount() == 1)
+        #expect(try await store.itemsWithMissingContent().map(\.id) == [missing.id])
+    }
+
     @Test func missingEntryIsSentAsNew() async throws {
         let file = try await confirmedFile("a.pdf")
         try await sync.suspendConfirmations()

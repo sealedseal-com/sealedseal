@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import SealedSealCore
 
 /// The state of the sync for the status bar and the settings, and what the user can do about it.
 @MainActor @Observable
@@ -16,6 +17,10 @@ final class SyncModel {
     private(set) var error: VaultError?
     /// `nil` until it is known.
     private(set) var keepsEverything: Bool?
+    /// Files whose content is neither in iCloud nor complete here. Their names are readable data, so a lock forgets them.
+    private(set) var missingFiles: [CatalogEntry] = []
+    /// Waits for the confirmation of the user.
+    var decision: SyncDecision?
 
     /// Another device changed the catalog, or the vault began to synchronize. The next change waits until it returns.
     @ObservationIgnored var onCatalogChange: () async -> Void = {}
@@ -50,6 +55,8 @@ final class SyncModel {
         guard new != state else { return .none }
         let hasStarted = state.phase == .off && new.phase != .off
         let hasNewCatalog = new.catalogVersion > state.catalogVersion
+        // The question may not apply any more.
+        if new.pause != state.pause { decision = nil }
         state = new
         return hasStarted || hasNewCatalog ? .catalog : .progress
     }
@@ -63,12 +70,17 @@ final class SyncModel {
         isUnlocked = false
         cloud = nil
         error = nil
+        missingFiles = []
+        decision = nil
     }
 
-    /// For the settings when they appear.
+    /// For the settings when they appear and when something they show may have changed.
     func refresh() async {
         guard isUnlocked else { return }
         keepsEverything = await service.keepsEverythingOnDevice()
+        let missing = try? await service.itemsWithMissingContent()
+        guard isUnlocked else { return }
+        if let missing { missingFiles = missing }
         guard status == nil else { return }
         await askCloud()
     }
@@ -99,6 +111,25 @@ final class SyncModel {
     func setKeepsEverything(_ keeps: Bool) async {
         await work { try await service.setKeepsEverythingOnDevice(keeps) }
         keepsEverything = await service.keepsEverythingOnDevice()
+    }
+
+    /// Counts first what the original account keeps and this device does not have.
+    func askAboutAccount() async {
+        await work {
+            let count = try await service.incompleteFileCount()
+            if isUnlocked, status == .otherAccount { decision = .useAccount(incompleteFiles: count) }
+        }
+    }
+
+    func confirm(_ decision: SyncDecision) async {
+        self.decision = nil
+        await work {
+            switch decision {
+            case .uploadAgain: try await service.resolveRemovedVault(uploadAgain: true)
+            case .keepOnDevice: try await service.resolveRemovedVault(uploadAgain: false)
+            case .useAccount: try await service.useCurrentAccount()
+            }
+        }
     }
 
     private func work(_ action: () async throws -> Void) async {

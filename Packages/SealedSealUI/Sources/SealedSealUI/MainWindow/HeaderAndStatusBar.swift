@@ -140,6 +140,7 @@ struct ImportStatus: View {
 /// The number of items and the work in progress.
 struct StatusBar: View {
     let model: VaultBrowser
+    var onSettings: (() -> Void)?
     @Environment(AutoLock.self) private var autoLock: AutoLock?
     @Environment(SyncModel.self) private var sync: SyncModel?
     @Environment(\.isNarrow) private var isNarrow
@@ -158,7 +159,7 @@ struct StatusBar: View {
             }
             if model.isExporting { Text(.mainWindow("Exporting…")) }
             // There is no room for both; the import ends soon.
-            if let sync, model.importProgress == nil { SyncStatusLabel(sync: sync) }
+            if let sync, model.importProgress == nil { SyncStatusLabel(sync: sync, onSettings: onSettings) }
             if !isNarrow { Spacer(minLength: 0) }
             if let autoLock {
                 HStack(spacing: 6) {

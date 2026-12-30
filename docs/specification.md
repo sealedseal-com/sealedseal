@@ -113,6 +113,7 @@ Local copies are stored in the same encrypted form as in CloudKit and are decryp
 - iPhone and iPad: when more than 50 MB waits after an import, the system lets the upload go on after the app is left and shows its progress, only with sizes and never with names. When the system or the user ends it, the upload pauses and continues at the next return to the app; nothing is lost. On the Mac transfers run while the app runs.
 - When iCloud storage is full, the app says so clearly and pauses uploading; nothing is discarded.
 - An interrupted sync must never lead to silent data loss.
+- When the vault was removed from iCloud or another account is signed in, nothing is sent until the user decides in the settings: upload the vault again, keep it only on this device, or use the new account. Each choice is confirmed after an explanation of its consequences, and none deletes anything from the device. Files whose content is neither in iCloud nor complete on the device are listed there.
 
 ### On the device or only in iCloud
 

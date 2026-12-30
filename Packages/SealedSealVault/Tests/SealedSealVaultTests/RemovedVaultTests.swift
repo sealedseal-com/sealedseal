@@ -122,6 +122,8 @@ import Testing
         #expect(await cloud.records(in: .catalog, account: "taken").count == 1)
 
         phone.cloud.signIn(to: "new")
+        // Only the released file; the original account keeps it.
+        #expect(try await phone.service.incompleteFileCount() == 1)
         try await phone.service.useCurrentAccount()
         await phone.sync()
         await phone.waitForState { $0.pause == nil && $0.phase == .idle }
@@ -136,5 +138,6 @@ import Testing
         await #expect(throws: VaultError.locked) { try await phone.service.resolveRemovedVault(uploadAgain: true) }
         await #expect(throws: VaultError.locked) { try await phone.service.useCurrentAccount() }
         await #expect(throws: VaultError.locked) { try await phone.service.itemsWithMissingContent() }
+        await #expect(throws: VaultError.locked) { try await phone.service.incompleteFileCount() }
     }
 }

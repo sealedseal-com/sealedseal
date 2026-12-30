@@ -3,7 +3,10 @@ import SwiftUI
 /// The sync in the status bar; nothing for a vault that is not synchronized.
 struct SyncStatusLabel: View {
     let sync: SyncModel
+    /// Used only on iPhone and iPad. The Mac opens the window with the settings.
+    var onSettings: (() -> Void)?
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.isTouch) private var isTouch
 
     var body: some View {
         if let status = sync.status {
@@ -24,30 +27,61 @@ struct SyncStatusLabel: View {
                         .foregroundStyle(Theme.Colors.accent)
                         .disabled(sync.isWorking)
                 }
+                if status.needsDecision { settingsButton.buttonStyle(.plain).foregroundStyle(Theme.Colors.accent) }
             }
+        }
+    }
+
+    @ViewBuilder private var settingsButton: some View {
+        if isTouch {
+            if let onSettings { Button(.settings("Open Settings…"), action: onSettings) }
+        } else {
+            #if os(macOS)
+            SettingsLink { Text(.settings("Open Settings…")) }
+            #endif
         }
     }
 }
 
-/// The part of the settings about iCloud. It is not there when nobody is signed in or the app was built without iCloud.
+/// The part of the settings about iCloud. When nobody is signed in or the app was built without iCloud, it is there only
+/// for files with missing content.
 struct SyncSection: View {
     let sync: SyncModel
     @Environment(\.isTouch) private var isTouch
 
     var body: some View {
-        if sync.isUnlocked {
-            if let status = sync.status {
-                SettingsSection(title: .sync("Sync through iCloud")) {
+        if sync.isUnlocked, sync.status != nil || isOffered || !sync.missingFiles.isEmpty {
+            SettingsSection(title: .sync("Sync through iCloud")) {
+                if let status = sync.status {
                     statusView(status)
+                    missingFiles
+                    decisions(status)
                     if !isTouch, let keeps = sync.keepsEverything { keepingSwitch(keeps) }
-                    errorView
+                } else {
+                    missingFiles
+                    if isOffered { if sync.cloud == .found { statusView(.otherVault) } else { offer } }
                 }
-            } else if let cloud = sync.cloud, cloud != .noAccount {
-                SettingsSection(title: .sync("Sync through iCloud")) {
-                    if cloud == .found { statusView(.otherVault) } else { offer }
-                    errorView
-                }
+                errorView
             }
+            .confirmsDecisions(of: sync)
+        }
+    }
+
+    /// Whether there is something to say about the sync of a vault that is only on this device.
+    private var isOffered: Bool { sync.cloud.map { $0 != .noAccount } ?? false }
+
+    @ViewBuilder private var missingFiles: some View {
+        if !sync.missingFiles.isEmpty { MissingFilesView(files: sync.missingFiles.map(\.name)) }
+    }
+
+    @ViewBuilder private func decisions(_ status: VaultSyncStatus) -> some View {
+        switch status {
+        case .removedFromCloud:
+            SettingsNote(text: .sync("Nothing is synchronized until you decide."))
+            button(.sync("Upload Again…")) { sync.decision = .uploadAgain }
+            button(.sync("Keep Only on This Device…")) { sync.decision = .keepOnDevice }
+        case .otherAccount: button(.sync("Use This Account Instead…")) { await sync.askAboutAccount() }
+        default: EmptyView()
         }
     }
 
