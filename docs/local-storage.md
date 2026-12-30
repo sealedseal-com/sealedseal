@@ -19,6 +19,21 @@ How the package `SealedSealStorage` keeps a vault on the device. What the app mu
 
 The directory is excluded from device backups. Files and directories the storage creates for chunks are accessible only to their owner.
 
+## Handoff from the share extension
+
+The share extension never opens the vault. `HandoffWriter` seals a file under the same formats and with the key of the vault, and leaves it in a directory shared by the app and the extension, from which the app will take it over. So far only the writing exists; neither the extension nor the app uses it yet.
+
+| Path | Content |
+| --- | --- |
+| `<vault id>/staging/<uuid>/` | A file being written, locked with `flock` like the staging of an import |
+| `<vault id>/ready/<uuid>/` | A whole and durable file: `entry`, `thumbnail` if there is one, and `chunks/<index>` |
+
+The name of the directory is the record name of the sealed entry, which has no parent folder. The whole shared directory is excluded from device backups and holds no database, header or key.
+
+`HandoffWriter.write` reads and checks the source in the same way as an import, steps 1 to 7 below, with the same code (`SourceSealer`). Then it flushes the chunks and the entry, moves the directory from `staging` to `ready` in one step and flushes that too. Only then does it report success. After an error, a cancellation or `close` nothing stays; after a killed process there is only a directory in `staging` that nobody locks. If the process is killed right after the move, the file is whole and ready although nobody was told.
+
+An extension may use much less memory than an app. When the free memory is lower than an estimate for the thumbnail and 48 MB for the rest, the file is stored without a thumbnail. The estimate is 1 byte for each pixel of a HEIC photo, 4 bytes for a JPEG and 64 MB for a video or a PDF.
+
 ## Database
 
 SQLite from the system, in the write-ahead log mode. Every commit is flushed to the drive, deleted values are overwritten, and temporary data stay in memory. The version of the schema is in `user_version`, now 4. A vault of an older version is migrated in one transaction when it is opened, with or without the key. A database of a newer version is refused and left unchanged.
@@ -118,12 +133,13 @@ The system ends an app that is suspended with "a file lock or SQLite database lo
 | --- | --- | --- |
 | Coordinated read of a source | One import | Released in time, see below |
 | `flock` on the staging directory | One import | Released in time, see below |
+| `flock` on the staging of a handoff | One file in the share extension | It lies in the shared container, so the extension must stop the writing before it is suspended; `write` ends only after the lock is released |
 | Write lock of SQLite | One transaction | Short. The lock of the vault and the end of an import wait for it before they give their background time back; with a lock delay the app has much more time than a transaction needs. |
 | `flock` on the directory of the vault and on `chunks` | While the app runs, or while the vault is open | Kept. They are in the own container of the app. Developers report that the system checks only containers shared by an app group, but the documentation does not say so and it was not tried on a device. |
 
 `BackgroundImport` in `SealedSealUI` asks for background time when the app goes to the background during an import and gives it back only when the import has let go of its files, also after a lock. Five seconds before the estimated end, or when the system says that the time is over, it cancels the import, which then leaves nothing behind as after any cancellation. In the second case the app may be suspended as soon as the handler returns, so the handler waits for the files, at most two seconds, and gives the time back itself. One read of a source from the cloud that the provider blocks cannot be interrupted.
 
-Before the vault moves to a container shared with an extension (phase 5), the two permanent locks must be solved too.
+The vault itself does not move to the container shared with the extension, so the two permanent locks never get there.
 
 ## What stays readable on the disk
 
@@ -134,6 +150,8 @@ Somebody with access to the disk, but without the key, can see:
 - after the sync is set up, the identifier of the iCloud account, the zones, and which entries were sent or received;
 - which changes wait to be sent, which entries are waiting tombstones (in random order, so not what was deleted together) and which of them expired by themselves, which files wait to be downloaded and how urgently, the size of their chunks, and the times the system keeps for the files;
 - the header of the vault: its random identifier, the parameters and salt of the password derivation, and the vault key wrapped with the password and with the recovery key.
+
+In the directory shared with the extension also how many files wait, their sizes and times, and which entry, thumbnail and chunks belong together.
 
 Names, the folder structure, types, dates in the catalog, content and keys are not among it. No row connects an entry with its file identifier or says that it is a folder, and nothing keeps the order in which entries were added or changed; since version 4 this holds also for older vaults. Three hints remain. Where only one entry and one file are new, they belong together. The log of SQLite (`catalog.sqlite-wal`) holds the last transactions one after another until it is written over, and an import is one transaction. And `system_fields` say when iCloud saved an entry, which the server knows anyway. `AcceptanceTests` search every file of a vault for names, samples of content and the vault key after an import, rename, trash and release.
 
