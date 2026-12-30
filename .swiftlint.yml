@@ -55,17 +55,6 @@ custom_rules:
     regex: "\\.temporaryDirectory\\b|\\bNSTemporaryDirectory\\b|guard.*return temporaryDirectory\\b"
     message: "Use FileManager.default.testDirectory, which is removed also after a crash."
     severity: error
-
-type_name:
-  min_length: 2
-  max_length:
-    warning: 50
-    error: 70
-
-nesting:
-  type_level: 3
-
-custom_rules:
   # The compiler puts a copy of such a closure into every module that uses the default, with another size of its async
   # context in debug builds. The linker may join the body of one copy with the size of another, and the app then ends with
   # "freed pointer was not the last allocation" (https://github.com/swiftlang/swift/issues/92017).
@@ -76,3 +65,12 @@ custom_rules:
     excluded: "Spikes/" # finished prototypes
     message: "Make the parameter optional with the default nil and create the closure in the body."
     severity: error
+
+type_name:
+  min_length: 2
+  max_length:
+    warning: 50
+    error: 70
+
+nesting:
+  type_level: 3
