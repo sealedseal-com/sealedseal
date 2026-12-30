@@ -148,7 +148,7 @@ extension VaultBrowser {
         if !isLocked { onImportProgress() }
         // After a lock nobody can be asked, so the originals stay.
         guard !isLocked else {
-            if isImportInterrupted { onUnreportedFiles(outcome.failures.count) }
+            onUnreportedFiles(outcome.failures.count)
             return
         }
         importProgress = nil
@@ -178,11 +178,8 @@ extension VaultBrowser {
 
     /// What a lock would hide from the user. A running import adds the rest when it ends.
     var unreportedFileCount: Int {
-        var count = notImportedCount
+        var count = notImportedCount + (importOutcome?.failures.count ?? 0)
         if importProgress != nil, isImportInterrupted { count += importQueue.count }
-        if let failures = importOutcome?.failures, failures.contains(where: { $0.error == .importInterrupted }) {
-            count += failures.count
-        }
         return count
     }
 
