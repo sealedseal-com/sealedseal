@@ -15,9 +15,12 @@ public final class MacLockMonitor: NSObject {
     private let workspaceCenter: NotificationCenter
     private let distributedCenter: NotificationCenter
     private let appCenter: NotificationCenter
+    private let windows: () -> [NSWindow]
     private var isStarted = false
-    /// Sheets and popovers lie above the cover, so they are made transparent.
-    private var hiddenWindows: [(window: NSWindow, alpha: CGFloat)] = []
+    /// Windows above the cover are made transparent. The value is the transparency to return to.
+    private var hiddenWindows: [NSWindow: CGFloat] = [:]
+    /// Run while the app is covered, because a window can also be presented in the background.
+    private var hidingObservers: [CFRunLoopObserver] = []
 
     public convenience init(model: AppModel, autoLock: AutoLock) {
         self.init(
@@ -27,13 +30,15 @@ public final class MacLockMonitor: NSObject {
 
     init(
         model: AppModel, autoLock: AutoLock, workspaceCenter: NotificationCenter,
-        distributedCenter: NotificationCenter, appCenter: NotificationCenter
+        distributedCenter: NotificationCenter, appCenter: NotificationCenter,
+        windows: @escaping () -> [NSWindow] = { NSApp?.windows ?? [] }
     ) {
         self.model = model
         self.autoLock = autoLock
         self.workspaceCenter = workspaceCenter
         self.distributedCenter = distributedCenter
         self.appCenter = appCenter
+        self.windows = windows
     }
 
     /// Call it when the window appears; the monitor then works until the app ends.
@@ -87,15 +92,39 @@ public final class MacLockMonitor: NSObject {
 
     @objc private func cover() {
         model.isCovered = true
-        guard hiddenWindows.isEmpty, let windows = NSApp?.windows else { return }
-        hiddenWindows = windows.filter { $0.sheetParent != nil || $0.parent != nil }.map { ($0, $0.alphaValue) }
-        for (window, _) in hiddenWindows { window.alphaValue = 0 }
+        hideWindowsAboveCover()
+        guard hidingObservers.isEmpty else { return }
+        // Core Animation draws at the order 2 000 000 and SwiftUI may present a window during that, so look before
+        // the drawing and after it.
+        let hide: (CFRunLoopObserver?, CFRunLoopActivity) -> Void = { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.hideWindowsAboveCover() }
+        }
+        hidingObservers = [1_999_999, CFIndex.max].compactMap { order in
+            CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, order, hide)
+        }
+        for observer in hidingObservers { CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes) }
     }
 
     @objc private func uncover() {
+        for observer in hidingObservers { CFRunLoopObserverInvalidate(observer) }
+        hidingObservers = []
         for (window, alpha) in hiddenWindows { window.alphaValue = alpha }
-        hiddenWindows = []
+        hiddenWindows = [:]
         model.isCovered = false
+    }
+
+    private func hideWindowsAboveCover() {
+        // A hidden window is visible again when the system animates it; the last value is then the one to return to.
+        for window in windows() where window.alphaValue != 0 && Self.isAboveCover(window) {
+            hiddenWindows[window] = window.alphaValue
+            window.alphaValue = 0
+        }
+    }
+
+    /// Everything except the main windows, which cover their own content: sheets, alerts, panels, popovers, menus and
+    /// tooltips.
+    private static func isAboveCover(_ window: NSWindow) -> Bool {
+        window.sheetParent != nil || window.parent != nil || window is NSPanel || !window.styleMask.contains(.titled)
     }
 }
 #endif

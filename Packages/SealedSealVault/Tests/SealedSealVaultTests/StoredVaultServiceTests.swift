@@ -26,7 +26,7 @@ final class TemporaryPlace: Sendable {
 }
 
 /// Fast, for tests of everything except the derivation itself.
-private struct FastHasher: PasswordHashing {
+struct FastHasher: PasswordHashing {
     var onDerive: @Sendable () -> Void = {}
 
     func deriveKey(password: String, parameters: KDFParameters) throws -> SymmetricKey {

@@ -71,6 +71,13 @@ struct ChunkStore: Sendable {
 
     private func directory(of id: FileID) -> URL { chunks.appending(path: id.hex) }
 
+    /// Marks the vault as open until the result goes away. To be called inside `Database.transaction`.
+    func lockHandle() -> HandleLock? {
+        // Exists in every vault with content. Without it there is nothing to protect yet, so a failure is not an error.
+        try? fileSystem.createDirectory(chunks)
+        return HandleLock(chunks)
+    }
+
     func makeStaging() throws -> StagingArea {
         try fileSystem.createDirectory(staging)
         let directory = staging.appending(path: UUID().uuidString.lowercased())

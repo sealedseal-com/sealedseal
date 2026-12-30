@@ -39,7 +39,13 @@ public struct RootView: View {
             if let viewer = model.viewer {
                 ViewerView(model: viewer).id(ObjectIdentifier(viewer))
             } else {
-                MainWindowView(model: browser, layout: $layout)
+                VStack(spacing: 0) {
+                    #if os(macOS)
+                    // Leads to the settings, which exist only on the Mac.
+                    if model.keys.isRecoveryKeyDamaged { DamagedRecoveryKeyBanner() }
+                    #endif
+                    MainWindowView(model: browser, layout: $layout)
+                }
             }
         }
     }
