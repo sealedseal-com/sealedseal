@@ -61,6 +61,16 @@
         }
       }
     },
+    "Immediately" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ihned"
+          }
+        }
+      }
+    },
     "Language" : {
       "localizations" : {
         "cs" : {
@@ -77,6 +87,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zamknout po nečinnosti"
+          }
+        }
+      }
+    },
+    "Lock after leaving the app" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zamknout po opuštění aplikace"
           }
         }
       }
@@ -121,6 +141,16 @@
         }
       }
     },
+    "Open the Settings App" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otevřít aplikaci Nastavení"
+          }
+        }
+      }
+    },
     "Password and recovery key" : {
       "localizations" : {
         "cs" : {
@@ -131,12 +161,42 @@
         }
       }
     },
+    "Settings" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nastavení"
+          }
+        }
+      }
+    },
+    "The app uses the language of the system. If the device has more languages, choose another one in the Settings app." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aplikace používá jazyk systému. Pokud má zařízení víc jazyků, můžete jiný zvolit v aplikaci Nastavení."
+          }
+        }
+      }
+    },
     "The app uses the language of the system. You can choose another one in System Settings, under Language & Region." : {
       "localizations" : {
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aplikace používá jazyk systému. Jiný můžete zvolit v Nastavení systému v části Jazyk a oblast."
+          }
+        }
+      }
+    },
+    "The content is hidden at once. Locking the device locks the vault without waiting, if the system tells the app." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obsah se skryje hned. Když zamknete zařízení a systém to aplikaci oznámí, trezor se zamkne bez čekání."
           }
         }
       }

@@ -83,6 +83,11 @@ public final class ViewerModel {
         content = .failed(error as? ViewerProblem ?? .vault(vaultError))
     }
 
+    /// Stops a video; the content stays open.
+    func pause() {
+        if case .video(let video) = content { video.pause() }
+    }
+
     /// Releases the decrypted content for good.
     public func close() {
         loadNumber += 1

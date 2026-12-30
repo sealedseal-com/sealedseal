@@ -1,0 +1,111 @@
+import SwiftUI
+
+/// The settings on iPhone and iPad. They take the place of the main window and exist only while the vault is unlocked.
+struct PhoneSettingsView: View {
+    let model: AppModel
+    @Environment(BackgroundLock.self) private var backgroundLock: BackgroundLock?
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        KeySettingsScreen(keys: model.keys) { overview }
+    }
+
+    private var overview: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 4) {
+                Button {
+                    model.closeSettings()
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "chevron.left").accessibilityHidden(true)
+                        Text(.mainWindow("Vault"))
+                    }
+                    .frame(minHeight: Theme.Metrics.controlHeight)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Theme.Colors.accent)
+                .keyboardShortcut(.cancelAction)
+                Text(.settings("Settings")).font(Theme.Fonts.title).lineLimit(1).minimumScaleFactor(0.5)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            Theme.Colors.border.frame(height: 1)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 28) {
+                    if let backgroundLock { LockDelaySection(backgroundLock: backgroundLock) }
+                    SettingsSection(title: .settings("Password and recovery key")) {
+                        KeySettingsActions(keys: model.keys)
+                    }
+                    languageSection
+                }
+                .frame(maxWidth: 440, alignment: .leading)
+                .padding(24)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .font(Theme.Fonts.body)
+        .foregroundStyle(Theme.Colors.textPrimary)
+        .background(Theme.Colors.background)
+        // The gesture for going back in VoiceOver.
+        .accessibilityAction(.escape) { model.closeSettings() }
+    }
+
+    private var languageSection: some View {
+        SettingsSection(title: .settings("Language")) {
+            SettingsNote(
+                text: .settings(
+                    "The app uses the language of the system. If the device has more languages, choose another one in the Settings app."
+                ))
+            if let url = Self.systemSettings {
+                Button {
+                    openURL(url)
+                } label: {
+                    Text(.settings("Open the Settings App")).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.themeSecondary)
+            }
+        }
+    }
+
+    /// The page of this app in the settings of the system.
+    private static var systemSettings: URL? {
+        #if os(iOS)
+        URL(string: UIApplication.openSettingsURLString)
+        #else
+        // Only for the pictures in tests.
+        URL(string: "app-settings:")
+        #endif
+    }
+}
+
+private struct LockDelaySection: View {
+    @Bindable var backgroundLock: BackgroundLock
+
+    var body: some View {
+        SettingsSection(title: .settings("Locking")) {
+            // The label of a menu would not be shown outside of a form.
+            Text(.settings("Lock after leaving the app")).accessibilityHidden(true)
+            Picker(selection: $backgroundLock.minutes) {
+                ForEach(BackgroundLock.choices, id: \.self) { minutes in
+                    if minutes == 0 {
+                        Text(.settings("Immediately"))
+                    } else {
+                        Text(Duration.seconds(minutes * 60), format: .units(allowed: [.minutes], width: .wide))
+                    }
+                }
+            } label: {
+                Text(.settings("Lock after leaving the app"))
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .frame(minHeight: Theme.Metrics.controlHeight)
+            SettingsNote(
+                text: .settings(
+                    "The content is hidden at once. Locking the device locks the vault without waiting, if the system tells the app."
+                ))
+        }
+    }
+}

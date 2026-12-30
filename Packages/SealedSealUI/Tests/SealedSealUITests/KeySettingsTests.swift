@@ -225,6 +225,54 @@ import Testing
         #expect(!model.keys.isRecoveryKeyDamaged)
         #expect(try await !service.needsNewRecoveryKey())
     }
+
+    // MARK: Screen of iPhone and iPad
+
+    @Test func settingsOpenOnlyInUnlockedVault() async throws {
+        let model = AppModel(service: InMemoryVaultService(password: password))
+        await model.start()
+        model.openSettings()
+        #expect(!model.isShowingSettings)
+        try await unlock(model, password)
+        model.openSettings()
+        #expect(model.isShowingSettings)
+        let form = try passwordForm(model.keys)
+        await form.submit()
+        #expect(model.isShowingSettings && isOverview(model.keys))
+        _ = try passwordForm(model.keys)
+        model.closeSettings()
+        #expect(!model.isShowingSettings && isOverview(model.keys))
+    }
+
+    @Test func lockClosesSettings() async throws {
+        let model = try await unlockedModel(InMemoryVaultService(password: password))
+        model.openSettings()
+        _ = try passwordForm(model.keys)
+        await model.lock()
+        #expect(!model.isShowingSettings && isOverview(model.keys))
+        // The next unlocking starts in the main window.
+        try await unlock(model, password)
+        #expect(!model.isShowingSettings)
+    }
+
+    /// Leaving the app while the key is being created or before it is written down must not lose it.
+    @Test func newRecoveryKeySurvivesBackground() async throws {
+        let name = "SealedSealTests-\(UUID().uuidString)"
+        defer { UserDefaults.standard.removePersistentDomain(forName: name) }
+        let service = InMemoryVaultService(password: password)
+        let model = try await unlockedModel(service)
+        let lock = BackgroundLock(model: model, defaults: try #require(UserDefaults(suiteName: name)))
+        model.openSettings()
+        let form = try recoveryKeyForm(model.keys)
+        await form.submit()
+        await lock.sceneChanged(to: .background)?.value
+        lock.sceneChanged(to: .active)
+        guard case .locked = model.phase, case .recoveryKey(let shown) = model.keys.screen else { throw WrongScreen() }
+        #expect(await service.currentRecoveryKey() == shown.key)
+        shown.isWrittenDown = true
+        shown.confirm()
+        #expect(isOverview(model.keys) && !model.isShowingSettings)
+    }
 }
 
 #if os(macOS)

@@ -10,6 +10,8 @@ struct MainWindowView: View {
 
     let model: VaultBrowser
     @Binding var layout: ItemLayout
+    /// Opens the settings on iPhone and iPad; the Mac has them in the menu of the app.
+    var onSettings: (() -> Void)?
     @Environment(\.isNarrow) private var isNarrow
     @State private var prompt: Prompt?
     @State private var isChoosingFiles = false
@@ -20,13 +22,13 @@ struct MainWindowView: View {
     var body: some View {
         HStack(spacing: 0) {
             if !isNarrow {
-                SidebarView(model: model, onPrompt: show)
+                SidebarView(model: model, onPrompt: show, onSettings: onSettings)
                     .frame(width: Theme.Metrics.sidebarWidth)
                 Theme.Colors.border.frame(width: 1)
             }
             VStack(spacing: 0) {
                 if isNarrow {
-                    NarrowHeaderView(model: model, layout: $layout, onPrompt: show)
+                    NarrowHeaderView(model: model, layout: $layout, onPrompt: show, onSettings: onSettings)
                 } else {
                     HeaderView(model: model, layout: $layout, onPrompt: show) { isChoosingFiles = true }
                 }

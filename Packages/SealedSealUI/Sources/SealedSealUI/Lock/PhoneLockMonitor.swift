@@ -1,34 +1,18 @@
+#if os(iOS)
 import SwiftUI
 
-/// What the system says about the window of the app on iPhone and iPad.
-public enum SceneState: Sendable {
-    case active
-    /// Visible but not in use: in the app switcher, under the Control Center or a phone call.
-    case inactive
-    case background
-}
-
-extension AppModel {
-    /// Covers the content whenever the window is not active and locks as soon as it goes to the background.
-    /// The returned task ends when the keys are wiped; `nil` when nothing is locked.
-    @discardableResult
-    public func sceneChanged(to state: SceneState) -> Task<Void, Never>? {
-        isCovered = state != .active
-        return state == .background ? beginLocking() : nil
-    }
-}
-
-#if os(iOS)
-/// Passes the changes of the window to the app and covers everything in it.
+/// Passes the changes of the window and the lock of the device to `BackgroundLock` and covers everything in the window.
 @MainActor
 public final class PhoneLockMonitor: NSObject {
     private let model: AppModel
+    private let backgroundLock: BackgroundLock
     private var isStarted = false
     /// Alerts and sheets lie above the cover in `RootView`, so there is one more window above them.
     private var cover: UIWindow?
 
-    public init(model: AppModel) {
+    public init(model: AppModel, backgroundLock: BackgroundLock) {
         self.model = model
+        self.backgroundLock = backgroundLock
     }
 
     public func start() {
@@ -37,22 +21,49 @@ public final class PhoneLockMonitor: NSObject {
         for (name, selector) in [
             (UIScene.willDeactivateNotification, #selector(deactivate)),
             (UIScene.didEnterBackgroundNotification, #selector(enterBackground)),
+            (UIScene.willEnterForegroundNotification, #selector(enterForeground)),
             (UIScene.didActivateNotification, #selector(activate)),
+            // Only a device with a passcode sends these, some seconds after it was locked. A suspended app may get them
+            // when it runs again, so also the second one means that the device was locked meanwhile.
+            (UIApplication.protectedDataWillBecomeUnavailableNotification, #selector(deviceDidLock)),
+            (UIApplication.protectedDataDidBecomeAvailableNotification, #selector(deviceDidLock)),
         ] {
             NotificationCenter.default.addObserver(self, selector: selector, name: name, object: nil)
         }
     }
 
     @objc private func deactivate(_ notification: Notification) {
-        model.sceneChanged(to: .inactive)
+        backgroundLock.sceneChanged(to: .inactive)
         showCover(in: notification.object as? UIWindowScene)
     }
 
     /// The system takes the picture for the app switcher after this returns.
     @objc private func enterBackground(_ notification: Notification) {
         showCover(in: notification.object as? UIWindowScene)
-        guard let locking = model.sceneChanged(to: .background) else { return }
-        // Without this the app could be suspended before the keys are wiped.
+        keepRunning(until: backgroundLock.sceneChanged(to: .background))
+    }
+
+    /// The first chance to lock after a suspension. The cover is still shown.
+    @objc private func enterForeground(_ notification: Notification) {
+        keepRunning(until: backgroundLock.sceneChanged(to: .inactive))
+        closeSheetsOfLockedVault(in: notification.object as? UIWindowScene)
+    }
+
+    @objc private func activate(_ notification: Notification) {
+        keepRunning(until: backgroundLock.sceneChanged(to: .active))
+        closeSheetsOfLockedVault(in: notification.object as? UIWindowScene)
+        cover?.isHidden = true
+        cover = nil
+    }
+
+    @objc private func deviceDidLock() {
+        keepRunning(until: backgroundLock.deviceDidLock())
+    }
+
+    /// Without this the app could be suspended before the keys are wiped. With a delay the system lets the app wait
+    /// only for a short time, usually long enough to find out that the device was locked.
+    private func keepRunning(until locking: Task<Void, Never>?) {
+        guard let locking else { return }
         let work = BackgroundWork()
         work.begin()
         Task {
@@ -61,10 +72,12 @@ public final class PhoneLockMonitor: NSObject {
         }
     }
 
-    @objc private func activate() {
-        cover?.isHidden = true
-        cover = nil
-        model.sceneChanged(to: .active)
+    /// SwiftUI would close them with an animation, which could still run when the cover disappears.
+    private func closeSheetsOfLockedVault(in scene: UIWindowScene?) {
+        if case .unlocked = model.phase { return }
+        for window in scene?.windows ?? [] where window.rootViewController?.presentedViewController != nil {
+            window.rootViewController?.dismiss(animated: false)
+        }
     }
 
     private func showCover(in scene: UIWindowScene?) {

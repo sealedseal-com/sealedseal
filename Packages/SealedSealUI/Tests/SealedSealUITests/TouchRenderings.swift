@@ -57,8 +57,44 @@ struct TouchRenderings {
         guard case .recovery(let recovery) = model.phase else { return }
         recovery.keyText = String(repeating: "7KQ2-", count: 14)
         try await render(view, named: "4-recovery")
-        model.sceneChanged(to: .inactive)
+        model.isCovered = true
         try await render(view, named: "5-covered")
+    }
+
+    @Test func settings() async throws {
+        let service = InMemoryVaultService(password: "made up password")
+        await service.damageRecoveryPart()
+        let model = AppModel(service: service)
+        await model.start()
+        guard case .locked(let unlock) = model.phase else { return }
+        unlock.password = "made up password"
+        await unlock.submit()
+        await model.keys.checkRecoveryKey()
+        let name = "SealedSealTests-\(UUID().uuidString)"
+        defer { UserDefaults.standard.removePersistentDomain(forName: name) }
+        let lock = BackgroundLock(model: model, defaults: try #require(UserDefaults(suiteName: name)))
+        let view = RootView(model: model).environment(lock)
+        try await render(view, named: "settings-1-banner")
+        model.openSettings()
+        try await render(view, named: "settings-2-damaged")
+        lock.minutes = 5
+        model.keys.startPasswordChange()
+        guard case .passwordChange(let form) = model.keys.screen else { return }
+        form.currentPassword = "wrong"
+        form.newPassword.password = "another password"
+        form.newPassword.confirmation = "another password"
+        await form.submit()
+        try await render(view, named: "settings-3-password")
+        form.currentPassword = "made up password"
+        await form.submit()
+        try await render(view, named: "settings-4-changed")
+        model.keys.startRecoveryKeyRequest()
+        try await render(view, named: "settings-5-request")
+        guard case .recoveryKeyRequest(let request) = model.keys.screen else { return }
+        request.password = "another password"
+        await request.submit()
+        await model.lock()
+        try await render(view, named: "settings-6-key")
     }
 
     @Test func folderAndViewers() async throws {
@@ -80,7 +116,7 @@ struct TouchRenderings {
         try await service.addFile(named: "5.mov", content: await VideoViewerTests.video.value, into: documents)
         await browser.go(to: .folder(documents))
         for (name, layout) in [("6-list", MainWindowView.ItemLayout.list), ("7-grid", .grid)] {
-            try await render(MainWindowView(model: browser, layout: .constant(layout)), named: name)
+            try await render(MainWindowView(model: browser, layout: .constant(layout), onSettings: {}), named: name)
         }
         for entry in browser.items where entry.kind != .folder {
             // The buttons do not grow with the text, so the narrowest picture would say nothing here.
