@@ -79,6 +79,8 @@ extension SyncEngine {
     /// Throws only what stops all uploads. A chunk that failed otherwise waits for the next cycle.
     private func upload(_ index: Int, of item: UploadItem) async throws {
         let (id, cloud, publisher) = (item.id, cloud, publisher)
+        chunkStarts(of: id)
+        defer { chunkEnds(of: id) }
         do {
             let file = try await store.uploadFile(index, of: id)
             try await request {
@@ -91,6 +93,8 @@ extension SyncEngine {
             // Deleted meanwhile, or lost on this device.
             return publisher.end([id])
         } catch let error as CloudError where !error.stopsSync {
+            // The file may have been deleted while it was being read.
+            guard (try? await store.uploadFile(index, of: id)) != nil else { return publisher.end([id]) }
             publisher.setProgress(nil, of: index, in: id)
             return publisher.update { $0.failure = .cloud(code: error.code) }
         }

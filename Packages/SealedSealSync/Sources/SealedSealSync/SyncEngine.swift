@@ -33,7 +33,7 @@ public actor SyncEngine {
     private let sleep: @Sendable (Double) async throws -> Void
 
     private(set) var vault: VaultStore?
-    private var onChange: @Sendable (CatalogChanges) -> Void = { _ in }
+    private(set) var onChange: @Sendable (CatalogChanges) -> Void = { _ in }
     /// Of the files being uploaded whose entries iCloud has, so that they can be completed also after the vault locks.
     /// Only in memory.
     private(set) var recordNames: [FileID: String] = [:]
@@ -44,13 +44,16 @@ public actor SyncEngine {
     var uploads: Task<Void, Never>?
     var needsUploads = false
     var hasConfirmedChunk = false
+    /// How many chunks of each file are on their way, and the deleted files whose content waits for them.
+    var sendingChunks: [FileID: Int] = [:]
+    var awaitedChunks: Set<FileID> = []
 
     /// Of the confirmations in the store when this cycle began.
     private var suspensions = 0
     /// Records the server refused in this cycle.
-    private var refused: Set<String> = []
+    private(set) var refused: Set<String> = []
     /// Smaller batches the server asked for.
-    private var batchLimits: [CloudZone: Int] = [:]
+    var batchLimits: [CloudZone: Int] = [:]
     private var fullSince: Date?
     /// The user or the app asked for the cycle, so a full storage is tried too.
     private var triesFullStorage = false
@@ -163,6 +166,7 @@ public actor SyncEngine {
         try await fetchCatalog()
         publisher.update { $0.phase = .applying }
         try await applyInbox()
+        try await expireTrash()
         publisher.update { $0.phase = .fetching }
         try await fetchThumbnails()
 
@@ -181,6 +185,12 @@ public actor SyncEngine {
                 setStorageFull(true)
                 mayUpload = false
             }
+        }
+        try await sendDeletions()
+        if try await removeDeletedContent(), !Task.isCancelled {
+            // The other devices learn about it from the entries, and there may be space again.
+            needsCycle = true
+            triesFullStorage = isStorageFull
         }
         try await deleteThumbnails()
         try await checkNotSuspended()
@@ -334,9 +344,9 @@ extension SyncEngine {
 // MARK: - Sending
 
 extension SyncEngine {
-    private func limit(in zone: CloudZone) -> Int {
-        isProbing ? 1 : min(batchLimits[zone] ?? .max, configuration.maxBatchRecords)
-    }
+    private func limit(in zone: CloudZone) -> Int { isProbing ? 1 : batchLimit(in: zone) }
+
+    func batchLimit(in zone: CloudZone) -> Int { min(batchLimits[zone] ?? .max, configuration.maxBatchRecords) }
 
     private func sendHeader() async throws {
         guard let header = try await store.nextHeader() else { return }
@@ -406,7 +416,8 @@ extension SyncEngine {
         }
     }
 
-    private func send(_ records: [OutgoingRecord], completing contents: [String: FileID] = [:]) async throws {
+    /// Returns the new system fields of what iCloud has now. A newer version from there waits in the inbox.
+    func deliver(_ records: [OutgoingRecord]) async throws -> [String: Data] {
         try await store.willSend(records)
         let answer = try await save(records, in: .catalog)
         var confirmed = answer.saved
@@ -420,6 +431,11 @@ extension SyncEngine {
                 if vault != nil, !Task.isCancelled { needsCycle = true }
             }
         }
+        return confirmed
+    }
+
+    private func send(_ records: [OutgoingRecord], completing contents: [String: FileID] = [:]) async throws {
+        let confirmed = try await deliver(records)
         guard
             try await store.confirm(
                 records, systemFields: confirmed, contents: contents, ifSuspensionsAre: suspensions)
@@ -448,17 +464,10 @@ extension SyncEngine {
     }
 
     private func deleteThumbnails() async throws {
-        let cloud = cloud
         while true {
-            let limit = min(batchLimits[.thumbnails] ?? .max, configuration.maxBatchRecords)
-            let names = try await store.thumbnailsToDelete(limit: limit)
+            let names = try await store.thumbnailsToDelete(limit: batchLimit(in: .thumbnails))
             if names.isEmpty { return }
-            do {
-                try await request { try await cloud.delete(names.map(\.name), in: .thumbnails) }
-            } catch CloudError.tooLarge where names.count > 1 {
-                batchLimits[.thumbnails] = names.count / 2
-                continue
-            }
+            try await delete(names.map(\.name), in: .thumbnails)
             try await store.confirm(
                 names, systemFields: Dictionary(uniqueKeysWithValues: names.map { ($0.name, Data()) }))
         }
