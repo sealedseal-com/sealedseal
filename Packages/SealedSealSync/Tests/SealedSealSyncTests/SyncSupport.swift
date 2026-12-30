@@ -30,7 +30,7 @@ final class TestVaults: Sendable {
     let key: VaultKey
 
     init() throws {
-        directory = FileManager.default.temporaryDirectory.appending(path: "SealedSealSyncTests-\(UUID().uuidString)")
+        directory = FileManager.default.testDirectory.appending(path: "SealedSealSyncTests-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         // Weak parameters, only to keep the tests quick.
         let kdf = KDFParameters(salt: KDFParameters.standard().salt, opsLimit: 1, memLimitBytes: 8 * 1024 * 1024)
