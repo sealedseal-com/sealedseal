@@ -62,6 +62,7 @@ extension SealedSealUI.SyncState {
             case .offline: .offline
             case .busy: .busy
             case .storageFull: .storageFull
+            case .deviceFull: .deviceFull
             case .noAccount: .noAccount
             case .otherAccount: .otherAccount
             case .otherVault: .otherVault

@@ -12,11 +12,25 @@ import Testing
 struct TestDevice: Sendable {
     let place = TemporaryPlace()
     let cloud: FakeDevice
-    let service: StoredVaultService
+    let isMac: Bool
+    private(set) var service: StoredVaultService
 
-    init(_ cloud: FakeCloud, account: String? = FakeCloud.defaultAccount) async {
+    init(_ cloud: FakeCloud, account: String? = FakeCloud.defaultAccount, isMac: Bool = true) async {
         self.cloud = await cloud.device(account: account)
-        service = StoredVaultService(root: place.root, hasher: FastHasher(), cloud: self.cloud)
+        self.isMac = isMac
+        service = Self.service(at: place, self.cloud, isMac: isMac)
+    }
+
+    private static func service(at place: TemporaryPlace, _ cloud: FakeDevice, isMac: Bool) -> StoredVaultService {
+        StoredVaultService(
+            root: place.root, hasher: FastHasher(), configuration: nil, cloud: cloud, isMac: isMac)
+    }
+
+    /// As after the app was closed and started again. The vault is locked.
+    mutating func restart() async {
+        await service.engine?.stop()
+        await service.lock()
+        service = Self.service(at: place, cloud, isMac: isMac)
     }
 
     var hasNothing: Bool { !FileManager.default.fileExists(atPath: place.root.path) }
@@ -70,7 +84,7 @@ struct UploadedVault {
     @Test func secondDeviceJoinsWithPassword() async throws {
         let uploaded = try await uploadedVault()
         let (mac, folder) = (uploaded.mac, uploaded.folder)
-        let phone = await TestDevice(cloud)
+        let phone = await TestDevice(cloud, isMac: false)
         #expect(try await phone.service.cloudVault() == .found)
         #expect(phone.hasNothing)
         try await phone.service.joinVault(password: password)

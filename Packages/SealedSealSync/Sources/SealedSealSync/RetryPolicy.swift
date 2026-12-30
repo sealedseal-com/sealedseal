@@ -21,6 +21,9 @@ public struct RetryPolicy: Sendable {
         self.sleep = sleep
     }
 
+    /// Ends all waits for the network, because the user needs it now.
+    func tryNow() { network.signal() }
+
     /// `onWait` gets the reason and the length of each wait, so that the state can be shown.
     public func run<Value: Sendable>(
         onWait: @Sendable (CloudError, Double) -> Void = { _, _ in },

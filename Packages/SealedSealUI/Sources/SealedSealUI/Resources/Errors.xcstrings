@@ -301,6 +301,16 @@
         }
       }
     },
+    "The file is only in iCloud and this device is offline. Connect to the internet and try again." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soubor je jen v iCloudu a toto zařízení je offline. Připojte se k internetu a zkuste to znovu."
+          }
+        }
+      }
+    },
     "Sign in to iCloud in the system settings and try again." : {
       "localizations" : {
         "cs" : {

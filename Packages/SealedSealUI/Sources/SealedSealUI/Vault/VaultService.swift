@@ -140,6 +140,7 @@ public protocol ContentReader: Sendable {
     var entry: CatalogEntry { get }
     /// `range` must lie within `0..<length`; otherwise `VaultError.invalidRange`.
     /// Throws `VaultError.locked` once the vault is locked and `.contentDamaged` for a damaged chunk.
+    /// Content that is only in iCloud is downloaded first; without a connection it is `.notAvailableOffline`.
     func read(_ range: Range<Int64>) async throws -> Data
 }
 

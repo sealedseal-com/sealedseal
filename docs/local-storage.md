@@ -85,6 +85,16 @@ The interface asks for a thumbnail only when its row or tile is on the screen, a
 
 Files that are not uploaded, are open, or are still pinned are skipped. The cache limit counts only uploaded content that is not pinned and releases whole files from the least recently used one. With "keep everything local" nothing is released.
 
+A vault that does not synchronize keeps everything on every device. Once it synchronizes, the limit is 5 GB on iPhone and iPad; on the Mac everything stays by default, and without that option the limit is 20 GB. This applies at once when a device joins a vault or turns the sync on.
+
+### Downloads
+
+- Files to be kept on this device wait in the table `downloads` and are downloaded whole, also while the vault is locked.
+- What a reader needs is requested from `SyncEngine.requestChunks` and only in memory: just those chunks are downloaded, before everything with a lower priority, and nothing is left in the queue when the reader stops waiting or the app ends. They belong to the cache.
+- Downloads leave at least 100 MB free on the device. When there is less, only they are paused.
+- A chunk that iCloud does not have is tried twice. It is then a damage, but only if the account and the zones are still those of the vault.
+- A reader without a connection gets an error after the second attempt, about a second later. Files to be kept wait for the network.
+
 ### Trash and permanent deletion
 
 Moving to the trash only changes the entry; the content stays. After 30 days, or on request, the item is deleted permanently with everything in it:
@@ -147,4 +157,4 @@ Names, the folder structure, types, dates in the catalog, content and keys are n
 - **Time of a change.** `modifiedAt` is the current time, but always at least 1 ms after the previous one, so a device whose clock is behind can still change what it has seen.
 - **A joined vault.** `VaultStore.create(joining:)` stores the header from iCloud together with the account and the mark `joining`. While the mark is there, an entry whose folder has not arrived is hidden instead of shown in the root. `finishFetchingJoinedVault` notes the last page and the next `applyInbox` removes the mark, so it works also when the vault is locked in between.
 - **Header of a synchronized vault.** `header` is the last one known to open the vault here and works with no network. A change made here waits as `pending_header`, with the versions it may replace in iCloud in `pending_base`, until iCloud has it. A header changed elsewhere waits as `received_header` until it has opened the vault here; it is stored as it came, so it may be damaged. `header_waits` tells that a page contained a header that has not been looked at, `key_change_refused` that iCloud had another change first, and `recovery_key_unseen` that the user has not confirmed having saved the last recovery key. `StoredHeaders` reads them and `SyncStore.takeCloudHeader` decides between them in one transaction.
-- **State of the sync.** `SyncStore` has its own connection to the database and no key, so it works also while the vault is locked. A page of received changes and its token are stored in one transaction. When a zone in iCloud is lost, only what was confirmed in it is dropped. `SyncEngine` of the package `SealedSealSync` runs the cycles and uploads content, made by `StoredVaultService` for a vault with an account; the app does not connect any vault yet.
+- **State of the sync.** `SyncStore` has its own connection to the database and no key, so it works also while the vault is locked. A page of received changes and its token are stored in one transaction. When a zone in iCloud is lost, only what was confirmed in it is dropped. `SyncEngine` of the package `SealedSealSync` runs the cycles and transfers content, made by `StoredVaultService` for a vault with an account, whose readers download through it what is missing; the app does not connect any vault yet.
