@@ -40,15 +40,29 @@ extension VaultStore {
     public func verifyDownloaded(limit: Int) throws -> Int {
         let database = try openDatabase()
         var count = 0
-        for row in try database.rows("SELECT file_id, idx FROM chunks WHERE verified = 0") where count < limit {
-            // The entry may have become unreadable; its chunks are checked when they are read.
-            guard case .text(let hex) = row[0], let id = FileID(hex: hex), case .int(let index) = row[1],
-                let file = try? contentEntry(id)
-            else { continue }
-            let check = DownloadCheck(
-                id: id, layout: file.layout, opener: try opener(for: file), chunks: chunks, session: session)
-            _ = try check.run(Int(index), in: database)
-            count += 1
+        var position: [SQLValue] = [.text(""), .int(0)]
+        batch: while count < limit {
+            // Not all at once: hundreds of thousands may wait after a long time with a locked vault.
+            let rows = try database.rows(
+                """
+                SELECT file_id, idx FROM chunks WHERE verified = 0 AND (file_id, idx) > (?, ?)
+                ORDER BY file_id, idx LIMIT ?
+                """, position + [.int(Int64(limit - count))])
+            guard !rows.isEmpty else { break }
+            for row in rows {
+                position = row
+                guard case .text(let hex) = row[0], let id = FileID(hex: hex), case .int(let index) = row[1],
+                    let file = try? contentEntry(id)
+                else {
+                    // The entry may have become unreadable; its chunks are checked when they are read.
+                    position[1] = .int(.max)
+                    continue batch
+                }
+                let check = DownloadCheck(
+                    id: id, layout: file.layout, opener: try opener(for: file), chunks: chunks, session: session)
+                _ = try check.run(Int(index), in: database)
+                count += 1
+            }
         }
         if count > 0 { applyCacheLimit() }
         return count

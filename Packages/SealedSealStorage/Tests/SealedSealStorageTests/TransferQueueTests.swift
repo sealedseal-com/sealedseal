@@ -295,6 +295,30 @@ import Testing
         #expect(try reader.read(2048..<5000) == file.content[2048..<5000])
     }
 
+    /// The chunks of an unreadable entry stay unchecked; they must neither block the others nor be read in every batch.
+    @Test func smallBatchesDoNotReadAllUncheckedChunks() async throws {
+        let file = try await cloudFile()
+        #expect(try await store.requestDownload(of: file.entry.id, priority: .opened))
+        for index in 0..<2 { try await download(file.chunks[index], index, of: file.entry) }
+        // Before the file and after it.
+        for id in [String(repeating: "0", count: 32), String(repeating: "f", count: 32)] {
+            _ = try vault.query(
+                "INSERT INTO contents (file_id, chunk_count, uploaded, last_use) VALUES (?, 125000, 1, 1)", [.text(id)])
+            _ = try vault.query(
+                """
+                WITH RECURSIVE numbers (n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM numbers WHERE n < 124999)
+                INSERT INTO chunks (file_id, idx, size, verified) SELECT ?, n, 1000, 0 FROM numbers
+                """, [.text(id)])
+        }
+        #expect(try await store.verifyDownloaded(limit: 1) == 1)
+        #expect(try await store.verifyDownloaded(limit: 1) == 1)
+        let clock = ContinuousClock()
+        let start = clock.now
+        for _ in 0..<50 { #expect(try await store.verifyDownloaded(limit: 1) == 0) }
+        #expect(clock.now - start < .seconds(2))
+        #expect(try vault.query("SELECT count(*) FROM chunks WHERE verified = 0") == [[.int(250_000)]])
+    }
+
     /// Reading must not wait for `verifyDownloaded`.
     @Test func readerDropsForgedChunk() async throws {
         let file = try await cloudFile()

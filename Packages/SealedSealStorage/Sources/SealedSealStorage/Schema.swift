@@ -137,5 +137,7 @@ enum Schema {
         "DELETE FROM outbox WHERE kind = 'content' AND operation = 'save'",
         // The size before sealing. The default is never used, the table was empty until now.
         "ALTER TABLE downloads ADD COLUMN chunk_size INTEGER NOT NULL DEFAULT 0",
+        // Few chunks wait to be checked, so they are found without reading the others.
+        "CREATE INDEX unverified_chunks ON chunks (file_id, idx) WHERE verified = 0",
     ]
 }
