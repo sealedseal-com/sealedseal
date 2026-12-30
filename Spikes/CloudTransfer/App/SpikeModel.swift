@@ -2,38 +2,51 @@ import CloudTransferKit
 import Foundation
 import Observation
 
+#if os(iOS)
+import UIKit
+#else
+import AppKit
+#endif
+
 @MainActor
 @Observable
 final class SpikeModel {
-    enum Status { case idle, running, paused, storageFull, failed, finished }
+    enum Status { case idle, running, paused, storageFull, notReady, noAccount, failed, finished }
+    private enum Stop: Error { case notReady, noAccount }
 
     var totalMegabytes = 100
     var chunkMegabytes = 4
     var parallel = 3
     var continuesInBackground = true
-    var withThumbnails = true
 
     private(set) var status = Status.idle
     /// The running, unfinished or last finished job.
     private(set) var job: Job?
-    /// The journal holds a job to resume. No other job may start until it is finished or discarded.
+    /// There is a job or a series to resume. No other job may start until it is finished or discarded.
     private(set) var isUnfinished = false
     private(set) var catalog: CatalogResult?
     private(set) var log: [String] = []
+    /// Everything measured on this device; only the last series can be unfinished.
+    private(set) var measurements: [Series] = []
 
     @ObservationIgnored private lazy var store = CloudKitStore()
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private let activity = SystemActivity()
     @ObservationIgnored private let journal: JobJournal
     @ObservationIgnored private let logFile: URL
+    @ObservationIgnored private let measurementsFile: URL
+    @ObservationIgnored private let deviceInfo = DeviceInfo()
 
     var isRunning: Bool { status == .running }
     var canResume: Bool { !isRunning && isUnfinished }
+    var unfinishedSeries: Series? { measurements.last.flatMap { $0.canContinue ? $0 : nil } }
+    var results: String { MeasurementReport.text(measurements) }
 
     init() {
         let folder = URL.applicationSupportDirectory.appending(path: "CloudTransfer")
         journal = JobJournal(file: folder.appending(path: "job.json"))
         logFile = folder.appending(path: "log.txt")
+        measurementsFile = folder.appending(path: "measurements.json")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         // Files of chunks whose upload was cut off by the end of the app.
         try? FileManager.default.removeItem(at: CloudKitStore.uploadFolder)
@@ -47,6 +60,102 @@ final class SpikeModel {
                 note("unfinished job found: \(describe(job))")
             }
         } catch { note("unreadable journal: \(error)") }
+        guard FileManager.default.fileExists(atPath: measurementsFile.path) else { return }
+        do {
+            measurements = try JSONDecoder().decode([Series].self, from: Data(contentsOf: measurementsFile))
+            if unfinishedSeries != nil {
+                isUnfinished = true
+                status = .paused
+                note("unfinished measurement found")
+            }
+        } catch { note("unreadable measurements: \(error)") }
+    }
+
+    // MARK: Measurements
+
+    /// The first device: the uploads that compare chunk sizes, then the catalog for the first sync.
+    func measureAsFirstDevice() {
+        startSeries("measure as the first device") { store in
+            try await store.prepareUpload()
+            try await store.prepareCatalog()
+            return .upload(TestSet())
+        }
+    }
+
+    /// The second device: the same data down, then the first sync three times.
+    func measureAsSecondDevice() {
+        startSeries("measure as the second device") { store in
+            do { return .download(try await store.loadTestSet()) } catch StoreError.missing { throw Stop.notReady }
+        }
+    }
+
+    func measureFirstSync() {
+        startSeries("measure the first sync") { store in
+            do { _ = try await store.loadTestSet() } catch StoreError.missing { throw Stop.notReady }
+            return .firstSync()
+        }
+    }
+
+    func copyResults() {
+        #if os(iOS)
+        UIPasteboard.general.string = results
+        #else
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(results, forType: .string)
+        #endif
+        note("results copied")
+    }
+
+    /// The system suspends the app soon after it leaves the screen, which would spoil the times.
+    func leftScreen() {
+        guard isRunning, unfinishedSeries != nil else { return }
+        note("the app left the screen, pausing the measurement")
+        pause()
+    }
+
+    private func startSeries(_ what: String, make: @escaping @MainActor (CloudKitStore) async throws -> Series) {
+        perform(what, inBackground: false) { store in
+            guard try await store.accountStatus() == .available else { throw Stop.noAccount }
+            var series = try await make(store).after(self.measurements)
+            series.device = DeviceInfo.description
+            self.measurements.append(series)
+            try await self.run(series, store)
+        }
+    }
+
+    private func run(_ series: Series, _ store: CloudKitStore) async throws {
+        let info = deviceInfo
+        let runner = SeriesRunner(
+            store: store, journal: journal, network: { info.network },
+            onJob: { event in Task { @MainActor in self.handle(event) } },
+            onCatalog: { event in
+                Task { @MainActor in
+                    switch event {
+                    case .progress(let result): self.catalog = result
+                    case .retrying(let what, let error, let delay): self.noteRetry(what, error, delay)
+                    }
+                }
+            },
+            onStep: { try await self.save($0) }
+        )
+        _ = try await runner.run(series)
+    }
+
+    private func save(_ series: Series) throws {
+        measurements[measurements.count - 1] = series
+        try saveMeasurements()
+        note("\(series.kind.rawValue): \(series.results.count) of \(series.steps.count) steps done")
+        if !series.isFinished, case .loadCatalog = series.steps[series.results.count] { job = nil }
+    }
+
+    private func saveMeasurements() throws {
+        try JSONEncoder().encode(measurements).write(to: measurementsFile, options: .atomic)
+    }
+
+    private func discardSeries() throws {
+        guard unfinishedSeries != nil else { return }
+        measurements[measurements.count - 1].isDiscarded = true
+        try saveMeasurements()
     }
 
     // MARK: Actions
@@ -61,15 +170,13 @@ final class SpikeModel {
 
     func download() { start("find the last upload") { Job(.download(try await $0.loadManifest())) } }
 
-    func createCatalog() {
-        start("prepare catalog") { store in
-            try await store.prepareCatalog()
-            return Job(.createCatalog(CatalogPlan()))
-        }
-    }
-
     func resume() {
-        guard let job, canResume else { return }
+        guard canResume else { return }
+        if let series = unfinishedSeries {
+            perform("resume the measurement", inBackground: false) { try await self.run(series, $0) }
+            return
+        }
+        guard let job else { return }
         start("resume") { _ in job }
     }
 
@@ -79,35 +186,12 @@ final class SpikeModel {
         guard !isRunning else { return }
         do {
             try journal.clear()
+            try discardSeries()
             job = nil
             isUnfinished = false
             status = .idle
-            note("unfinished job discarded")
+            note("unfinished work discarded")
         } catch { note("cannot discard: \(error)") }
-    }
-
-    func loadCatalog() {
-        let withThumbnails = withThumbnails
-        perform("load catalog, thumbnails: \(withThumbnails)", inBackground: false) { store in
-            self.catalog = nil
-            let loader = CatalogLoader(store: store) { event in
-                Task { @MainActor in
-                    switch event {
-                    case .progress(let result): self.catalog = result
-                    case .retrying(let what, let error, let delay): self.noteRetry(what, error, delay)
-                    }
-                }
-            }
-            let result = try await loader.load(CatalogPlan(), withThumbnails: withThumbnails)
-            self.catalog = result
-            for part in result.parts {
-                self.note(
-                    "\(part.kind.rawValue): \(part.complete)/\(result.itemCount) complete, \(part.damaged) damaged, "
-                        + "\(part.pages) pages, first page \(seconds(part.firstPageSeconds)), all \(seconds(part.seconds))"
-                )
-            }
-            self.note(result.isComplete ? "catalog complete" : "CATALOG INCOMPLETE")
-        }
     }
 
     func checkAccount() {
@@ -122,8 +206,8 @@ final class SpikeModel {
         perform("delete everything", inBackground: false) { store in
             try await store.deleteEverything()
             try self.journal.clear()
+            try self.discardSeries()
             self.job = nil
-            self.catalog = nil
         }
     }
 
@@ -154,12 +238,13 @@ final class SpikeModel {
     ) {
         guard !isRunning else { return }
         guard let store else {
-            note("no container: fill in Config/Signing.local.xcconfig and build again")
+            note("unsigned build: fill in Config/Local.xcconfig in the root of the repository and build again")
             status = .failed
             return
         }
         note(what)
         status = .running
+        catalog = nil
         activity.begin(inBackground: inBackground, log: note) { [weak self] in
             self?.note("background task: ended by the system or by the user, pausing")
             self?.pause()
@@ -175,12 +260,18 @@ final class SpikeModel {
             } catch StoreError.storageFull(let text) {
                 status = .storageFull
                 note("ICLOUD STORAGE FULL, paused: \(text)")
+            } catch Stop.notReady {
+                status = .notReady
+                note("the first device has not finished its part")
+            } catch Stop.noAccount {
+                status = .noAccount
+                note("no usable iCloud account")
             } catch {
                 status = .failed
                 note("FAILED: \(error)")
             }
             let saved = (try? journal.load()) ?? nil
-            isUnfinished = saved != nil
+            isUnfinished = saved != nil || unfinishedSeries != nil
             if let saved { job = saved }
             activity.end(success: status == .finished)
         }
@@ -191,7 +282,7 @@ final class SpikeModel {
         switch event {
         case .progress(let new):
             // Events may arrive out of order.
-            if let job, new.done.count < job.done.count { return }
+            if let job, job.work == new.work, new.done.count < job.done.count { return }
             job = new
             activity.update(done: new.done.count, total: new.unitCount)
         case .retrying(let what, let error, let delay): noteRetry(what, error, delay)

@@ -1,8 +1,8 @@
 import Foundation
 
 /// The measured first sync.
-public struct CatalogResult: Equatable, Sendable {
-    public struct Part: Equatable, Sendable {
+public struct CatalogResult: Codable, Equatable, Sendable {
+    public struct Part: Codable, Equatable, Sendable {
         public let kind: RecordKind
         /// Records with the right content.
         public internal(set) var complete = 0
@@ -15,6 +15,7 @@ public struct CatalogResult: Equatable, Sendable {
 
     public let itemCount: Int
     public internal(set) var parts: [Part] = []
+    public internal(set) var retries = RetryCount()
 
     /// Nothing is missing in the parts that were loaded.
     public var isComplete: Bool { parts.allSatisfy { $0.complete == itemCount && $0.damaged == 0 } }
@@ -45,6 +46,7 @@ public struct CatalogLoader: Sendable {
     public func load(_ plan: CatalogPlan, withThumbnails: Bool) async throws -> CatalogResult {
         let clock = ContinuousClock()
         let start = clock.now
+        let retries = RetryCounter()
         var result = CatalogResult(itemCount: plan.itemCount)
         for kind in withThumbnails ? [RecordKind.entries, .thumbnails] : [.entries] {
             var part = CatalogResult.Part(kind: kind)
@@ -55,7 +57,10 @@ public struct CatalogLoader: Sendable {
             while hasMore {
                 let after = cursor
                 let page = try await retry.run(
-                    onRetry: { onEvent(.retrying(what: "\(kind.rawValue) page", $0, delay: $1)) },
+                    onRetry: {
+                        retries.add($0)
+                        onEvent(.retrying(what: "\(kind.rawValue) page", $0, delay: $1))
+                    },
                     { try await store.loadPage(kind: kind, after: after) }
                 )
                 for record in page.records {
@@ -70,6 +75,7 @@ public struct CatalogLoader: Sendable {
                 part.seconds = (clock.now - start) / .seconds(1)
                 if part.pages == 1 { part.firstPageSeconds = part.seconds }
                 result.parts[result.parts.count - 1] = part
+                result.retries = retries.value
                 onEvent(.progress(result))
                 cursor = page.cursor
                 hasMore = page.hasMore
