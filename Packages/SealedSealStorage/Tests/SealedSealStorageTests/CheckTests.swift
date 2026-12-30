@@ -143,6 +143,18 @@ import Testing
         #expect(try await sync.contentsToComplete() == [file.id])
     }
 
+    /// Its name and thumbnail must reach iCloud again although its content cannot.
+    @Test(arguments: [1, 0]) func missingEntryWithMissingContentIsSentAsNew(cloudContent: Int64) async throws {
+        _ = try await confirmedFile("a.pdf", local: [0])
+        _ = try vault.query("UPDATE entries SET cloud_content = ?", [.int(cloudContent)])
+        try await sync.suspendConfirmations()
+        #expect(try await check([1], hasEntry: false))
+        #expect(
+            try vault.query("SELECT base_sealed, system_fields, cloud_content FROM entries")
+                == [[.null, .null, .int(0)]])
+        #expect(try await sync.nextEntries(limit: 9, maxBytes: 1_000_000).map(\.content) == [0])
+    }
+
     /// Also what was never on this device, and only until everything is checked.
     @Test func everythingIsCheckedAfterLoss() async throws {
         _ = try await store.createFolder(named: "A", in: nil)

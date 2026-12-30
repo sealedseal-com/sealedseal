@@ -84,6 +84,8 @@ extension SyncEngine {
         guard try await cloud.accountID() == store.account() else { throw CloudError.notSignedIn }
         let missing = Set(CloudZone.allCases).subtracting(try await cloud.zoneIDs().keys)
         if !missing.isEmpty { try await cloud.createZones(missing) }
+        // The removal may have made room.
+        triesFullStorage = true
         // It finds the new identifiers, as on every other device.
         startCycle()
     }
@@ -98,6 +100,9 @@ extension SyncEngine {
             await stop()
             try await store.leaveCloud(for: account)
             forgetRecordNames()
+            // Both were true only in the account that was left.
+            isSubscribed = false
+            setStorageFull(false)
         }
         startCycle()
         return true

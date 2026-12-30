@@ -101,7 +101,15 @@ extension SyncStore {
         ).first
         // Deleted meanwhile.
         guard let row else { return false }
-        var isNew = row[1] == .int(1)
+        var (cloudContent, isNew) = (row[0], row[1] == .int(1))
+        if !result.hasEntry, !isNew {
+            try database.run(
+                """
+                UPDATE entries SET base_sealed = NULL, system_fields = NULL, cloud_content = NULL WHERE record_name = ?
+                """, [name])
+            try queueEntry(name)
+            (cloudContent, isNew) = (.null, true)
+        }
 
         var missing = result.missingChunks
         for chunk in try database.rows("SELECT idx FROM chunks WHERE file_id = ?", [file]) {
@@ -116,23 +124,15 @@ extension SyncStore {
             // Only another device can complete it. The row, also a new one, tells that the content was lost, not that it
             // has yet to be uploaded.
             try storeContent(of: result.item, isUploaded: false, isChecked: false)
-            guard row[0] != .int(0) else { return false }
+            guard cloudContent != .int(0) else { return false }
             try database.run("UPDATE entries SET cloud_content = 0 WHERE record_name = ?", [name])
             try queueEntry(name)
             return true
         }
-        if !result.hasEntry, !isNew {
-            try database.run(
-                """
-                UPDATE entries SET base_sealed = NULL, system_fields = NULL, cloud_content = NULL WHERE record_name = ?
-                """, [name])
-            try queueEntry(name)
-            isNew = true
-        }
         // Without a known value the last one stands: a change of it would have been received.
-        let isConfirmed = result.missingChunks.isEmpty && !isNew && row[0] != .int(0)
+        let isConfirmed = result.missingChunks.isEmpty && !isNew && cloudContent != .int(0)
         try storeContent(of: result.item, isUploaded: isConfirmed, isChecked: true)
-        if !isNew, row[0] == .null {
+        if !isNew, cloudContent == .null {
             try database.run(
                 "UPDATE entries SET cloud_content = ? WHERE record_name = ?", [.int(isConfirmed ? 1 : 0), name])
         }
