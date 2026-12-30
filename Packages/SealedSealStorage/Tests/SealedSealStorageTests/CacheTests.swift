@@ -104,6 +104,80 @@ import Testing
         #expect(try await store.status(of: files[0].id).state == .inCloudOnly)
     }
 
+    // MARK: Other handles of the same vault
+
+    @Test func readerOfAnotherHandleKeepsItsContent() async throws {
+        let first = try open()
+        let files = try await importFiles(["a.jpg", "b.jpg"], to: first)
+        let reader = try await first.openContent(files[0].id)
+
+        let second = try open(limit: 0)
+        #expect(try await states(of: files, in: second) == [.onDevice, .onDevice])
+        // Each of these applies the limit too.
+        _ = try await second.openContent(files[1].id)
+        try await second.setConfiguration(Self.limit(1))
+        #expect(try await states(of: files, in: second) == [.onDevice, .onDevice])
+        #expect(try reader.read(0..<Int64(Self.length)).count == Self.length)
+
+        // A refused attempt must not cost the second one its own protection.
+        try await first.setConfiguration(Self.limit(0))
+        #expect(try await states(of: files, in: first) == [.onDevice, .onDevice])
+
+        await first.close()
+        try await second.enforceCacheLimit()
+        #expect(try await states(of: files, in: second) == [.inCloudOnly, .inCloudOnly])
+        #expect(try vault.names(in: "chunks").isEmpty)
+        // After its own release of content it is still protected from others.
+        let more = try await importFiles(["c.jpg"], to: second, uploaded: false)
+        try await second.setConfiguration(Self.limit(1_000_000))
+        try await second.markUploaded(more[0].id)
+        _ = try open(limit: 0)
+        #expect(try await states(of: more, in: second) == [.onDevice])
+    }
+
+    /// The reader outlives its store, which was not closed.
+    @Test func readerWithoutItsStoreKeepsItsContent() async throws {
+        var first: VaultStore? = try open()
+        let files = try await importFiles(["a.jpg"], to: #require(first))
+        var reader: ContentReader? = try await first?.openContent(files[0].id)
+        first = nil
+
+        let second = try open(limit: 0)
+        #expect(try reader?.read(0..<Int64(Self.length)).count == Self.length)
+        reader = nil
+        try await second.enforceCacheLimit()
+        #expect(try await states(of: files, in: second) == [.inCloudOnly])
+    }
+
+    @Test func failedOpeningDoesNotBlockTheLimit() async throws {
+        let store = try open()
+        let files = try await importFiles(["a.jpg"], to: store)
+        #expect(throws: StorageError.wrongVaultKey) {
+            try VaultStore.open(at: vault.root, vaultKey: TestVault().vaultKey, configuration: Self.limit(0))
+        }
+        try await store.setConfiguration(Self.limit(0))
+        #expect(try await states(of: files, in: store) == [.inCloudOnly])
+    }
+
+    #if os(macOS)
+    @Test func readerKeepsItsContentFromAnotherProcess() async throws {
+        let store = try open()
+        let files = try await importFiles(["a.jpg"], to: store)
+        let reader = try await store.openContent(files[0].id)
+        let path = vault.root.path
+        await #expect(processExitsWith: .success) { [path = path as String] in
+            let url = URL(filePath: path)
+            let header = try #require(try VaultStore.storedHeader(at: url))
+            let other = try VaultStore.open(
+                at: url, vaultKey: header.unlock(password: TestVault.password),
+                configuration: StorageConfiguration(cacheLimitBytes: 0, keepEverythingLocal: false))
+            try await other.enforceCacheLimit()
+        }
+        #expect(try reader.read(0..<Int64(Self.length)).count == Self.length)
+        #expect(try await states(of: files, in: store) == [.onDevice])
+    }
+    #endif
+
     @Test func unreadableEntryKeepsContent() async throws {
         let store = try open()
         let files = try await importFiles(["a.jpg", "b.jpg"], to: store)
