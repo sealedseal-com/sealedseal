@@ -47,9 +47,15 @@ descendants() {
 }
 
 stop() {
+  trap "" INT TERM HUP
   echo "safetest: killed, $1" >&2
-  local pid
-  for pid in $(descendants "$ROOT"); do kill -9 "$pid" 2>/dev/null; done
+  # Stopped first: a process that starts while the others are being killed would survive.
+  local pids="" now
+  while now=$(descendants "$ROOT") && [ "$now" != "$pids" ]; do
+    pids=$now
+    kill -STOP $pids 2>/dev/null
+  done
+  kill -9 $pids 2>/dev/null
   wait "$ROOT" 2>/dev/null
   exit "${2:-137}"
 }
