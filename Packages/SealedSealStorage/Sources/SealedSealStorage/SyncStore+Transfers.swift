@@ -40,22 +40,29 @@ extension SyncStore {
     ///
     /// The queue is made of `contents`, not of the outbox, where the order would tell which entry belongs to which file.
     public func nextUpload(after position: Int64 = 0) throws -> UploadItem? {
-        let row = try database.rows(
+        // One statement, because the vault may forget a missing chunk through its own connection at any time.
+        let rows = try database.rows(
             """
-            SELECT file_id, chunk_count, rowid FROM contents
-            WHERE uploaded = 0 AND rowid > ?
-                AND EXISTS (SELECT 1 FROM chunks WHERE chunks.file_id = contents.file_id AND chunks.uploaded = 0)
-                AND (SELECT COUNT(*) FROM chunks WHERE chunks.file_id = contents.file_id) = chunk_count
-            ORDER BY contents.rowid LIMIT 1
-            """, [.int(position)]
-        ).first
-        guard let row, case .text(let hex) = row[0], let id = FileID(hex: hex), case .int(let count) = row[1],
-            case .int(let found) = row[2]
+            SELECT file_id, chunk_count, contents.rowid, idx, size, chunks.uploaded
+            FROM contents JOIN chunks USING (file_id)
+            WHERE contents.rowid = (
+                SELECT rowid FROM contents AS waiting
+                WHERE uploaded = 0 AND rowid > ?
+                    AND EXISTS (SELECT 1 FROM chunks WHERE chunks.file_id = waiting.file_id AND chunks.uploaded = 0)
+                    AND (SELECT COUNT(*) FROM chunks WHERE chunks.file_id = waiting.file_id) = chunk_count
+                ORDER BY rowid LIMIT 1)
+            ORDER BY idx
+            """, [.int(position)])
+        guard let first = rows.first, case .text(let hex) = first[0], let id = FileID(hex: hex),
+            case .int(let count) = first[1], case .int(let found) = first[2]
         else { return nil }
-        let chunks = try indexes("SELECT idx FROM chunks WHERE file_id = ? AND uploaded = 0 ORDER BY idx", of: id)
-        let sizes = try indexes("SELECT size FROM chunks WHERE file_id = ? ORDER BY idx", of: id)
-        return UploadItem(
-            id: id, chunkCount: Int(count), chunks: chunks, sizes: sizes.map(Int64.init), position: found)
+        var (chunks, sizes): ([Int], [Int64]) = ([], [])
+        for row in rows {
+            guard case .int(let index) = row[3], case .int(let size) = row[4] else { continue }
+            sizes.append(size)
+            if row[5] == .int(0) { chunks.append(Int(index)) }
+        }
+        return UploadItem(id: id, chunkCount: Int(count), chunks: chunks, sizes: sizes, position: found)
     }
 
     /// The file with the sealed chunk, only to be read.

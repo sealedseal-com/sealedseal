@@ -45,6 +45,8 @@ public actor SyncEngine {
     var needsUploads = false
     var hasConfirmedChunk = false
 
+    /// Of the confirmations in the store when this cycle began.
+    private var suspensions = 0
     /// Records the server refused in this cycle.
     private var refused: Set<String> = []
     /// Smaller batches the server asked for.
@@ -151,6 +153,7 @@ public actor SyncEngine {
 
     private func runCycle() async throws {
         refused = []
+        suspensions = await store.suspensions
         publisher.update { ($0.phase, $0.failure) = (.fetching, nil) }
         guard try await checkAccount(), try await checkZones() else {
             cancelUploads()
@@ -180,9 +183,15 @@ public actor SyncEngine {
             }
         }
         try await deleteThumbnails()
+        try await checkNotSuspended()
         // The uploads are a task of their own, which a cancellation of this one would not end.
         try Task.checkCancellation()
         if mayUpload { startUploads() }
+    }
+
+    /// An upload may find out during the cycle that the account or a zone is gone. The next cycle starts by checking them.
+    private func checkNotSuspended() async throws {
+        if await store.suspensions != suspensions { throw CancellationError() }
     }
 
     /// Repeats the request while waiting can help, and shows why it waits.
@@ -411,10 +420,14 @@ extension SyncEngine {
                 if vault != nil, !Task.isCancelled { needsCycle = true }
             }
         }
-        try await store.confirm(records, systemFields: confirmed, contents: contents)
+        guard
+            try await store.confirm(
+                records, systemFields: confirmed, contents: contents, ifSuspensionsAre: suspensions)
+        else { throw CancellationError() }
         let completed = contents.filter { confirmed[$0.key] != nil }.map(\.value)
         guard !completed.isEmpty else { return }
         publisher.end(completed)
+        try await checkNotSuspended()
         // Only bookkeeping, which is done again at the next opportunity.
         try? await vault?.enforceCacheLimit()
     }
