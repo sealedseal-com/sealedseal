@@ -161,6 +161,16 @@
         }
       }
     },
+    "The import stopped because the app was in the background for too long. Import the file again." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vkládání se zastavilo, protože aplikace byla příliš dlouho na pozadí. Vložte soubor znovu."
+          }
+        }
+      }
+    },
     "The item is no longer in the vault." : {
       "localizations" : {
         "cs" : {

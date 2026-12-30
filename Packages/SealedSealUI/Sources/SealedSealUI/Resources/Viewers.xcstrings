@@ -11,6 +11,16 @@
         }
       }
     },
+    "A part of the file is damaged. The player skips it." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Část souboru je poškozená. Přehrávač ji přeskočí."
+          }
+        }
+      }
+    },
     "Added %@" : {
       "localizations" : {
         "cs" : {

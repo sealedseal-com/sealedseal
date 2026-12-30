@@ -21,14 +21,28 @@ public final class AppModel {
     public private(set) var viewer: ViewerModel?
     /// Whether the settings of iPhone and iPad take the place of the main window. The Mac has a window for them.
     private(set) var isShowingSettings = false
-    /// Whether the content of the window is hidden because the app is not active.
-    public internal(set) var isCovered = false
+    /// Whether the content of the window is hidden because the app is not active. A video stops then and stays paused
+    /// after the return.
+    public internal(set) var isCovered = false {
+        didSet {
+            if isCovered { viewer?.pause() } else if oldValue { userDidReturn() }
+        }
+    }
+    /// Whether the locked screen may show the prompt for biometrics without a button: once after a start or a lock of
+    /// an open vault, but not after a lock by hand.
+    @ObservationIgnored private var mayAskByItself = true
     public let service: any VaultService
     /// The part of the settings about the password and the recovery key.
     public let keys: KeySettingsModel
     /// Locks after inactivity; the app sets it when it starts. Call its `registerActivity` for a use of the app that is
     /// not an event of the system.
-    public var autoLock: AutoLock?
+    public var autoLock: AutoLock? {
+        didSet { observeVideo() }
+    }
+    @ObservationIgnored private var videoObserver: Task<Void, Never>?
+
+    /// Lets an import finish in the background. Only iPhone and iPad set it, when the app starts.
+    var backgroundImport: BackgroundImport?
 
     let sharing: SharingGuard
     private let gate: VaultGate
@@ -57,7 +71,12 @@ public final class AppModel {
         }
         phase = .loading
         do {
-            if try await service.vaultExists() { showLocked() } else { showSetup() }
+            if try await service.vaultExists() {
+                showLocked()
+                userDidReturn()
+            } else {
+                showSetup()
+            }
         } catch {
             phase = .failed(VaultError(error))
         }
@@ -72,8 +91,10 @@ public final class AppModel {
     /// Typed passwords and recovery keys are dropped too. Only a new recovery key stays on the screen until the user
     /// confirms it, because it cannot be shown again.
     @discardableResult
-    public func beginLocking() -> Task<Void, Never> {
+    public func beginLocking(isByHand: Bool = false) -> Task<Void, Never> {
         let locking = gate.lock()
+        // Locking a locked vault again, for example in the background, must not allow another prompt.
+        if case .unlocked = phase { mayAskByItself = !isByHand }
         keys.vaultDidLock()
         isShowingSettings = false
         switch phase {
@@ -86,6 +107,40 @@ public final class AppModel {
         case .recoveryKey, .loading, .failed: break
         }
         return locking
+    }
+
+    /// Tells `autoLock` when a video plays.
+    private func observeVideo() {
+        videoObserver?.cancel()
+        guard let autoLock else { return }
+        let changes = Observations { [weak self] in self?.viewer?.isVideoRunning ?? false }
+        videoObserver = Task { [weak autoLock] in
+            for await isRunning in changes { autoLock?.videoChanged(isRunning: isRunning) }
+        }
+    }
+
+    /// A sign that somebody uses the app, from the monitor of the Mac or of iPhone and iPad.
+    func registerActivity() {
+        autoLock?.registerActivity()
+        // Second, because the first may find out that the time is over.
+        userDidReturn()
+    }
+
+    /// The app is in front of the user again, or the user did something in it. Cheap enough for every event. A lock
+    /// itself does not call it, because the user may be away.
+    /// The task ends when a possible prompt is answered.
+    @discardableResult
+    public func userDidReturn() -> Task<Void, Never>? {
+        guard mayAskByItself, !isCovered, !sharing.isSharing, case .locked(let unlock) = phase else { return nil }
+        return Task {
+            await unlock.refreshBiometrics()
+            // Things may have changed meanwhile; from here to the start of the unlocking nothing can.
+            guard mayAskByItself, !isCovered, !sharing.refresh(), case .locked(let current) = phase,
+                current === unlock
+            else { return }
+            mayAskByItself = false
+            await unlock.unlockWithBiometrics()
+        }
     }
 
     /// Whether a new recovery key waits for the confirmation that it is written down.
@@ -121,10 +176,12 @@ public final class AppModel {
     private func showOpenVault() {
         // Confirming the recovery key may come long after the vault was opened.
         guard !sharing.refresh(), gate.isOpen else { return showLocked() }
-        phase = .unlocked(
-            VaultBrowser(
-                service: service, onOpenFile: { [weak self] in self?.openViewer(for: $0) },
-                onLocked: { [weak self] in self?.beginLocking() }))
+        let browser = VaultBrowser(
+            service: service, onOpenFile: { [weak self] in self?.openViewer(for: $0) },
+            // The Lock button.
+            onLocked: { [weak self] in self?.beginLocking(isByHand: true) })
+        browser.backgroundImport = backgroundImport
+        phase = .unlocked(browser)
         keys.vaultDidOpen()
         // The vault can be opened without an event that counts as activity, for example with VoiceOver.
         autoLock?.registerActivity()
@@ -146,10 +203,11 @@ public final class AppModel {
     private func showLocked() {
         viewer?.close()
         viewer = nil
-        phase = .locked(
-            UnlockModel(
-                gate: gate, onUnlock: { [weak self] in self?.showOpenVault() },
-                onForgottenPassword: { [weak self] in self?.showRecovery() }))
+        let unlock = UnlockModel(
+            gate: gate, onUnlock: { [weak self] in self?.showOpenVault() },
+            onForgottenPassword: { [weak self] in self?.showRecovery() })
+        phase = .locked(unlock)
+        Task { await unlock.refreshBiometrics() }
     }
 
     private func showRecovery() {

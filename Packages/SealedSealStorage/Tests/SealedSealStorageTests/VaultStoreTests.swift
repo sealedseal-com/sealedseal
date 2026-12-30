@@ -120,10 +120,12 @@ import Testing
 
     @Test func newerVaultIsNotTouched() async throws {
         await (try create()).close()
-        try execute("PRAGMA user_version = 2")
-        #expect(throws: StorageError.newerDatabase(version: 2)) { try VaultStore.storedHeader(at: root) }
-        #expect(throws: StorageError.newerDatabase(version: 2)) { try open() }
-        #expect(throws: StorageError.newerDatabase(version: 2)) { try create() }
+        try execute("PRAGMA user_version = \(Schema.version + 1)")
+        #expect(throws: StorageError.newerDatabase(version: Schema.version + 1)) {
+            try VaultStore.storedHeader(at: root)
+        }
+        #expect(throws: StorageError.newerDatabase(version: Schema.version + 1)) { try open() }
+        #expect(throws: StorageError.newerDatabase(version: Schema.version + 1)) { try create() }
     }
 
     @Test func wrongKeyIsReported() async throws {
@@ -141,7 +143,7 @@ import Testing
         for name in ["a", "b"] { _ = try await store.createFolder(named: name, in: nil) }
         await store.close()
         let newer = Data([2]) + Data(count: 100)
-        try execute("INSERT INTO entries VALUES (?, ?)", [.text("newer"), .blob(newer)])
+        try execute("INSERT INTO entries (record_name, sealed) VALUES (?, ?)", [.text("newer"), .blob(newer)])
 
         #expect(throws: StorageError.wrongVaultKey) {
             try VaultStore.open(at: root, vaultKey: VaultKey(), configuration: Self.configuration)
@@ -180,8 +182,10 @@ import Testing
             try Data([1]).write(to: url.appending(path: "0"))
             try Data([1]).write(to: url.appending(path: "1"))
         }
-        try execute("INSERT INTO contents VALUES (?, 2, 0, 1)", [.text(known.hex)])
-        try execute("INSERT INTO chunks VALUES (?, 0, 1)", [.text(known.hex)])
+        try execute(
+            "INSERT INTO contents (file_id, chunk_count, uploaded, last_use) VALUES (?, 2, 0, 1)",
+            [.text(known.hex)])
+        try execute("INSERT INTO chunks (file_id, idx, size) VALUES (?, 0, 1)", [.text(known.hex)])
 
         await (try open()).close()
         let fileSystem = PosixFileSystem()

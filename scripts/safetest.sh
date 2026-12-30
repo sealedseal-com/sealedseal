@@ -31,3 +31,16 @@ while kill -0 "$ROOT" 2>/dev/null; do
   sleep 1
 done
 wait "$ROOT"
+STATUS=$?
+[ "$STATUS" -eq 0 ] && exit 0
+echo "safetest: exit status $STATUS" >&2
+# "swift test" ends with 1 and does not say that the test process was killed. The system kills a process that it takes
+# for suspended during a coordinated read and leaves no crash report, only this trace.
+if [ "$1 $2" = "swift test" ]; then
+  KILLED=$(/usr/bin/log show --last 2m --style compact --predicate \
+    "process == \"filecoordinationd\" AND eventMessage CONTAINS \"observed suspension of client\"" 2>/dev/null |
+    grep -oE "client with [0-9]+" | grep -oE "[0-9]+" | sort -u | paste -sd" " -)
+  [ -n "$KILLED" ] && echo "safetest: in the last 2 minutes the system took these processes for suspended during" \
+    "a coordinated file access and probably killed them: $KILLED" >&2
+fi
+exit "$STATUS"

@@ -7,6 +7,7 @@ import SwiftUI
 public final class PhoneLockMonitor: NSObject {
     private let model: AppModel
     private let backgroundLock: BackgroundLock
+    private let backgroundImport = BackgroundImport(time: BackgroundWork(name: "Importing files"))
     private let activityMonitor: PhoneActivityMonitor
     private var isStarted = false
     /// Alerts and sheets lie above the cover in `RootView`, so there is one more window above them.
@@ -15,14 +16,17 @@ public final class PhoneLockMonitor: NSObject {
     public init(model: AppModel, backgroundLock: BackgroundLock) {
         self.model = model
         self.backgroundLock = backgroundLock
-        activityMonitor = PhoneActivityMonitor { [weak model] in model?.autoLock?.registerActivity() }
+        activityMonitor = PhoneActivityMonitor { [weak model] in model?.registerActivity() }
         super.init()
+        model.backgroundImport = backgroundImport
         model.autoLock = AutoLock { [weak self] in self?.lockAfterInactivity() }
     }
 
     public func start() {
         guard !isStarted else { return }
         isStarted = true
+        // Until the first window is active; the system would refuse a prompt for Face ID before that.
+        model.isCovered = true
         activityMonitor.start()
         for (name, selector) in [
             (UIScene.willDeactivateNotification, #selector(deactivate)),
@@ -46,16 +50,20 @@ public final class PhoneLockMonitor: NSObject {
     /// The system takes the picture for the app switcher after this returns.
     @objc private func enterBackground(_ notification: Notification) {
         showCover(in: notification.object as? UIWindowScene)
+        // First, because the lock ends an import, which then still needs time to remove what it stored.
+        backgroundImport.sceneChanged(to: .background)
         keepRunning(until: backgroundLock.sceneChanged(to: .background))
     }
 
     /// The first chance to lock after a suspension. The cover is still shown.
     @objc private func enterForeground(_ notification: Notification) {
+        backgroundImport.sceneChanged(to: .inactive)
         keepRunning(until: backgroundLock.sceneChanged(to: .inactive))
         closeSheetsOfLockedVault(in: notification.object as? UIWindowScene)
     }
 
     @objc private func activate(_ notification: Notification) {
+        backgroundImport.sceneChanged(to: .active)
         keepRunning(until: backgroundLock.sceneChanged(to: .active))
         closeSheetsOfLockedVault(in: notification.object as? UIWindowScene)
         cover?.isHidden = true
@@ -75,8 +83,8 @@ public final class PhoneLockMonitor: NSObject {
     /// only for a short time, usually long enough to find out that the device was locked.
     private func keepRunning(until locking: Task<Void, Never>?) {
         guard let locking else { return }
-        let work = BackgroundWork()
-        work.begin()
+        let work = BackgroundWork(name: "Locking the vault")
+        work.begin { work.end() }
         Task {
             await locking.value
             work.end()
@@ -105,15 +113,25 @@ public final class PhoneLockMonitor: NSObject {
     }
 }
 
-/// Time the system gives the app after it went to the background.
 @MainActor
-private final class BackgroundWork {
+private final class BackgroundWork: BackgroundTime {
+    private let name: String
     private var id = UIBackgroundTaskIdentifier.invalid
 
-    func begin() {
-        id = UIApplication.shared.beginBackgroundTask(withName: "Locking the vault") { [weak self] in
-            MainActor.assumeIsolated { self?.end() }
+    init(name: String) {
+        self.name = name
+    }
+
+    var remaining: Duration {
+        // In the foreground it is the greatest number, which `Duration` cannot hold.
+        .seconds(min(UIApplication.shared.backgroundTimeRemaining, 3600))
+    }
+
+    func begin(onExpiration: @escaping @MainActor () -> Void) {
+        id = UIApplication.shared.beginBackgroundTask(withName: name) {
+            MainActor.assumeIsolated { onExpiration() }
         }
+        if id == .invalid { onExpiration() }
     }
 
     func end() {

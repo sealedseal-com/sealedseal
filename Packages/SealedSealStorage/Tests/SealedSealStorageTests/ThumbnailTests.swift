@@ -211,29 +211,38 @@ import Testing
     }
 
     #if os(macOS)
-    /// In a process of its own, because it counts what the whole process writes, also into a memory-mapped file.
+    /// The only exception is the first video a process renders: on macOS 26 the system then stores its compiled programs
+    /// for the graphics chip. They are the same to the byte for different videos. Here it is an unrelated black video, so
+    /// everything written for the real one after it is found.
     @Test func renderingWritesNoFiles() async throws {
-        let sources = [
+        let page = CGRect(x: 0, y: 0, width: 600, height: 800)
+        let paths = [
             try makeSource("a.jpg", TestMedia.photo(width: 4000, height: 3000)),
+            try makeSource("a.pdf", TestMedia.pdf(mediaBox: page, cropBox: page)),
+            try makeSource("black.mov", await TestMedia.movie(seconds: 2, isBlack: true)),
             try makeSource("a.mov", await TestMedia.movie(seconds: 2)),
-            try makeSource(
-                "a.pdf",
-                TestMedia.pdf(
-                    mediaBox: CGRect(x: 0, y: 0, width: 600, height: 800),
-                    cropBox: CGRect(x: 0, y: 0, width: 600, height: 800))),
-        ]
-        let paths = sources.map(\.path)
-        await #expect(processExitsWith: .success) { [paths = paths as [String]] in
-            let before = try writtenBytes()
-            for (path, kind) in zip(paths, [EntryKind.photo, .video, .pdf]) {
-                let source = URL(filePath: path)
-                let data = await SystemThumbnailRenderer().render(source, named: source.lastPathComponent, kind: kind)
-                #expect(data != nil)
+        ].map(\.path)
+        // In a process of its own, because the system counts what the whole process writes.
+        let result = try await #require(
+            processExitsWith: .success, observing: [\.standardErrorContent]
+        ) { [paths = paths as [String]] in
+            try await RenderingWrites.report(rendering: paths)
+        }
+        let all = RenderingWrites.all(in: result.standardErrorContent)
+        #expect(all.map(\.source) == ["a.jpg", "a.pdf", "black.mov", "a.mov", RenderingWrites.control])
+        for writes in all {
+            switch writes.source {
+            case RenderingWrites.control:
+                #expect(writes.bytes > 0)
+            case "black.mov" where writes.bytes > 0:
+                // The number is there when another process uses the same files.
+                let programs = /C\/com\.apple\.metal\/[0-9_]+\/(libraries|functions)[0-9]*\.(list|data)/
+                let isExpected =
+                    !writes.files.isEmpty && writes.files.allSatisfy { $0.path.wholeMatch(of: programs) != nil }
+                #expect(isExpected, "Written: \(writes)")
+            default:
+                #expect(writes.bytes == 0, "Written: \(writes)")
             }
-            #expect(try writtenBytes() == before)
-            // Proves that a write would be counted.
-            try Data(count: 10_000).write(to: URL(filePath: paths[0] + ".copy"))
-            #expect(try writtenBytes() > before)
         }
     }
     #endif
@@ -262,16 +271,3 @@ struct FakeRenderer: ThumbnailRendering {
 
     func render(_ source: URL, named name: String, kind: EntryKind) async -> Data? { await image() }
 }
-
-#if os(macOS)
-private func writtenBytes() throws -> UInt64 {
-    var info = rusage_info_v4()
-    let result = withUnsafeMutablePointer(to: &info) { pointer in
-        pointer.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
-            proc_pid_rusage(getpid(), RUSAGE_INFO_V4, $0)
-        }
-    }
-    try #require(result == 0)
-    return info.ri_logical_writes
-}
-#endif

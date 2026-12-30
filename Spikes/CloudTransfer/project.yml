@@ -1,6 +1,6 @@
 # Throwaway prototype of phase 0, see docs/spikes/cloud-transfer.md.
-# The .xcodeproj, Info.plist and entitlements are generated and never committed. The team, bundle ID and container
-# come from Config/Signing.local.xcconfig, which is not committed either.
+# The .xcodeproj, Info.plist and entitlements are generated and never committed. The bundle ID and the container are in
+# Config/Base.xcconfig, the team comes from Config/Local.xcconfig in the root of the repository, which git ignores.
 name: CloudTransfer
 options:
   deploymentTarget:
@@ -28,6 +28,8 @@ targetTemplates:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(SPIKE_BUNDLE_ID)
+        # XcodeGen would sign the Mac app ad hoc, and that has no access to CloudKit.
+        CODE_SIGN_IDENTITY: Apple Development
 targets:
   CloudTransfer-iOS:
     templates: [App]
@@ -40,6 +42,7 @@ targets:
       properties:
         CFBundleDisplayName: Cloud Spike
         CloudContainer: $(CLOUD_CONTAINER)
+        SigningTeam: $(DEVELOPMENT_TEAM)
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
@@ -61,6 +64,7 @@ targets:
       properties:
         CFBundleDisplayName: Cloud Spike
         CloudContainer: $(CLOUD_CONTAINER)
+        SigningTeam: $(DEVELOPMENT_TEAM)
     entitlements:
       path: Generated/macOS.entitlements
       properties:
