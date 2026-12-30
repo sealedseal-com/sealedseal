@@ -80,6 +80,10 @@ actor SlowVaultService: VaultService {
         return key
     }
     func needsNewRecoveryKey() async throws -> Bool { try await vault.needsNewRecoveryKey() }
+    func biometricStatus() async throws -> BiometricStatus { try await vault.biometricStatus() }
+    func turnOnBiometrics(password: String) async throws { try await vault.turnOnBiometrics(password: password) }
+    func turnOffBiometrics() async throws { try await vault.turnOffBiometrics() }
+    func unlockWithBiometrics(reason: String) async throws { try await vault.unlockWithBiometrics(reason: reason) }
     func lock() async {
         if isHoldingLocks { await withCheckedContinuation { lockWaiters.append($0) } }
         await vault.lock()
@@ -96,7 +100,7 @@ actor SlowVaultService: VaultService {
     func rename(_ id: FileID, to name: String) throws -> CatalogEntry { throw VaultError.locked }
     func move(_ id: FileID, into parent: FileID?) throws -> CatalogEntry { throw VaultError.locked }
     func importFile(
-        at source: URL, into parent: FileID?, progress: @escaping @Sendable (Double) -> Void
+        at source: URL, into parent: FileID?, progress: @escaping @Sendable (ImportStep) -> Void
     ) throws -> CatalogEntry { throw VaultError.locked }
     func export(_ id: FileID, to target: URL) throws { throw VaultError.locked }
     func moveToTrash(_ id: FileID) throws { throw VaultError.locked }

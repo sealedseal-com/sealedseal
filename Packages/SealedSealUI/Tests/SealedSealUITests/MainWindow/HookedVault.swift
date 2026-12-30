@@ -18,7 +18,7 @@ actor HookedVault: VaultService {
     }
 
     func importFile(
-        at source: URL, into parent: FileID?, progress: @escaping @Sendable (Double) -> Void
+        at source: URL, into parent: FileID?, progress: @escaping @Sendable (ImportStep) -> Void
     ) async throws -> CatalogEntry {
         importCount += 1
         await beforeImport?(importCount)
@@ -40,6 +40,10 @@ actor HookedVault: VaultService {
         try await vault.replaceRecoveryKey(password: password)
     }
     func needsNewRecoveryKey() async throws -> Bool { try await vault.needsNewRecoveryKey() }
+    func biometricStatus() async throws -> BiometricStatus { try await vault.biometricStatus() }
+    func turnOnBiometrics(password: String) async throws { try await vault.turnOnBiometrics(password: password) }
+    func turnOffBiometrics() async throws { try await vault.turnOffBiometrics() }
+    func unlockWithBiometrics(reason: String) async throws { try await vault.unlockWithBiometrics(reason: reason) }
     func lock() async { await vault.lock() }
     func item(_ id: FileID) async throws -> CatalogEntry { try await vault.item(id) }
     func children(of folder: FileID?) async throws -> [CatalogEntry] { try await vault.children(of: folder) }

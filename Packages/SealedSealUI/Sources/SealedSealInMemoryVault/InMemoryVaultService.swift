@@ -6,7 +6,8 @@ import SealedSealUI
 /// It follows the rules of the storage plan, so that view models tested against it work with the real vault.
 public actor InMemoryVaultService: VaultService {
     public enum Operation: Hashable, Sendable {
-        case vaultExists, createVault, unlock, changeKeys, children, change, importFile, export, trash, openContent,
+        case vaultExists, createVault, unlock, biometrics, changeKeys, children, change, importFile, export, trash,
+            openContent,
             read
     }
 
@@ -23,6 +24,11 @@ public actor InMemoryVaultService: VaultService {
     private var damagedChunks: [FileID: Set<Int>] = [:]
     private var statuses: [FileID: ItemStatus] = [:]
     private var failures: [Operation: VaultError] = [:]
+    private var biometrics = BiometricStatus.unavailable
+    private var isHoldingPrompts = false
+    private var promptWaiters: [CheckedContinuation<Void, Never>] = []
+    /// How many prompts have appeared.
+    public private(set) var promptCount = 0
 
     /// With `password` the vault already exists and is locked.
     public init(
@@ -53,6 +59,16 @@ public actor InMemoryVaultService: VaultService {
 
     /// No recovery key opens the vault until it is replaced.
     public func damageRecoveryPart() { isRecoveryPartDamaged = true }
+
+    public func setBiometrics(_ status: BiometricStatus) { biometrics = status }
+
+    /// Prompts stay open until `answerPrompts` or a lock. Set a failure of `.biometrics` for another answer than success.
+    public func holdPrompts() { isHoldingPrompts = true }
+
+    public func answerPrompts() {
+        isHoldingPrompts = false
+        closePrompts()
+    }
 
     public func currentRecoveryKey() -> RecoveryKeyCode? { recoveryKey }
 
@@ -91,6 +107,7 @@ public actor InMemoryVaultService: VaultService {
         guard let expected = self.password else { throw VaultError.vaultNotFound }
         guard password == expected else { throw VaultError.wrongPassword }
         isUnlocked = true
+        forgetLostKey()
     }
 
     public func unlock(recoveryKey: RecoveryKeyCode, newPassword: String) throws {
@@ -100,11 +117,13 @@ public actor InMemoryVaultService: VaultService {
         guard recoveryKey == self.recoveryKey else { throw VaultError.wrongRecoveryKey }
         password = newPassword
         isUnlocked = true
+        forgetLostKey()
     }
 
     public func lock() {
         isUnlocked = false
         session += 1
+        closePrompts()
     }
 
     // MARK: Keys
@@ -131,6 +150,49 @@ public actor InMemoryVaultService: VaultService {
         try checkUnlocked()
         guard password == self.password else { throw VaultError.wrongPassword }
         try failIfAsked(.changeKeys)
+    }
+
+    // MARK: Biometrics
+
+    public func biometricStatus() -> BiometricStatus { biometrics }
+
+    public func turnOnBiometrics(password: String) throws {
+        try checkKeyChange(password: password)
+        guard biometrics.method != nil, biometrics.isReady else { throw VaultError.biometricsUnavailable }
+        setBiometricKey(.on)
+    }
+
+    public func turnOffBiometrics() throws {
+        try checkUnlocked()
+        try failIfAsked(.changeKeys)
+        setBiometricKey(.off)
+    }
+
+    public func unlockWithBiometrics(reason: String) async throws {
+        if case .lost(let loss) = biometrics.key { throw VaultError.biometricKeyLost(loss) }
+        guard biometrics.canUnlock else { throw VaultError.biometricsUnavailable }
+        promptCount += 1
+        let startedIn = session
+        if isHoldingPrompts { await withCheckedContinuation { promptWaiters.append($0) } }
+        guard session == startedIn else { throw VaultError.locked }
+        do { try failIfAsked(.biometrics) } catch VaultError.biometricKeyLost(let loss) {
+            setBiometricKey(.lost(loss))
+            throw VaultError.biometricKeyLost(loss)
+        }
+        isUnlocked = true
+    }
+
+    private func setBiometricKey(_ key: BiometricStatus.Key) {
+        biometrics = BiometricStatus(method: biometrics.method, isReady: biometrics.isReady, key: key)
+    }
+
+    private func forgetLostKey() {
+        if case .lost = biometrics.key { setBiometricKey(.off) }
+    }
+
+    private func closePrompts() {
+        promptWaiters.forEach { $0.resume() }
+        promptWaiters = []
     }
 
     // MARK: Browsing
@@ -197,7 +259,7 @@ public actor InMemoryVaultService: VaultService {
     }
 
     public func importFile(
-        at source: URL, into parent: FileID?, progress: @escaping @Sendable (Double) -> Void
+        at source: URL, into parent: FileID?, progress: @escaping @Sendable (ImportStep) -> Void
     ) async throws -> CatalogEntry {
         try checkUnlocked()
         try checkFolder(parent)
@@ -207,6 +269,7 @@ public actor InMemoryVaultService: VaultService {
         }
         let values = try? source.resourceValues(forKeys: [.isRegularFileKey])
         guard values?.isRegularFile != false else { throw VaultError.notARegularFile }
+        progress(.encrypting(0))
         guard let content = try? Data(contentsOf: source) else { throw VaultError.sourceUnreadable }
         for step in 1...4 {
             // Lets other calls run in between, as a real import does.
@@ -214,7 +277,7 @@ public actor InMemoryVaultService: VaultService {
             try Task.checkCancellation()
             guard session == startedIn else { throw VaultError.locked }
             if step == 3 { try failIfAsked(.importFile) }
-            progress(Double(step) / 4)
+            progress(.encrypting(Double(step) / 4))
         }
         return try addFile(named: source.lastPathComponent, content: content, into: parent)
     }

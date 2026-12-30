@@ -26,17 +26,26 @@ public final class AppModel {
     public let service: any VaultService
     /// The part of the settings about the password and the recovery key.
     public let keys: KeySettingsModel
+    /// Locks after inactivity; the app sets it when it starts. Call its `registerActivity` for a use of the app that is
+    /// not an event of the system.
+    public var autoLock: AutoLock?
 
     let sharing: SharingGuard
     private let gate: VaultGate
+    private let clipboard: RecoveryKeyClipboard
 
     /// Create it before the first window, so that no change of the sharing is missed.
-    public init(service: any VaultService, sharingSource: any SharingSource) {
+    public convenience init(service: any VaultService, sharingSource: any SharingSource) {
+        self.init(service: service, sharingSource: sharingSource, clipboard: RecoveryKeyClipboard())
+    }
+
+    init(service: any VaultService, sharingSource: any SharingSource, clipboard: RecoveryKeyClipboard) {
         self.service = service
+        self.clipboard = clipboard
         let sharing = SharingGuard(source: sharingSource)
         self.sharing = sharing
         gate = VaultGate(service: service) { sharing.refresh() }
-        keys = KeySettingsModel(service: service)
+        keys = KeySettingsModel(service: service, clipboard: clipboard)
         sharing.start { [weak self] in self?.beginLocking() }
     }
 
@@ -104,7 +113,8 @@ public final class AppModel {
     }
 
     private func showRecoveryKey(_ key: RecoveryKeyCode) {
-        phase = .recoveryKey(RecoveryKeyModel(key: key) { [weak self] in self?.showOpenVault() })
+        phase = .recoveryKey(
+            RecoveryKeyModel(key: key, clipboard: clipboard) { [weak self] in self?.showOpenVault() })
     }
 
     /// The one step into the unlocked vault. After a lock that came meanwhile it asks for the password.
@@ -116,6 +126,8 @@ public final class AppModel {
                 service: service, onOpenFile: { [weak self] in self?.openViewer(for: $0) },
                 onLocked: { [weak self] in self?.beginLocking() }))
         keys.vaultDidOpen()
+        // The vault can be opened without an event that counts as activity, for example with VoiceOver.
+        autoLock?.registerActivity()
     }
 
     private func openViewer(for entry: CatalogEntry) {

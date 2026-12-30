@@ -1,5 +1,5 @@
 #if os(macOS)
-import CoreGraphics
+import AppKit
 import SealedSealInMemoryVault
 import Testing
 
@@ -25,6 +25,18 @@ struct SetupScreenRenderings {
         recoveryKey.isWrittenDown = true
         recoveryKey.confirm()
         try await OffscreenRenderer.render(view, named: "4-unlocked")
+    }
+
+    /// In the smallest window, with the message about the copy.
+    @Test func copiedRecoveryKey() async throws {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        let key = try #require(RecoveryKeyCode(rawBytes: Data(0..<32)))
+        let clipboard = RecoveryKeyClipboard(pasteboard: pasteboard, center: NotificationCenter())
+        let recoveryKey = RecoveryKeyModel(key: key, clipboard: clipboard) {}
+        let size = CGSize(width: 860, height: 720)
+        recoveryKey.copy()
+        try await OffscreenRenderer.render(RecoveryKeyView(model: recoveryKey), named: "7-copied", size: size)
     }
 
     @Test func unlockScreens() async throws {

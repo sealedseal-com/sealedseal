@@ -150,7 +150,7 @@ Below, "Run: `<Suite>`" means the first command.
 public enum StorageError: Error, Equatable {
     case vaultNotFound, vaultAlreadyExists, wrongVaultKey, closed
     case newerDatabase(version: Int), database(code: Int32), io(errno: Int32), diskFull
-    case unsupportedType, notARegularFile, sourceUnreadable, sourceChanged
+    case unsupportedType, notARegularFile, sourceUnreadable, sourceDownloadFailed, sourceChanged
     case itemNotFound, notAFolder, invalidName, wouldCreateCycle
     case contentNotLocal(chunks: [Int]), contentDamaged(chunk: Int)
     case pinnedByFolder(FileID)
@@ -416,14 +416,14 @@ Rules:
 **Interfaces:**
 - Consumes: `FileSealer.seal(contentsOf:emit:)`, `ChunkCipher`, `CatalogCipher.kind(forFilename:)`, `ChunkStore`, `VaultStore.save`
 - Produces:
-  - `public func importFile(at source: URL, named name: String? = nil, into parent: FileID? = nil, progress: @escaping @Sendable (_ sealedBytes: Int64) -> Void = { _ in }) async throws -> CatalogEntry` (`name` for pictures from Photos, otherwise the file name)
+  - `public func importFile(at source: URL, named name: String? = nil, into parent: FileID? = nil, progress: @escaping @Sendable (_ sealedBytes: Int64) -> Void = { _ in }, phase: @escaping @Sendable (ImportPhase) -> Void = { _ in }) async throws -> CatalogEntry` (`phase` for a source that is only in the cloud, issue #79; `name` for pictures from Photos, otherwise the file name)
   - `struct PreparedImport: Sendable { let id: FileID; let name: String; let kind: EntryKind; let layout: ChunkLayout; let chunkSizes: [Int]; let staging: StagingArea }`
 
 Order of steps; it is what makes an interruption safe:
 
-1. Check the name, the type (`.unsupportedType`), the parent, that the source is a regular file (`.notARegularFile`; also refuses a directory called `x.pdf`) and the free space: source size plus 29 bytes per chunk, otherwise `.diskFull`. Nothing has been written yet.
+1. Check the name, the type (`.unsupportedType`), the parent, that the source is a regular file (`.notARegularFile`; also refuses a directory called `x.pdf`) and the free space: source size plus 29 bytes per chunk, otherwise `.diskFull`. Nothing has been written yet. A source that is only in the cloud is downloaded first, and its state is taken only after that (issue #79, see [local-storage.md](../../local-storage.md)).
 2. Create the staging directory in a transaction.
-3. Outside the actor, seal the source into staging. Before each chunk check `Task.checkCancellation()` and `session.check()`. Afterwards compare the size and modification time of the source with those before reading; a difference is `.sourceChanged`.
+3. Outside the actor, read the original date (issue #70, see [local-storage.md](../../local-storage.md)) and seal the source into staging. Before each chunk check `Task.checkCancellation()` and `session.check()`. Afterwards compare the size and modification time of the source with those before reading; a difference is `.sourceChanged`.
 4. Back in the actor, in one `save` transaction: check the parent again, `adopt` the staging directory, insert `contents` (`uploaded` 0), all `chunks`, the entry with `availableName`, and outbox rows for the entry and the content.
 5. Return after the commit. Only now may the app offer to delete the original.
 
@@ -768,7 +768,7 @@ To settle in later phases: on iOS a process suspended while it holds a file lock
 
 ## Questions for the owner
 
-The specification does not determine these points. The tasks are written according to the recommendations so that work can be planned; only question 9 is decided. The last column says what a different answer changes.
+The specification does not determine these points. The tasks are written according to the recommendations so that work can be planned; only questions 9 and 11 are decided. The last column says what a different answer changes.
 
 | # | Question | Recommendation | Affects |
 | --- | --- | --- | --- |
@@ -782,7 +782,7 @@ The specification does not determine these points. The tasks are written accordi
 | 8 | Should the local vault be part of iCloud device backups and Time Machine? | No: iCloud already holds it, and a backup would count against the quota twice. A file not uploaded yet is then only on that device. | Task 4 (one setting) |
 | 9 | Is the thumbnail format in Task 9 approved? It adds a new format string. | **Decided by the owner on 30 December 2026: yes.** It copies the scheme of catalog entries (issue #82). | Task 9 |
 | 10 | Is it acceptable that bookkeeping on the disk is not encrypted (sizes, counts, pins, order of last use, all under random identifiers)? | Yes; it is close to what Apple can see. Hiding it would need an encrypted database, a new dependency. | Task 1 |
-| 11 | Should the vault remember the original date of a photo or document? The entry of phase 1 has only the time of adding and of the last change. | Decide before real vaults exist; the recommendation is to add an optional field to the entry in phase 1, because photos are often looked up by date. | Issue #4 (phase 1), Tasks 4 and 5 |
+| 11 | Should the vault remember the original date of a photo or document? The entry of phase 1 has only the time of adding and of the last change. | **Decided by the owner on 30 December 2026: yes.** The entry has the optional `originalDate`, filled by the import (issue #70). | Issue #70, Task 5 |
 
 ## What this plan does not cover
 

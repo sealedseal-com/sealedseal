@@ -41,13 +41,25 @@ The folder tree is not in the database. It is built in memory from the decrypted
 
 ### Import
 
-1. The name, type, target folder and free space are checked, and a locked staging directory is created.
-2. The source is read by chunks. Each one is sealed in memory and written to staging. The source is only ever read.
-3. The size, date and identity of the source are compared with the state before reading. If anything differs, the import fails.
-4. In one transaction the staging directory is flushed and moved to `chunks`, the move is flushed, and the rows in `entries`, `contents`, `chunks` and `outbox` are written.
-5. After the commit the entry is added to the tree in memory and the import reports success. Only now may the original be deleted.
+1. The name, type and target folder are checked. For a source that is only in the cloud, so is the free space, including the space for its download when it is on the volume of the vault.
+2. A coordinated read of the source begins (`NSFileCoordinator`) and lasts until the import ends, so programs that coordinate their writes wait. A source that is only in the cloud is downloaded first, see below. Cancelling the import or closing the vault ends the waiting.
+3. The state of the source (size, date and identity) is remembered, only now because a download changes it. If the source was moved or replaced while waiting, the import fails. The free space is checked and a locked staging directory is created.
+4. The original date is read from the source, see below. Missing or damaged metadata never stop the import.
+5. The source is read by chunks. Each one is sealed in memory and written to staging. The source is only ever read.
+6. The state of the source is compared with the remembered one. If anything differs, the import fails.
+7. In one transaction the staging directory is flushed and moved to `chunks`, the move is flushed, and the rows in `entries`, `contents`, `chunks` and `outbox` are written.
+8. After the commit the entry is added to the tree in memory and the import reports success. Only now may the original be deleted.
 
 An error, a cancellation or closing the vault before the commit adds nothing.
+
+A file in a folder of a cloud service (OneDrive, iCloud Drive, Dropbox and others) may be only in the cloud. The app itself writes no readable copy of it. The download is made by the service, into its own folder and as if the user opened the file, so the readable file then stays there until the user or the service removes it. On the Mac the import shows how far the download is if the service publishes it to other programs.
+
+The original date (`originalDate` of the entry) is the first available of:
+
+1. The date in the file. Photo: EXIF `DateTimeOriginal` with `OffsetTimeOriginal`. Video: the creation date in its metadata. PDF: its creation date. A photo or PDF without an offset is taken to be in the current time zone of the device.
+2. The modification date of the source file, always used for a text.
+
+A date in the file is ignored if it cannot be read, does not exist in the calendar, is before the year 1800 or more than a day in the future, or is within a day of zero in QuickTime (1904) or Unix (1970), which programs write for an unknown date. The system frameworks read the source in place and only the parts they need, and a video is not allowed to refer to other files or servers.
 
 ### Release and the cache limit
 

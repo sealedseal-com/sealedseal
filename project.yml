@@ -15,8 +15,9 @@ configFiles:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "0.1.0"
-    CURRENT_PROJECT_VERSION: "1"
+    # The version is one whole number, raised by one before each build that is handed out.
+    MARKETING_VERSION: "2"
+    CURRENT_PROJECT_VERSION: "$(MARKETING_VERSION)"
 
 packages:
   SealedSealUI:

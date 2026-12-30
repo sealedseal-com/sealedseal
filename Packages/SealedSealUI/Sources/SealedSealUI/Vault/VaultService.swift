@@ -6,7 +6,7 @@ import SealedSealCore
 /// Implementations do their work outside the main actor, so every method may be called from it.
 /// Methods throw `VaultError`. Only `importFile` can be cancelled: it then throws `CancellationError`. The other
 /// methods ignore the cancellation of the calling task, so a change either happens or throws a `VaultError`.
-/// Everything except `vaultExists`, `createVault`, both `unlock` methods and `lock` throws `VaultError.locked`
+/// Everything except `vaultExists`, `createVault`, the `unlock` methods, `biometricStatus` and `lock` throws `VaultError.locked`
 /// while the vault is locked. A folder of `nil` is the top level of the vault.
 public protocol VaultService: Sendable {
     // MARK: Setup and lock
@@ -20,7 +20,8 @@ public protocol VaultService: Sendable {
     /// Unlocks the vault and replaces the forgotten password. When this fails, the vault stays locked and
     /// the old password valid. The recovery key does not change.
     func unlock(recoveryKey: RecoveryKeyCode, newPassword: String) async throws
-    /// Wipes keys from memory. Open readers and a running import end with `VaultError.locked`.
+    /// Wipes keys from memory. Open readers and a running import end with `VaultError.locked`. Closes a prompt for
+    /// biometrics; its answer is dropped.
     func lock() async
 
     // MARK: Keys
@@ -35,6 +36,19 @@ public protocol VaultService: Sendable {
     func replaceRecoveryKey(password: String) async throws -> RecoveryKeyCode
     /// Whether the stored recovery part is visibly damaged, so that no recovery key opens the vault.
     func needsNewRecoveryKey() async throws -> Bool
+
+    // MARK: Biometrics
+
+    /// Whether this device can open the vault with biometrics. Never shows a prompt.
+    func biometricStatus() async throws -> BiometricStatus
+    /// Keeps a copy of the key of the unlocked vault on this device, readable only after the user is recognized. The
+    /// password is checked first; a wrong one is `.wrongPassword` and nothing is stored.
+    func turnOnBiometrics(password: String) async throws
+    /// Deletes the copy of the key.
+    func turnOffBiometrics() async throws
+    /// Shows a prompt with `reason` and unlocks the vault. Throws `.biometricKeyLost` when it cannot work any more; the
+    /// status then stays lost until the vault is unlocked with the password or the recovery key.
+    func unlockWithBiometrics(reason: String) async throws
 
     // MARK: Browsing
 
@@ -56,9 +70,11 @@ public protocol VaultService: Sendable {
     /// On any error nothing is left in the vault. A name already used in the folder gets a number.
     ///
     /// The caller holds the access to a security-scoped `source` for the whole call.
-    /// `progress` gets the finished part from 0 to 1, never falling, on any thread.
+    /// A `source` that is only in the cloud is downloaded first by the service it belongs to.
+    /// `progress` is called on any thread. It gets `.encrypting(0)` once the file is on the device; a successful import
+    /// stored the file exactly as it is during this call.
     func importFile(
-        at source: URL, into parent: FileID?, progress: @escaping @Sendable (Double) -> Void
+        at source: URL, into parent: FileID?, progress: @escaping @Sendable (ImportStep) -> Void
     ) async throws -> CatalogEntry
     /// Writes the readable content of one file to `target`, which it replaces. A folder is `.itemNotFound`.
     func export(_ id: FileID, to target: URL) async throws
@@ -77,6 +93,14 @@ public protocol VaultService: Sendable {
 
     /// Opens a file for reading. A folder is `.itemNotFound`.
     func openContent(_ id: FileID) async throws -> any ContentReader
+}
+
+/// What an import of a file is doing.
+public enum ImportStep: Sendable, Equatable {
+    /// The file is only in the cloud and is being downloaded. The finished part is from 0 to 1, `nil` if not known.
+    case downloading(Double?)
+    /// The finished part from 0 to 1, never falling.
+    case encrypting(Double)
 }
 
 /// Random access to the content of one file, decrypted only into memory. Release it when the viewer closes.
