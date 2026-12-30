@@ -208,7 +208,8 @@ public enum ItemState: Sendable, Equatable {
     case downloading(percent: Int)
     /// These three are also safely in iCloud.
     case onDevice
-    case partial
+    /// The share by size, from 1 to 99.
+    case partial(percent: Int)
     case inCloudOnly
 }
 

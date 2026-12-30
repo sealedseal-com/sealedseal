@@ -1,5 +1,6 @@
 import Foundation
 import SealedSealCore
+import Synchronization
 import Testing
 
 @testable import SealedSealStorage
@@ -104,6 +105,30 @@ import Testing
             try await Task.sleep(for: .milliseconds(10))
         }
         #expect(try await store.status(of: files[0].id).state == .inCloudOnly)
+    }
+
+    /// Nobody asked for it, so the interface has to be told. Nothing is said when nothing was removed.
+    @Test func releaseByLimitIsAnnounced() async throws {
+        let store = try open()
+        let files = try await importFiles(["a.jpg", "b.jpg"], to: store)
+        let count = Mutex(0)
+        await store.setOnCacheRelease { count.withLock { $0 += 1 } }
+        try await store.enforceCacheLimit()
+        #expect(count.withLock(\.self) == 0)
+        try await store.setConfiguration(Self.limit(Self.sealedBytes))
+        #expect(try await states(of: files, in: store) == [.inCloudOnly, .onDevice])
+        #expect(count.withLock(\.self) == 1)
+
+        // After the last reader is gone.
+        let (releases, release) = AsyncStream.makeStream(of: Void.self)
+        await store.setOnCacheRelease { release.yield() }
+        var reader: ContentReader? = try await store.openContent(files[1].id)
+        try await store.setConfiguration(Self.limit(0))
+        #expect(try await store.status(of: files[1].id).state == .onDevice)
+        withExtendedLifetime(reader) {}
+        reader = nil
+        for await _ in releases { break }
+        #expect(try await store.status(of: files[1].id).state == .inCloudOnly)
     }
 
     // MARK: Other handles of the same vault
@@ -312,7 +337,7 @@ import Testing
         try await store.pin(files[0].id)
         try await store.release(folder.id)
         #expect(try await states(of: files + outside, in: store) == [.onDevice, .inCloudOnly, .onDevice])
-        #expect(try await store.status(of: folder.id) == ItemStatus(state: .partial, pin: .none))
+        #expect(try await store.status(of: folder.id) == ItemStatus(state: .partial(percent: 50), pin: .none))
     }
 
     // MARK: Release
@@ -349,7 +374,7 @@ import Testing
         let store = try open()
         let file = try await importFiles(["a.jpg"], to: store, length: 5 * TestVault.chunkSize)[0]
         try await loseChunks([0, 2, 4], of: file, in: store)
-        #expect(try await store.status(of: file.id).state == .partial)
+        #expect(try await store.status(of: file.id).state == .partial(percent: 40))
         #expect(try await store.contentToDownload().isEmpty)
         try await store.pin(file.id)
         #expect(try await store.contentToDownload() == [file.id])
@@ -377,7 +402,7 @@ import Testing
         #expect(try await store.status(of: folder.id).state == .onDevice)
         let files = try await importFiles(["a.jpg", "b.jpg"], to: store, into: folder.id)
         try await store.release(files[0].id)
-        #expect(try await store.status(of: folder.id).state == .partial)
+        #expect(try await store.status(of: folder.id).state == .partial(percent: 50))
         try await store.moveToTrash(files[0].id)
         #expect(try await store.status(of: folder.id).state == .onDevice)
         try await store.release(folder.id)

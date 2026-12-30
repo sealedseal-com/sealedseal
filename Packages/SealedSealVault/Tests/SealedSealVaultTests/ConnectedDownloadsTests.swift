@@ -90,6 +90,28 @@ import Testing
         #expect(try Data(contentsOf: target) == content)
     }
 
+    /// The percentage follows the chunks a viewer loads and the cleaning of the cache, and the interface learns of both.
+    @Test func partOnDeviceFollowsReaderAndCache() async throws {
+        let mac = await TestDevice(cloud)
+        _ = try await mac.service.createVault(password: password)
+        try await mac.service.startSync()
+        let video = try await importFile(named: "video.mov", on: mac)
+        let phone = await TestDevice(cloud, isMac: false)
+        try await phone.service.joinVault(password: password)
+        await phone.sync()
+
+        // The chunks have 4, 4 and 1 MB.
+        for (version, offset, percent) in [(1, 8 << 20, 11), (2, 0, 55)] {
+            _ = try await read(video, offset..<offset + 10, on: phone)
+            await phone.waitForState { $0.contentVersion == version }
+            #expect(try await phone.service.status(of: video).state == .partial(percent: percent))
+        }
+
+        try await phone.service.openStore().setConfiguration(.init(cacheLimitBytes: 0, keepEverythingLocal: false))
+        await phone.waitForState { $0.cacheVersion == 1 }
+        #expect(try await phone.service.status(of: video).state == .inCloudOnly)
+    }
+
     /// A Mac keeps everything, a phone only what was opened there.
     @Test(arguments: [true, false]) func joinedDeviceKeepsWhatItShould(isMac: Bool) async throws {
         let first = await TestDevice(cloud)

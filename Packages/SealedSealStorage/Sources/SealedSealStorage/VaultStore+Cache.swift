@@ -223,10 +223,15 @@ extension VaultStore {
     ///
     /// To be called after `SyncStore.confirmContent`; changes made through this vault apply the limit themselves.
     public func enforceCacheLimit() throws {
-        try Self.enforceCacheLimit(
+        let hasReleased = try Self.enforceCacheLimit(
             configuration, in: try openDatabase(), contents: (try catalog(), unreadableEntryCount), chunks: chunks,
             session: session)
+        if hasReleased { onCacheRelease() }
     }
+
+    /// `action` is called when `enforceCacheLimit` has removed content from this device, which may happen after any
+    /// change or after the last reader of a file is gone. It must return at once.
+    public func setOnCacheRelease(_ action: @escaping @Sendable () -> Void) { onCacheRelease = action }
 
     /// For the end of a change that is already stored: a failure must not look like a failure of the change.
     /// The limit is applied again at the next opportunity.
@@ -234,20 +239,24 @@ extension VaultStore {
         try? enforceCacheLimit()
     }
 
-    /// Static, because `open` needs it before the actor exists.
+    /// Static, because `open` needs it before the actor exists. Returns whether anything was released.
+    @discardableResult
     static func enforceCacheLimit(
         _ configuration: StorageConfiguration, in database: Database,
         contents: (index: CatalogIndex, unreadableCount: Int), chunks: ChunkStore, session: Session
-    ) throws {
-        try finishReleases(configuration, in: database, contents: contents, chunks: chunks, session: session)
-        guard !configuration.keepEverythingLocal, let handleLock = session.handleLock else { return }
+    ) throws -> Bool {
+        let hasFinished = try finishReleases(
+            configuration, in: database, contents: contents, chunks: chunks, session: session)
+        guard !configuration.keepEverythingLocal, let handleLock = session.handleLock else { return hasFinished }
         // Usually everything fits, which can be told without the write lock and the pins.
         let uploaded = try database.rows(
             """
             SELECT COALESCE(SUM(size), 0) FROM chunks JOIN contents USING (file_id)
             WHERE contents.uploaded = 1 AND checked = 1
             """)
-        guard case .int(let bytes)? = uploaded.first?.first, bytes > configuration.cacheLimitBytes else { return }
+        guard case .int(let bytes)? = uploaded.first?.first, bytes > configuration.cacheLimitBytes else {
+            return hasFinished
+        }
 
         // The files are removed after the exclusive lock ends. A handle opened in between does not know these chunks any
         // more: it removes the files itself, and chunks it then downloads have rows again, which `removeFiles` respects.
@@ -269,18 +278,20 @@ extension VaultStore {
         }
         let released = try database.transaction { try handleLock.whileAlone(release) ?? [] }
         removeFiles(of: released, in: database, chunks: chunks)
+        return hasFinished || !released.isEmpty
     }
 
     /// What `release` could not remove at once. A file that has been pinned since, also by a folder, stays.
+    /// Returns whether anything was released.
     private static func finishReleases(
         _ configuration: StorageConfiguration, in database: Database,
         contents: (index: CatalogIndex, unreadableCount: Int), chunks: ChunkStore, session: Session
-    ) throws {
+    ) throws -> Bool {
         try cancelPinnedReleases(configuration, in: database, catalog: contents.index)
         let ready = "release_when_uploaded = 1 AND uploaded = 1 AND checked = 1"
         guard !configuration.keepEverythingLocal, let handleLock = session.handleLock,
             try !database.rows("SELECT 1 FROM contents WHERE \(ready) LIMIT 1").isEmpty
-        else { return }
+        else { return false }
 
         let release = { () throws -> [FileID] in
             let pins = try Self.pins(in: database)
@@ -299,6 +310,7 @@ extension VaultStore {
         }
         let released = try database.transaction { try handleLock.whileAlone(release) ?? [] }
         removeFiles(of: released, in: database, chunks: chunks)
+        return !released.isEmpty
     }
 
     /// Also for files that are not confirmed yet: they may leave the pinned folder again before they are. Nothing is

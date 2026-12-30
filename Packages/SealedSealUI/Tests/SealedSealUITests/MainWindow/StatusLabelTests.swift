@@ -42,8 +42,8 @@ import Testing
             status: ItemStatus(state: .onDevice), english: "On device", czech: "V zařízení", icon: "checkmark.circle",
             isAlsoInCloud: true),
         Row(
-            status: ItemStatus(state: .partial), english: "Partly on device", czech: "Částečně v zařízení",
-            icon: "circle.dotted"),
+            status: ItemStatus(state: .partial(percent: 12)), english: "On device · 12\u{A0}%",
+            czech: "V zařízení · 12\u{A0}%", icon: "circle", part: "12\u{A0}%"),
         Row(
             status: ItemStatus(state: .inCloudOnly), english: "In iCloud only", czech: "Jen v iCloudu", icon: "icloud"),
     ]
@@ -63,6 +63,19 @@ import Testing
         #expect(label.icon == row.icon)
         #expect(label.isAlsoInCloud == row.isAlsoInCloud)
         #expect(label.isProblem == (row.status.state == .missing))
+    }
+
+    /// "On device" with a number would not say what the number is.
+    @Test func partOnDeviceIsClearToVoiceOver() throws {
+        let label = StatusText(ItemStatus(state: .partial(percent: 12)), isSynchronized: true)
+        #expect(label.share == 0.12)
+        let spoken = try #require(label.spoken)
+        #expect(shown(spoken) == "12\u{A0}% of the content is on this device")
+        #expect(
+            try StringCatalogTests.text(spoken, in: "cs", argument: "12\u{A0}%")
+                == "V tomto zařízení je 12\u{A0}% obsahu")
+        let complete = StatusText(ItemStatus(state: .onDevice), isSynchronized: true)
+        #expect(complete.share == nil && complete.spoken == nil)
     }
 
     /// On a Mac everything is pinned by the settings, which is not worth a word until there is iCloud.
