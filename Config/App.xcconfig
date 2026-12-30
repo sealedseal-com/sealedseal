@@ -11,6 +11,8 @@ MAC_ENTITLEMENTS_NO = Apps/SealedSeal-macOS/SealedSeal.entitlements
 MAC_ENTITLEMENTS_YES = Apps/SealedSeal-macOS/SealedSealSync.entitlements
 PHONE_ENTITLEMENTS = $(PHONE_ENTITLEMENTS_$(SYNC_ENABLED))
 PHONE_ENTITLEMENTS_YES = Apps/SealedSeal-iOS/SealedSealSync.entitlements
+PHONE_INFOPLIST = $(PHONE_INFOPLIST_$(CODE_SIGNING_ALLOWED)_$(SYNC_ENABLED):default=Apps/SealedSeal-iOS/Info.plist)
+PHONE_INFOPLIST_YES_YES = Apps/SealedSeal-iOS/InfoSync.plist
 
 // Signing of one developer; see Local.xcconfig.example.
 #include? "Local.xcconfig"

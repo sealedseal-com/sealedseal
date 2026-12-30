@@ -12,9 +12,17 @@ final class SyncStatus: Sendable {
     }
 
     private let content = Mutex(Content())
+    /// The states of the engine as they are, for one reader.
+    let transfers: AsyncStream<SealedSealSync.SyncState>
+    private let transfersContinuation: AsyncStream<SealedSealSync.SyncState>.Continuation
+
+    init() {
+        (transfers, transfersContinuation) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(1))
+    }
 
     deinit {
         for watcher in content.withLock({ Array($0.watchers.values) }) { watcher.finish() }
+        transfersContinuation.finish()
     }
 
     var states: AsyncStream<SealedSealUI.SyncState> {
@@ -42,8 +50,11 @@ final class SyncStatus: Sendable {
 
     /// Takes over the states of an engine until it goes away.
     func follow(_ states: AsyncStream<SealedSealSync.SyncState>) {
-        Task { [weak self] in
-            for await state in states { self?.update { $0.take(state) } }
+        Task { [weak self, transfersContinuation] in
+            for await state in states {
+                self?.update { $0.take(state) }
+                transfersContinuation.yield(state)
+            }
         }
     }
 }

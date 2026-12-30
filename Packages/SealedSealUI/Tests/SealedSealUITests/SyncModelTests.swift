@@ -1,0 +1,152 @@
+import Foundation
+import SealedSealInMemoryVault
+import Testing
+
+@testable import SealedSealUI
+
+@MainActor @Suite(.timeLimit(.minutes(1))) struct SyncModelTests {
+    private struct WrongPhase: Error {}
+
+    private let password = "correct horse battery"
+
+    private func unlockedModel(_ service: InMemoryVaultService) async throws -> AppModel {
+        let model = AppModel(service: service)
+        await model.start()
+        guard case .locked(let unlock) = model.phase else { throw WrongPhase() }
+        unlock.password = password
+        await unlock.submit()
+        return model
+    }
+
+    /// Waits for the change itself, not for a time.
+    private func wait(_ isExpected: @escaping @MainActor @Sendable () -> Bool) async {
+        for await isDone in Observations({ isExpected() }) where isDone { return }
+    }
+
+    private func state(_ change: (inout SyncState) -> Void) -> SyncState {
+        var state = SyncState()
+        state.phase = .idle
+        change(&state)
+        return state
+    }
+
+    // MARK: Status
+
+    @Test func statusSaysFirstWhatStopsTheSync() {
+        #expect(VaultSyncStatus(SyncState()) == nil)
+        #expect(VaultSyncStatus(state { _ in }) == .synchronized)
+        #expect(VaultSyncStatus(state { $0.phase = .fetching }) == .synchronizing)
+        #expect(VaultSyncStatus(state { ($0.waitingBytes, $0.waitingChanges) = (5, 2) }) == .uploading(bytes: 5))
+        #expect(VaultSyncStatus(state { $0.waitingChanges = 2 }) == .waitingChanges(2))
+        #expect(VaultSyncStatus(state { $0.loadedItems = 3 }) == .loadingCatalog(items: 3))
+        #expect(VaultSyncStatus(state { $0.failure = .cloud(code: 1) }) == .failed(.cloud(code: 1)))
+        let pauses: [(SyncState.Pause, VaultSyncStatus)] = [
+            (.offline, .offline), (.busy, .busy), (.storageFull, .storageFull), (.deviceFull, .deviceFull),
+            (.noAccount, .signedOut),
+            (.otherAccount, .otherAccount), (.otherVault, .otherVault), (.removedFromCloud, .removedFromCloud),
+        ]
+        for (pause, status) in pauses {
+            let paused = state { ($0.pause, $0.waitingBytes, $0.failure) = (pause, 5, .cloud(code: 1)) }
+            #expect(VaultSyncStatus(paused) == status)
+        }
+    }
+
+    @Test func fullStorageIsShownUntilResolved() async throws {
+        let service = InMemoryVaultService(password: password)
+        let sync = try await unlockedModel(service).sync
+        service.setSyncState(state { $0.pause = .storageFull })
+        await wait { sync.status == .storageFull }
+        #expect(sync.status?.canTryAgain == true)
+        await sync.tryAgain()
+        #expect(await service.syncCount == 1)
+        #expect(sync.status == .storageFull)
+        service.setSyncState(state { _ in })
+        await wait { sync.status == .synchronized }
+    }
+
+    /// What comes during the pause is skipped except for the newest state.
+    @Test func progressIsShownOnlyAfterAPause() async {
+        let service = InMemoryVaultService(password: password)
+        let (pauses, pause) = AsyncStream<CheckedContinuation<Void, Never>>.makeStream()
+        let sync = SyncModel(service: service) { duration in
+            #expect(duration >= .milliseconds(250))
+            await withCheckedContinuation { _ = pause.yield($0) }
+        }
+        var waiting = pauses.makeAsyncIterator()
+        let first = await waiting.next()
+        for bytes in 1...50 { service.setSyncState(state { $0.waitingBytes = Int64(bytes) }) }
+        #expect(sync.status == nil)
+        first?.resume()
+        let second = await waiting.next()
+        #expect(sync.status == .uploading(bytes: 50))
+        second?.resume()
+    }
+
+    @Test func changedCatalogIsLoadedAgain() async throws {
+        let service = InMemoryVaultService(password: password)
+        let model = try await unlockedModel(service)
+        guard case .unlocked(let browser) = model.phase else { throw WrongPhase() }
+        await browser.reload()
+        _ = try await service.createFolder(named: "From another device", in: nil)
+        service.setSyncState(state { $0.catalogVersion = 1 })
+        await wait { browser.items.count == 1 }
+    }
+
+    // MARK: Turning on
+
+    @Test func vaultIsConnected() async throws {
+        let service = InMemoryVaultService(password: password)
+        await service.setCloudVault(.none)
+        let sync = try await unlockedModel(service).sync
+        await sync.refresh()
+        #expect(sync.cloud == CloudVaultState.none)
+        await sync.turnOn()
+        #expect(sync.error == nil)
+        await wait { sync.status == .synchronized }
+    }
+
+    /// Connecting is for good, so it must not happen when another vault is there.
+    @Test func otherVaultInCloudIsNotTouched() async throws {
+        let service = InMemoryVaultService(password: password)
+        await service.setCloudVault(.none)
+        let sync = try await unlockedModel(service).sync
+        await sync.refresh()
+        await service.setCloudVault(.found)
+        await sync.turnOn()
+        #expect(sync.cloud == .found)
+        #expect(await !service.isSyncing)
+    }
+
+    @Test(arguments: [(CloudVaultState.unknown, VaultError.cloudUnavailable), (.noAccount, .noCloudAccount)])
+    func unavailableCloudIsReported(cloud: CloudVaultState, error: VaultError) async throws {
+        let service = InMemoryVaultService(password: password)
+        await service.setCloudVault(cloud)
+        let model = try await unlockedModel(service)
+        await model.sync.turnOn()
+        #expect(model.sync.error == error)
+        #expect(await !service.isSyncing)
+        await model.lock()
+        #expect(model.sync.error == nil)
+        #expect(model.sync.cloud == nil)
+    }
+
+    // MARK: Keep everything on this Mac
+
+    @Test func keepingEverythingIsOnUntilTurnedOff() async throws {
+        let service = InMemoryVaultService(password: password)
+        let sync = try await unlockedModel(service).sync
+        await sync.refresh()
+        #expect(sync.keepsEverything == true)
+        await sync.setKeepsEverything(false)
+        #expect(await !service.keepsEverythingOnDevice())
+        #expect(sync.keepsEverything == false)
+    }
+
+    /// The system shows it outside the app, so there is nothing to say which files are uploaded.
+    @Test func uploadTaskShowsOnlySizes() {
+        #expect(String(localized: UploadTaskText.title) == "Uploading to iCloud")
+        var subtitle = UploadTaskText.subtitle(done: 120_000_000, total: 3_200_000_000)
+        subtitle.locale = Locale(identifier: "en_US")
+        #expect(String(localized: subtitle) == "120 MB of 3.2 GB")
+    }
+}

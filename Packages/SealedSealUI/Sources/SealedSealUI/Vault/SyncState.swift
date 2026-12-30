@@ -12,6 +12,11 @@ public enum CloudVaultState: Sendable, Equatable {
     case noAccount
 }
 
+/// How much content that is safely in iCloud stays on a device that does not keep everything. Decided by the owner.
+public enum CacheLimit {
+    public static let mac: Int64 = 20_000_000_000
+}
+
 /// What the sync is doing.
 public struct SyncState: Sendable, Equatable {
     public enum Phase: Sendable {

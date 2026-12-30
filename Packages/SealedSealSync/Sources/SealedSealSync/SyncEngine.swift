@@ -54,6 +54,9 @@ public actor SyncEngine {
     var downloads: Task<Void, Never>?
     var needsDownloads = false
     var downloadState = DownloadState()
+    /// Set by `pauseTransfers`; the cycles go on.
+    var isPaused = false
+    private var isSubscribed = false
 
     /// Of the confirmations in the store when this cycle began.
     private var suspensions = 0
@@ -181,6 +184,8 @@ public actor SyncEngine {
         // Otherwise it has stopped the transfers too.
         guard try await checkAccount(), try await checkZones() else { return }
         publisher.setStop(nil)
+        // Before the fetch, so that no change falls between them. Without it changes come with the regular cycle.
+        if !isSubscribed { isSubscribed = (try? await cloud.subscribe()) != nil }
         try await fetchCatalog()
         publisher.update { $0.phase = .applying }
         try await applyInbox()

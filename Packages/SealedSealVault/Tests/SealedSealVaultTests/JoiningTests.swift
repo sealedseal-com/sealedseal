@@ -15,22 +15,31 @@ struct TestDevice: Sendable {
     let isMac: Bool
     private(set) var service: StoredVaultService
 
-    init(_ cloud: FakeCloud, account: String? = FakeCloud.defaultAccount, isMac: Bool = true) async {
+    private let defaults: String?
+
+    /// `defaults` is the name of the settings, for a test that changes them.
+    init(
+        _ cloud: FakeCloud, account: String? = FakeCloud.defaultAccount, isMac: Bool = true, defaults: String? = nil
+    ) async {
         self.cloud = await cloud.device(account: account)
         self.isMac = isMac
-        service = Self.service(at: place, self.cloud, isMac: isMac)
+        self.defaults = defaults
+        service = Self.service(at: place, self.cloud, isMac: isMac, defaults: defaults)
     }
 
-    private static func service(at place: TemporaryPlace, _ cloud: FakeDevice, isMac: Bool) -> StoredVaultService {
+    private static func service(
+        at place: TemporaryPlace, _ cloud: FakeDevice, isMac: Bool, defaults: String?
+    ) -> StoredVaultService {
         StoredVaultService(
-            root: place.root, hasher: FastHasher(), configuration: nil, cloud: cloud, isMac: isMac)
+            root: place.root, hasher: FastHasher(), configuration: nil, cloud: cloud, isMac: isMac,
+            defaults: defaults.flatMap { UserDefaults(suiteName: $0) } ?? .standard)
     }
 
     /// As after the app was closed and started again. The vault is locked.
     mutating func restart() async {
         await service.engine?.stop()
         await service.lock()
-        service = Self.service(at: place, cloud, isMac: isMac)
+        service = Self.service(at: place, cloud, isMac: isMac, defaults: defaults)
     }
 
     var hasNothing: Bool { !FileManager.default.fileExists(atPath: place.root.path) }
@@ -238,5 +247,68 @@ struct UploadedVault {
         await phone.service.lock()
         try await phone.service.unlock(recoveryKey: key, newPassword: password)
         #expect(await cloud.records(in: .catalog) == before)
+    }
+
+    @Test func fullStorageIsTriedAgainAtOnce() async throws {
+        let mac = try await uploadedVault().mac
+        await cloud.setQuota(0)
+        _ = try await mac.service.createFolder(named: "Waiting", in: nil)
+        await mac.sync()
+        await mac.waitForState { $0.pause == .storageFull }
+        await cloud.setQuota(nil)
+        try await mac.service.syncNow()
+        await mac.waitForState { $0.pause == nil && $0.waitingChanges == 0 }
+        await mac.service.lock()
+        await #expect(throws: VaultError.locked) { try await mac.service.syncNow() }
+    }
+
+    // MARK: Without the user
+
+    /// The app may start only for a notification, and then nobody unlocks the vault.
+    @Test func vaultSynchronizesBeforeFirstUnlock() async throws {
+        let mac = try await uploadedVault().mac
+        let phone = await TestDevice(cloud)
+        try await phone.service.joinVault(password: password)
+        await phone.sync()
+        await phone.service.lock()
+        await phone.service.engine?.stop()
+        _ = try await mac.service.createFolder(named: "New", in: nil)
+        await mac.sync()
+
+        // The files of the phone in a new process.
+        let copy = await TestDevice(cloud)
+        try FileManager.default.createDirectory(
+            at: copy.place.root.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: phone.place.root, to: copy.place.root)
+        let before = await cloud.calls.count
+        await copy.service.synchronize()
+        #expect(await cloud.calls.dropFirst(before).contains { $0.operation == .changes && $0.zone == .catalog })
+        try await copy.service.unlock(password: password)
+        await copy.sync()
+        #expect(try await copy.names() == ["Folder", "New"])
+    }
+
+    @Test func vaultWithoutSyncStaysLocal() async throws {
+        let mac = await TestDevice(cloud)
+        await mac.service.synchronize()
+        #expect(mac.hasNothing)
+        _ = try await mac.service.createVault(password: password)
+        await mac.service.synchronize()
+        #expect(await mac.service.engine == nil)
+        #expect(await cloud.calls.isEmpty)
+    }
+
+    /// Only an import asks for time in the background, at once with its size and without waiting for iCloud.
+    @Test func importRequestsTransfer() async throws {
+        let mac = try await uploadedVault().mac
+        _ = try await mac.service.createFolder(named: "New", in: nil)
+        let source = mac.place.directory.appending(path: "a.mov")
+        mac.cloud.setOffline(true)
+        _ = try await mac.service.importFile(at: source, into: nil) { _ in }
+        for await state in mac.service.transfers where state.transferRequests > 0 {
+            #expect(state.transferRequests == 1)
+            #expect(state.waitingBytes > 100_000)
+            break
+        }
     }
 }

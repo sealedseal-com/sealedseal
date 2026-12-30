@@ -132,6 +132,7 @@ extension SyncEngine {
 extension SyncEngine {
     /// Downloads run next to the cycles. To be called by each cycle, which also tries again what failed.
     func startDownloads() {
+        guard !isPaused else { return }
         downloadState.failed = []
         resumeDownloads()
     }

@@ -8,6 +8,7 @@ public final class FakeDevice: CloudDatabase {
     private struct State {
         var account: String?
         var isOffline = false
+        var subscriptions = 0
     }
 
     private let cloud: FakeCloud
@@ -26,6 +27,16 @@ public final class FakeDevice: CloudDatabase {
 
     /// Each account has its own zones and records; `nil` signs out.
     public func signIn(to account: String?) { state.withLock { $0.account = account } }
+
+    /// Successful calls of `subscribe`, which are not among the calls of the cloud.
+    public var subscriptions: Int { state.withLock { $0.subscriptions } }
+
+    public func subscribe() async throws {
+        try state.withLock {
+            if $0.isOffline { throw CloudError.offline }
+            $0.subscriptions += 1
+        }
+    }
 
     public func accountID() async throws -> String { try await cloud.accountID(for: self) }
 

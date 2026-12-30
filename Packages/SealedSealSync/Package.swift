@@ -31,7 +31,7 @@ let package = Package(
         ),
         .testTarget(
             name: "SealedSealSyncTests",
-            dependencies: ["SealedSealSync", "SealedSealFakeCloud", "SealedSealStorage"]
+            dependencies: ["SealedSealSync", "SealedSealCloudKit", "SealedSealFakeCloud", "SealedSealStorage"]
         ),
         .testTarget(
             name: "SealedSealCloudKitTests",
