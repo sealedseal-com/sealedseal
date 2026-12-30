@@ -255,7 +255,7 @@ private struct VaultWithFile {
 
 extension VaultStore {
     /// From now on the database behaves as on a full disk.
-    fileprivate func stopDatabaseGrowth() throws {
+    func stopDatabaseGrowth() throws {
         // SQLite raises the limit to the current number of pages.
         try openDatabase().run("PRAGMA max_page_count = 1")
     }
