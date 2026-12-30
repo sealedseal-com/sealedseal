@@ -530,6 +530,7 @@ extension StoredVaultService {
         // From here on it is a vault that is only on this device, whatever happens; the next unlock applies the same.
         try? await store.setConfiguration(currentConfiguration())
         _ = try? await store.applyInbox()
+        _ = try? await store.removeExpiredTrash()
     }
 
     public func useCurrentAccount() async throws {

@@ -57,6 +57,7 @@ extension VaultStore {
     public func removeExpiredTrash() throws -> Int {
         try session.check()
         guard try !Self.isSynchronized(openDatabase()) else { return 0 }
+        try finishExpirations()
         let (expired, kept) = try expiredItems(skipping: [])
         try delete(expired, keeping: kept, keepsContent: false)
         return expired.reduce(0) { $0 + $1.count }
@@ -85,6 +86,23 @@ extension VaultStore {
         changes.deleted = Set(expired.joined().map(\.entry.id))
         changes.changed = Set(kept.map(\.entry.id))
         return changes
+    }
+
+    /// Expirations that waited for iCloud when the vault left it. Nothing will confirm them any more.
+    private func finishExpirations() throws {
+        let database = try openDatabase()
+        let waiting = try waitingDeletions(in: database, cipher: CatalogCipher(vaultKey: try vaultKey()))
+            .values.filter(\.isExpiration)
+        guard !waiting.isEmpty else { return }
+        try database.transaction {
+            for deletion in waiting {
+                try Self.forgetContent(of: deletion.tombstone.id, keepsThumbnail: false, in: database)
+                try database.run(
+                    "UPDATE outbox SET chunk_count = NULL WHERE kind = 'entry' AND key = ?",
+                    [.text(deletion.recordName)])
+            }
+        }
+        for deletion in waiting { try? chunks.remove(deletion.tombstone.id) }
     }
 
     private func trashedEntry(_ id: FileID) throws -> StoredEntry {

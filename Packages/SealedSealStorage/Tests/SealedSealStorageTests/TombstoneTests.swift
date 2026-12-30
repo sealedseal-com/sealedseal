@@ -243,6 +243,21 @@ import Testing
         #expect(try mac.rows("SELECT 1 FROM contents").isEmpty)
     }
 
+    /// Nothing confirms the deletion any more, so the hidden content must not stay on the device for good.
+    @Test func expirationIsFinishedAfterLeavingCloud() async throws {
+        let file = try await sharedFile()
+        let other = try await sharedFile("b.pdf")
+        try await mac.store.moveToTrash(file.id)
+        try await cloud.sync(mac)
+        mac.clock.advance(by: 30 * Self.day)
+        #expect(try await mac.store.expireTrash().deleted == [file.id])
+        try await mac.sync.leaveCloud(for: nil)
+        #expect(try await mac.store.removeExpiredTrash() == 0)
+        #expect(try vaultNames(mac) == [other.id.hex])
+        #expect(try mac.rows("SELECT 1 FROM contents").count == 1)
+        #expect(try await mac.store.status(of: other.id).state == .onlyOnThisDevice)
+    }
+
     @Test func restoreElsewhereCancelsExpiration() async throws {
         let folder = try await sharedFolder("F")
         let file = try await sharedFile(in: folder.id)
