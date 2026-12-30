@@ -24,7 +24,6 @@ struct VideoView<Info: View>: View {
         VStack(spacing: 0) {
             picture
                 .overlay { if !model.isReady { ProgressView() } }
-                .overlay(alignment: .topLeading) { if showsControls { MemoryLabel().padding(16) } }
                 .contentShape(Rectangle())
                 .onTapGesture { tapPicture() }
             // Hidden, not removed, so that the keyboard shortcuts keep working.
@@ -81,6 +80,8 @@ struct VideoView<Info: View>: View {
 
     private var controls: some View {
         VStack(spacing: 12) {
+            // Full screen has no header.
+            if isFullScreen { MemoryLabel() }
             HStack(spacing: 12) {
                 timeText(model.time)
                 Slider(
