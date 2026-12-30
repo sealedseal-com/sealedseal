@@ -188,6 +188,20 @@ import Testing
         #expect(fixture.browser.problem == .vault(.notAvailableOffline))
     }
 
+    @Test func anotherFolderOpenedMeanwhileDoesNotStopExport() async throws {
+        let fixture = try await Fixture()
+        let drag = try #require(fixture.browser.startDrag(of: [fixture.files[0], fixture.files[1]]))
+        await fixture.browser.go(to: .folder(fixture.photos.id))
+        let received = fixture.receive(fixture.files[0], of: drag)
+        try await fixture.waitForQuestion()
+        drag.answer(true)
+        #expect(await received.value)
+        #expect(try fixture.written == ["a.pdf"])
+        // The name does not outlive a lock, not even of an allowed drag.
+        fixture.browser.lock()
+        #expect(drag.name(of: fixture.files[1].id) == "SealedSeal")
+    }
+
     // MARK: Move
 
     @Test func ownItemsDroppedBackAreMoved() async throws {
@@ -228,6 +242,8 @@ import Testing
         await fixture.browser.moveToTrash([fixture.files[0].id])
         await fixture.browser.go(to: .trash)
         #expect(fixture.browser.startDrag(of: fixture.browser.items) == nil)
+        // The folders in the sidebar are not in the trash.
+        #expect(fixture.browser.startDrag(of: [fixture.photos]) != nil)
     }
 
     @Test func pasteboardHasNoNamesOrIdentifiers() async throws {

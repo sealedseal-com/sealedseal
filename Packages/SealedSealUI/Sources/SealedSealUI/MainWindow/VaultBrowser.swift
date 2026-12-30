@@ -79,6 +79,8 @@ public final class VaultBrowser {
     @ObservationIgnored var waitingQuestions: [ItemsDrag] = []
     /// The last drag from this window.
     @ObservationIgnored var drag: ItemsDrag?
+    /// The names of the files dragged since the unlock. Another app may ask for one when another folder is already open.
+    @ObservationIgnored var draggedNames: [FileID: String] = [:]
     #endif
 
     @ObservationIgnored let service: any VaultService

@@ -68,7 +68,7 @@ final class ItemsDrag: NSObject, Identifiable {
 
     /// The name for another app. A file that is not known any more will not be written.
     func name(of id: FileID) -> String {
-        if answer != .refused, let name = model?.entry(id)?.name { return name }
+        if answer != .refused, let name = model?.entry(id)?.name ?? model?.draggedNames[id] { return name }
         promised.remove(id)
         return "SealedSeal"
     }
@@ -188,8 +188,10 @@ extension NSPasteboard.PasteboardType {
 
 extension VaultBrowser {
     func startDrag(of entries: [CatalogEntry]) -> ItemsDrag? {
-        guard !isLocked, location != .trash, !entries.isEmpty else { return nil }
+        // Not by the location: the folders in the sidebar can be dragged also when the trash is open.
+        guard !isLocked, !entries.isEmpty, entries.allSatisfy({ $0.trashedAt == nil }) else { return nil }
         let drag = ItemsDrag(entries, of: self)
+        for entry in entries where drag.promised.contains(entry.id) { draggedNames[entry.id] = entry.name }
         self.drag = drag
         return drag
     }
@@ -212,6 +214,7 @@ extension VaultBrowser {
     func refuseDrags() {
         for drag in [drag, exportQuestion].compactMap(\.self) + waitingQuestions { drag.answer(false) }
         drag = nil
+        draggedNames = [:]
     }
 
     /// Returns whether the whole file was written. Otherwise nothing is left of it and the user is told why.
