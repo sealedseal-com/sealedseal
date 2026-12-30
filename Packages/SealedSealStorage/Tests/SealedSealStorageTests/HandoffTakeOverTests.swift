@@ -118,9 +118,12 @@ import Testing
             await (try state.vault.open(fileSystem: counter)).close()
             let fault = FaultyFileSystem.Fault.crash(atOperation: counter.operationCount + operation)
             // Not closed, exactly as after a kill.
-            let result = await Result {
-                try await state.vault.open(fileSystem: FaultyFileSystem(fault))
-                    .takeOverHandoff(from: state.handoff.container)
+            let result: Result<HandoffReport, any Error>
+            do {
+                let store = try state.vault.open(fileSystem: FaultyFileSystem(fault))
+                result = .success(try await store.takeOverHandoff(from: state.handoff.container))
+            } catch {
+                result = .failure(error)
             }
             let isLeft = !state.handoff.names(in: "ready").isEmpty
 
