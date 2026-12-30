@@ -38,23 +38,43 @@ extension VaultStore {
         return restored
     }
 
-    /// Removes the item and everything in it for good, also content that has not been uploaded.
+    /// Removes the item and everything in it for good, also content that has not been uploaded. Tombstones stay and wait
+    /// to be sent to iCloud.
     ///
     /// Throws `StorageError.itemNotFound` for an item that is not in the trash.
     public func deletePermanently(_ id: FileID) throws {
-        _ = try trashedEntry(id)
-        _ = try removeWithDescendants([id])
+        let stored = try trashedEntry(id)
+        _ = try delete([[stored] + catalog().descendants(of: id)], keepsContent: false)
     }
 
-    /// Permanently deletes what has been in the trash for `trashRetention`. An item with a date in the future stays.
+    /// Permanently deletes what has been in the trash for `trashRetention`. An item with a date in the future stays. An
+    /// item changed after its folder was moved to the trash leaves the folder and stays.
     ///
-    /// Returns the number of removed entries, including those inside folders.
+    /// Returns the number of deleted entries, including those inside folders. Always 0 for a synchronized vault, where
+    /// only `expireTrash` may do this.
     public func removeExpiredTrash() throws -> Int {
-        let time = now()
-        let expired = try catalog().trashed().filter { entry in
-            entry.trashedAt.map { time.timeIntervalSince($0) >= Self.trashRetention } ?? false
-        }
-        return try removeWithDescendants(expired.map(\.id))
+        try session.check()
+        guard try !Self.isSynchronized(openDatabase()) else { return 0 }
+        let (expired, kept) = try expiredItems(skipping: [])
+        return try delete(expired, keeping: kept, keepsContent: false)
+    }
+
+    /// As `removeExpiredTrash`, for a synchronized vault right after a fetch and `applyInbox`: the items are only hidden,
+    /// and their content is removed after iCloud confirms the deletion. Items with a change that was not sent yet, or
+    /// that cannot be read, wait for the next call.
+    ///
+    /// Also queues the removal of content whose deletion another device has not finished in `abandonedContentDelay`.
+    public func expireTrash() throws -> Int {
+        try session.check()
+        let database = try openDatabase()
+        guard try Self.isSynchronized(database) else { return try removeExpiredTrash() }
+        try removeAbandonedContent(in: database)
+        let changing = try database.rows(
+            "SELECT key FROM outbox WHERE kind = 'entry' UNION SELECT record_name FROM inbox")
+        let (expired, kept) = try expiredItems(skipping: Set(changing.compactMap(\.first)))
+        let count = try delete(expired, keeping: kept, keepsContent: true)
+        refreshDownloads()
+        return count
     }
 
     private func trashedEntry(_ id: FileID) throws -> StoredEntry {
@@ -63,43 +83,329 @@ extension VaultStore {
         return stored
     }
 
-    /// Either all the entries are removed, or none.
-    private func removeWithDescendants(_ ids: [FileID]) throws -> Int {
+    /// Each expired item with everything in it, and what leaves such an item for the root. `skipping` are the names of
+    /// records that must not be deleted now.
+    private func expiredItems(
+        skipping skipped: Set<SQLValue>
+    ) throws -> (expired: [[StoredEntry]], kept: [StoredEntry]) {
+        let time = now()
         let catalog = try catalog()
-        // An expired item can also be inside another one.
-        var removed: [FileID: StoredEntry] = [:]
-        for id in ids where removed[id] == nil {
-            guard let stored = catalog[id] else { continue }
-            removed[id] = stored
-            for descendant in catalog.descendants(of: id) { removed[descendant.entry.id] = descendant }
+        let expired = catalog.trashed().filter { entry in
+            entry.trashedAt.map { time.timeIntervalSince($0) >= Self.trashRetention } ?? false
         }
-        guard !removed.isEmpty else { return 0 }
+        let expiredIDs = Set(expired.map(\.id))
+        func isInside(_ id: FileID, _ folders: Set<FileID>) -> Bool {
+            !folders.isEmpty && catalog.ancestors(of: id).contains { folders.contains($0.id) }
+        }
 
-        let database = try openDatabase()
-        try database.transaction {
-            for stored in removed.values { try deleteRows(of: stored, in: database) }
+        var result: (expired: [[StoredEntry]], kept: [StoredEntry]) = ([], [])
+        for entry in expired where !isInside(entry.id, expiredIDs) {
+            guard let root = catalog[entry.id], let trashedAt = entry.trashedAt else { continue }
+            let content = catalog.descendants(of: entry.id)
+            let changed = content.filter {
+                $0.entry.modifiedAt > trashedAt && !expiredIDs.contains($0.entry.id)
+            }
+            let changedIDs = Set(changed.map(\.entry.id))
+            // What is inside a kept item stays in it.
+            let kept = changed.filter { !isInside($0.entry.id, changedIDs) }
+            let keptIDs = Set(kept.flatMap { [$0] + catalog.descendants(of: $0.entry.id) }.map(\.entry.id))
+            let group = [root] + content.filter { !keptIDs.contains($0.entry.id) }
+            guard !group.contains(where: { skipped.contains(.text($0.recordName)) }) else { continue }
+            result.expired.append(group)
+            result.kept += kept
         }
-        for (id, stored) in removed {
-            index.remove(id)
-            // Nothing refers to the files any more; what cannot be removed now is removed when the vault is opened again.
-            if stored.entry.kind != .folder { try? chunks.remove(id) }
-        }
-        return removed.count
+        return result
     }
 
-    private func deleteRows(of stored: StoredEntry, in database: Database) throws {
-        let id = stored.entry.id.hex
-        try database.run("DELETE FROM entries WHERE record_name = ?", [.text(stored.recordName)])
-        try database.run("DELETE FROM thumbnails WHERE file_id = ?", [.text(id)])
-        // The rows in `chunks` go with it.
-        try database.run("DELETE FROM contents WHERE file_id = ?", [.text(id)])
-        try database.run("DELETE FROM pins WHERE file_id = ?", [.text(id)])
-        try database.run("DELETE FROM downloads WHERE file_id = ?", [.text(id)])
+    /// Replaces the entries by tombstones, each group with a time of its own, by which the group is found again.
+    /// Either all of it is stored, or nothing.
+    private func delete(
+        _ groups: [[StoredEntry]], keeping kept: [StoredEntry] = [], keepsContent: Bool
+    ) throws -> Int {
+        guard !groups.isEmpty else { return 0 }
+        let database = try openDatabase()
+        let cipher = CatalogCipher(vaultKey: try vaultKey())
+        let time = now()
+        let kept = kept.map { stored in
+            var stored = stored
+            stored.entry.parentID = nil
+            stored.entry.markModified(at: time)
+            return stored
+        }
+        try database.transaction {
+            let isSynchronized = try Self.isSynchronized(database)
+            for (number, group) in groups.enumerated() {
+                let deletedAt = time + Double(number) * 0.001
+                for stored in group {
+                    let tombstone = StoredEntry(
+                        recordName: stored.recordName, entry: stored.entry.tombstone(at: deletedAt))
+                    try replace(tombstone, .delete, in: database, cipher: cipher)
+                    guard !keepsContent else { continue }
+                    // The deletion may still be cancelled, and iCloud does not send the thumbnail again.
+                    try Self.forgetContent(of: stored.entry.id, keepsThumbnail: isSynchronized, in: database)
+                }
+            }
+            for stored in kept { try replace(stored, .save, in: database, cipher: cipher) }
+            try Self.shuffleDeletions(of: .entry, in: database)
+        }
+        for stored in groups.joined() {
+            index.remove(stored.entry.id)
+            // Nothing refers to the files any more; what cannot be removed now is removed when the vault is opened again.
+            if !keepsContent, stored.entry.kind != .folder { try? chunks.remove(stored.entry.id) }
+        }
+        for stored in kept { index.upsert(stored) }
+        return groups.reduce(0) { $0 + $1.count }
+    }
 
-        try enqueue(.entry, key: stored.recordName, .delete, in: database)
-        guard stored.entry.kind != .folder else { return }
-        // Also without local rows: iCloud may hold what this device does not.
-        try enqueue(.thumbnail, key: id, .delete, in: database)
-        try enqueue(.content, key: id, .delete, in: database)
+    /// Seals a new version of a stored entry and queues it. To be called in a transaction.
+    func replace(
+        _ stored: StoredEntry, _ operation: OutboxOperation, in database: Database, cipher: CatalogCipher
+    ) throws {
+        try database.run(
+            "UPDATE entries SET sealed = ? WHERE record_name = ?",
+            [.blob(try cipher.seal(stored.entry, recordName: stored.recordName)), .text(stored.recordName)])
+        try enqueue(.entry, key: stored.recordName, operation, in: database)
+    }
+
+    private static func isSynchronized(_ database: Database) throws -> Bool {
+        try !database.rows("SELECT 1 FROM meta WHERE key = 'account'").isEmpty
+    }
+
+    private static func forgetContent(of id: FileID, keepsThumbnail: Bool, in database: Database) throws {
+        let id = SQLValue.text(id.hex)
+        if !keepsThumbnail {
+            try database.run("DELETE FROM thumbnails WHERE file_id = ?", [id])
+            try database.run("DELETE FROM outbox WHERE kind = 'thumbnail' AND key = ?", [id])
+        }
+        // The rows in `chunks` go with it.
+        try database.run("DELETE FROM contents WHERE file_id = ?", [id])
+        try database.run("DELETE FROM pins WHERE file_id = ?", [id])
+        try database.run("DELETE FROM downloads WHERE file_id = ?", [id])
+    }
+
+    /// Gives the waiting deletions a new random order, which would otherwise tell what was deleted together.
+    static func shuffleDeletions(of kind: OutboxKind, in database: Database) throws {
+        try database.run(
+            """
+            INSERT OR REPLACE INTO outbox (kind, key, operation, chunk_count)
+            SELECT kind, key, operation, chunk_count FROM outbox WHERE kind = ? AND operation = 'delete'
+            ORDER BY random()
+            """, [.text(kind.rawValue)])
+    }
+}
+
+// MARK: - Sending deletions
+
+/// Tombstones, or folders that must be in the trash in iCloud before their content is deleted, for one request.
+public struct DeletionRequest: Sendable, Equatable {
+    public let records: [OutgoingRecord]
+    /// The records must be saved all or none. When the server refuses them as too large, ask for a new request with
+    /// a smaller limit instead of dividing this one.
+    public let isAtomic: Bool
+}
+
+/// A tombstone iCloud has not confirmed yet.
+struct WaitingDeletion {
+    let recordName: String
+    let tombstone: CatalogEntry
+    let sealed: Data
+    let sequence: Int64
+    var baseSealed: Data?
+    let systemFields: Data?
+    var content: Int64?
+    /// A newer version from iCloud waits, so sending would only conflict.
+    let isInInbox: Bool
+
+    func base(_ cipher: CatalogCipher) -> CatalogEntry? {
+        baseSealed.flatMap { try? cipher.open($0, recordName: recordName) }
+    }
+
+    fileprivate var record: OutgoingRecord {
+        // A folder has no content to remove, so it is finished at once.
+        OutgoingRecord(
+            name: recordName, sequence: sequence, sealed: sealed,
+            content: tombstone.layout == nil ? 2 : Int(content ?? 0), systemFields: systemFields)
+    }
+}
+
+extension VaultStore {
+    /// How long another device has to remove the content of a file it deleted.
+    static let abandonedContentDelay: TimeInterval = 7 * 86_400
+
+    /// What to send next of the permanent deletions, at most `limit` records, `nil` when nothing waits. To be called after
+    /// a fetch and `applyInbox`.
+    ///
+    /// Deletions that fit are returned whole, in an atomic request. Of a larger one, first its folders that are not in the
+    /// trash in iCloud are sent there, then the tombstones from the deepest items up. An interruption then leaves the
+    /// rest in the trash. Everything is found from the sealed entries, so it continues also after a restart.
+    public func nextDeletion(limit: Int) throws -> DeletionRequest? {
+        let cipher = CatalogCipher(vaultKey: try vaultKey())
+        let waiting = try waitingDeletions(in: openDatabase(), cipher: cipher)
+        let groups = Dictionary(grouping: waiting.values) { $0.tombstone.modifiedAt }
+            .filter { !$0.value.contains(where: \.isInInbox) }
+            .sorted { $0.key < $1.key }.map(\.value)
+        guard let first = groups.first else { return nil }
+        guard first.count <= limit else {
+            return DeletionRequest(records: try nextRecords(of: first, limit: limit, cipher: cipher), isAtomic: false)
+        }
+        var records: [OutgoingRecord] = []
+        for group in groups {
+            guard records.count + group.count <= limit else { break }
+            records += group.map(\.record)
+        }
+        // The names are random, so this order tells nothing.
+        return DeletionRequest(records: records.sorted { $0.name < $1.name }, isAtomic: true)
+    }
+
+    private func nextRecords(
+        of group: [WaitingDeletion], limit: Int, cipher: CatalogCipher
+    ) throws -> [OutgoingRecord] {
+        // The tree as iCloud has it. An item that is not there can only be counted where it was here.
+        let bases = group.map { (deletion: $0, base: $0.base(cipher)) }
+        let tree = CatalogIndex(
+            bases.map { StoredEntry(recordName: $0.deletion.recordName, entry: $0.base ?? $0.deletion.tombstone) })
+        var visible: [OutgoingRecord] = []
+        for case (let deletion, var folder?) in bases
+        where folder.kind == .folder && !tree.isInTrash(folder.id) && tree.ancestors(of: folder.id).isEmpty {
+            let deletedAt = deletion.tombstone.modifiedAt
+            folder.trashedAt = deletedAt
+            folder.markModified(at: deletedAt)
+            visible.append(
+                OutgoingRecord(
+                    name: deletion.recordName, sequence: deletion.sequence,
+                    sealed: try cipher.seal(folder, recordName: deletion.recordName),
+                    content: Int(deletion.content ?? 1), systemFields: deletion.systemFields))
+        }
+        guard visible.isEmpty else { return Array(visible.sorted { $0.name < $1.name }.prefix(limit)) }
+
+        let byDepth = group.map { (record: $0.record, depth: tree.ancestors(of: $0.tombstone.id).count) }
+            .sorted { ($1.depth, $0.record.name) < ($0.depth, $1.record.name) }
+        return byDepth.prefix(limit).map(\.record)
+    }
+
+    /// To be called when the server has confirmed records of the request; those without `systemFields` stay waiting. What
+    /// is left of a deleted item on this device is removed and the removal of its content from iCloud is queued.
+    public func confirmDeletion(_ request: DeletionRequest, systemFields: [String: Data]) throws {
+        let database = try openDatabase()
+        let cipher = CatalogCipher(vaultKey: try vaultKey())
+        let deleted = try database.transaction { () -> [FileID] in
+            var deleted: [FileID] = []
+            for record in request.records {
+                guard let fields = systemFields[record.name] else { continue }
+                let row = try database.rows(
+                    """
+                    SELECT sealed FROM entries JOIN outbox ON kind = 'entry' AND key = record_name
+                    WHERE record_name = ? AND operation = 'delete'
+                    """, [.text(record.name)]
+                ).first
+                // Otherwise the deletion was decided meanwhile by a received record, and so will be this one.
+                guard case .blob(let sealed)? = row?.first else { continue }
+                try database.run(
+                    "UPDATE entries SET base_sealed = ?, system_fields = ?, cloud_content = ? WHERE record_name = ?",
+                    [
+                        .blob(record.sealed), .blob(fields), record.content.map { .int(Int64($0)) } ?? .null,
+                        .text(record.name),
+                    ])
+                // A folder that was only moved to the trash.
+                guard sealed == record.sealed else { continue }
+                try database.run("DELETE FROM outbox WHERE kind = 'entry' AND key = ?", [.text(record.name)])
+                let tombstone = try cipher.open(sealed, recordName: record.name)
+                if try Self.finishDeletion(tombstone, isOwn: true, in: database) { deleted.append(tombstone.id) }
+            }
+            try Self.shuffleDeletions(of: .content, in: database)
+            return deleted
+        }
+        for id in deleted { try? chunks.remove(id) }
+    }
+
+    /// To be called when the thumbnails and chunks from `SyncStore.contentToRemove` are gone from iCloud. Queues the
+    /// message about it for the other devices.
+    public func confirmContentRemoval(of ids: Set<FileID>) throws {
+        let database = try openDatabase()
+        try database.transaction {
+            for (name, tombstone) in try unfinishedTombstones(in: database) where ids.contains(tombstone.id) {
+                try database.run("UPDATE entries SET cloud_content = 2 WHERE record_name = ?", [.text(name)])
+                try enqueue(.entry, key: name, .save, in: database)
+            }
+            for id in ids {
+                try database.run(
+                    "DELETE FROM outbox WHERE kind = 'content' AND operation = 'delete' AND key = ?", [.text(id.hex)])
+            }
+        }
+    }
+
+    /// Removes what this device has of an item whose tombstone is in iCloud. The content is removed also from iCloud when
+    /// this device deleted the item, or was uploading it, because a chunk could have been on the way.
+    ///
+    /// To be called in a transaction. Returns whether there may be files to remove after it.
+    static func finishDeletion(_ tombstone: CatalogEntry, isOwn: Bool, in database: Database) throws -> Bool {
+        let rows = try database.rows("SELECT uploaded FROM contents WHERE file_id = ?", [.text(tombstone.id.hex)])
+        try forgetContent(of: tombstone.id, keepsThumbnail: false, in: database)
+        guard let layout = tombstone.layout else { return false }
+        let isUploading = rows == [[.int(0)]]
+        if isOwn || isUploading { try queueRemoval(of: tombstone.id, layout, in: database) }
+        return isOwn || !rows.isEmpty
+    }
+
+    private static func queueRemoval(of id: FileID, _ layout: ChunkLayout, in database: Database) throws {
+        try database.run(
+            "INSERT OR REPLACE INTO outbox (kind, key, operation, chunk_count) VALUES ('content', ?, 'delete', ?)",
+            [.text(id.hex), .int(Int64(layout.chunkCount))])
+    }
+
+    private func removeAbandonedContent(in database: Database) throws {
+        let time = now()
+        try database.transaction {
+            for (_, tombstone) in try unfinishedTombstones(in: database) {
+                guard let layout = tombstone.layout, let deletedAt = tombstone.deletedAt,
+                    time.timeIntervalSince(deletedAt) >= Self.abandonedContentDelay
+                else { continue }
+                try Self.queueRemoval(of: tombstone.id, layout, in: database)
+            }
+            try Self.shuffleDeletions(of: .content, in: database)
+        }
+    }
+
+    /// Confirmed tombstones of items whose content was not removed from iCloud yet, by the name of the record.
+    private func unfinishedTombstones(in database: Database) throws -> [(name: String, tombstone: CatalogEntry)] {
+        let cipher = CatalogCipher(vaultKey: try vaultKey())
+        let live = Set(try catalog().all.map(\.recordName))
+        let names = try database.rows(
+            """
+            SELECT record_name FROM entries WHERE cloud_content IN (0, 1)
+                AND record_name NOT IN (SELECT key FROM outbox WHERE kind = 'entry' AND operation = 'delete')
+            """)
+        return try names.compactMap { row in
+            guard case .text(let name) = row[0], !live.contains(name),
+                case .blob(let sealed)? = try database.rows(
+                    "SELECT sealed FROM entries WHERE record_name = ?", row
+                ).first?.first,
+                let entry = try? cipher.open(sealed, recordName: name), entry.deletedAt != nil
+            else { return nil }
+            return (name, entry)
+        }
+    }
+
+    /// The tombstones that wait to be sent. Those with the same time belong to one deletion.
+    func waitingDeletions(in database: Database, cipher: CatalogCipher) throws -> [FileID: WaitingDeletion] {
+        let rows = try database.rows(
+            """
+            SELECT record_name, sequence, sealed, base_sealed, system_fields, cloud_content,
+                record_name IN (SELECT record_name FROM inbox)
+            FROM outbox JOIN entries ON record_name = key WHERE kind = 'entry' AND operation = 'delete'
+            """)
+        var deletions: [FileID: WaitingDeletion] = [:]
+        for row in rows {
+            guard case .text(let name) = row[0], case .int(let sequence) = row[1], case .blob(let sealed) = row[2],
+                let tombstone = try? cipher.open(sealed, recordName: name), tombstone.deletedAt != nil
+            else { continue }
+            var content: Int64?
+            if case .int(let value) = row[5] { content = value }
+            deletions[tombstone.id] = WaitingDeletion(
+                recordName: name, tombstone: tombstone, sealed: sealed, sequence: sequence,
+                baseSealed: SyncStore.data(row[3]), systemFields: SyncStore.data(row[4]), content: content,
+                isInInbox: row[6] == .int(1))
+        }
+        return deletions
     }
 }

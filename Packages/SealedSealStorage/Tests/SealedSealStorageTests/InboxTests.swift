@@ -278,7 +278,8 @@ import Testing
         try await cloud.fetch(phone, fromStart: true)
         #expect(try await phone.store.applyInbox().isEmpty)
         await #expect(throws: StorageError.itemNotFound) { try await phone.store.item(folder.id) }
-        #expect(try phone.rows("SELECT 1 FROM inbox").count == 1)
+        #expect(try phone.rows("SELECT 1 FROM inbox").isEmpty)
+        #expect(try phone.rows("SELECT operation FROM outbox") == [[.text("delete")]])
     }
 
     // MARK: Unreadable records
@@ -395,16 +396,16 @@ import Testing
 
 // MARK: - Support
 
-private struct Device: Sendable {
+struct Device: Sendable {
     let root: URL
     let store: VaultStore
     let sync: SyncStore
-    let clock = TestClock()
+    let clock: TestClock
 
     /// Creates the vault of another device with the same header when there is none.
-    init(_ vault: TestVault, root: URL) throws {
-        self.root = root
-        let environment = StorageEnvironment(now: { [clock] in clock.now }, chunkSize: TestVault.chunkSize)
+    init(_ vault: TestVault, root: URL, clock: TestClock = TestClock()) throws {
+        (self.root, self.clock) = (root, clock)
+        let environment = StorageEnvironment(now: { clock.now }, chunkSize: TestVault.chunkSize)
         if FileManager.default.fileExists(atPath: root.path) {
             store = try VaultStore.open(
                 at: root, vaultKey: vault.vaultKey, configuration: TestVault.configuration, environment: environment)
@@ -425,7 +426,7 @@ private struct Device: Sendable {
 }
 
 /// The catalog zone: refuses a save that is not based on its current version.
-private actor StubCloud {
+actor StubCloud {
     private struct Record {
         let sealed: Data
         let content: Int
@@ -464,6 +465,50 @@ private actor StubCloud {
             if !losesResponse { try await device.sync.confirm(record, systemFields: fields(version)) }
         }
     }
+
+    /// Sends the next request of permanent deletions: all its records, or none when one is in conflict.
+    func sendDeletion(
+        _ device: Device, limit: Int = 200, losesResponse: Bool = false
+    ) async throws -> DeletionRequest? {
+        guard let request = try await device.store.nextDeletion(limit: limit) else { return nil }
+        #expect(request.records.count <= limit)
+        guard request.records.allSatisfy({ $0.systemFields == systemFields($0.name) }) else { return request }
+        var confirmed: [String: Data] = [:]
+        for record in request.records {
+            save(record.name, record.sealed, record.content ?? 0)
+            confirmed[record.name] = fields(version)
+        }
+        if !losesResponse { try await device.store.confirmDeletion(request, systemFields: confirmed) }
+        return request
+    }
+
+    /// Uploads the content of a file made on the device.
+    func upload(_ id: FileID, by device: Device) async throws {
+        while let item = try await device.sync.nextUpload(), item.id == id {
+            for index in item.chunks { try await device.sync.confirmChunk(index, of: id) }
+        }
+        let sent = try #require(try await device.sync.completedEntry(device.store.recordName(of: id), of: id))
+        save(sent.name, sent.sealed, 1)
+        try await device.sync.confirmContent(of: id, sent: sent, systemFields: fields(version))
+    }
+
+    /// As if all entries of the device had been sent, in one transaction, because thousands of them take too long.
+    func sendAll(_ device: Device) throws {
+        let database = try Database(url: device.root.appending(path: "catalog.sqlite"), create: false)
+        defer { database.close() }
+        try database.run("BEGIN IMMEDIATE")
+        for row in try database.rows("SELECT record_name, sealed FROM entries") {
+            guard case .text(let name) = row[0], case .blob(let sealed) = row[1] else { continue }
+            save(name, sealed, 1)
+            try database.run(
+                "UPDATE entries SET base_sealed = sealed, system_fields = ?, cloud_content = 1 WHERE record_name = ?",
+                [.blob(fields(version)), row[0]])
+        }
+        try database.run("DELETE FROM outbox")
+        try database.run("COMMIT")
+    }
+
+    func content(_ name: String) -> Int? { records[name]?.content }
 
     func systemFields(_ name: String) -> Data? { records[name].map { fields($0.version) } }
 

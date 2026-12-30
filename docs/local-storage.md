@@ -31,7 +31,7 @@ SQLite from the system, in the write-ahead log mode. Every commit is flushed to 
 | `contents` | A file whose content this device has or had | `file_id`, `chunk_count` (of the whole file), `uploaded` (safely in iCloud), `last_use` (a growing counter, not a time), `checked` (whether the confirmation in `uploaded` holds now), `release_when_uploaded`\* |
 | `chunks` | A chunk present on this device; goes with its row in `contents` | `file_id`, `idx`, `size` (sealed), `uploaded` (confirmed by iCloud), `verified` (0 for a chunk downloaded without the key, until it is checked) |
 | `pins` | A pinned file or folder, on this device only | `file_id` |
-| `outbox` | A change to send to iCloud. Content to upload is not here: it is what `contents` has with `uploaded` = 0 | `sequence`, `kind` (`header`, `entry`, `thumbnail`, `content`), `key`, `operation` (`save`, `delete`), `chunk_count`\* |
+| `outbox` | A change to send to iCloud. Content to upload is not here: it is what `contents` has with `uploaded` = 0 | `sequence`, `kind` (`header`, `entry`, `thumbnail`, `content`), `key`, `operation` (`save`, `delete`), `chunk_count` (of a file whose content is to be deleted from iCloud) |
 | `inbox` | A sealed entry received from iCloud, waiting for the open vault | `record_name`, `system_fields` (null when the zone it came from was lost), `sealed`, `content` (as `cloud_content`) |
 | `downloads` | A file whose content waits to be downloaded | `sequence`, `file_id`, `chunk_count`, `chunk_size` (before sealing), `priority` (0 kept on this device, 1 opened, 2 playback) |
 
@@ -84,8 +84,12 @@ Files that are not uploaded, are open, or are still pinned are skipped. The cach
 
 Moving to the trash only changes the entry; the content stays. After 30 days, or on request, the item is deleted permanently with everything in it:
 
-1. In one transaction its rows in `entries`, `thumbnails`, `contents`, `chunks` and `pins` are removed, and the deletions are written to `outbox`.
+1. In one transaction the entries are replaced by tombstones, their rows in `contents`, `chunks`, `pins`, `downloads` and `thumbnails` are removed, and the deletions of the entries are written to `outbox`. In a synchronized vault the sealed thumbnail stays until iCloud confirms the deletion, which may still be cancelled.
 2. After the commit the entries disappear from memory and the chunk files are removed.
+
+A tombstone is a sealed entry with `deletedAt` and without the name. It stays for good. An item that was changed after its folder was moved to the trash, for example on another device, does not expire with the folder and moves to the root.
+
+In a synchronized vault `expireTrash` replaces `removeExpiredTrash`. It only hides the items; their content is removed after iCloud confirms the deletion. An item with an unsent change in it waits.
 
 ## Interruptions
 
@@ -123,7 +127,7 @@ Somebody with access to the disk, but without the key, can see:
 - the number of entries, files and thumbnails, and the sizes of files, sealed entries and sealed thumbnails;
 - which random identifiers are pinned, uploaded or present on the device, and the order of their last use;
 - after the sync is set up, the identifier of the iCloud account, the zones, and which entries were sent or received;
-- which changes wait to be sent, which files wait to be downloaded and how urgently, the size of their chunks, and the times the system keeps for the files;
+- which changes wait to be sent, which entries are waiting tombstones (in random order, so not what was deleted together), which files wait to be downloaded and how urgently, the size of their chunks, and the times the system keeps for the files;
 - the header of the vault: its random identifier, the parameters and salt of the password derivation, and the vault key wrapped with the password and with the recovery key.
 
 Names, the folder structure, types, dates in the catalog, content and keys are not among it. No row connects an entry with its file identifier or says that it is a folder, but the rows of `entries` and `contents` are both in the order in which they were added, which hints at it: exactly for a single import, less so for many mixed with folders and changes from other devices. For a file with a thumbnail that was not sent yet, the `outbox` tells it exactly: the row of the thumbnail, named by the file, follows the one of the entry. `AcceptanceTests` search every file of a vault for names, samples of content and the vault key after an import, rename, trash and release.
@@ -137,6 +141,7 @@ Names, the folder structure, types, dates in the catalog, content and keys are n
 - **Downloaded chunks.** `storeDownloaded` works without the key. It checks the index and size, moves the file through staging as an import does, and marks the chunk as confirmed but not verified. `verifyDownloaded`, or the first read, decrypts it. A wrong chunk is dropped and downloaded once more; if it is wrong again before the vault is closed, it stays and the file is reported as damaged. A file can be read as soon as the needed chunks are there, and a reader can tell which are missing.
 - **Changes from other devices.** `applyInbox` of the open vault merges the inbox in batches of 500, each in one transaction, and returns what was changed, added and deleted. An entry without an unsent change takes the received version. Otherwise the two are merged by fields against `base_sealed`, as described in "Conflicts" of the [plan](superpowers/plans/2026-12-30-sync.md), and a result that differs from the received version stays in the `outbox`. What was added, moved or restored here into a folder that another device moved to the trash goes to the root, unless the other device had the item in that folder too.
 - **Unreadable records.** A received entry that is damaged or written by a newer version of the app stays in the `inbox` and is counted as unreadable. The entry on this device stays as it is, with its unsent change, and is not sent until the record can be opened or a newer one replaces it.
-- **Deleted items.** An entry deleted on another device stays in `entries` as a tombstone without its name, outside the tree in memory. Its content on this device is not removed yet. A received record of an item deleted here waits in the `inbox`.
+- **Deleted items.** An unsent tombstone is a row `delete` of the kind `entry` in the `outbox`. `nextDeletion` prepares the requests and finds what was deleted together from the sealed tombstones: deletions that fit go whole, of a larger one first its folders are moved to the trash in iCloud and then the items go from the deepest ones up. `confirmDeletion` removes what is left on this device and queues the content; `SyncStore.contentToRemove` lists the files whose thumbnail and chunks are to be deleted from iCloud, and `confirmContentRemoval` queues the entry with `content = 2`. A device that receives a tombstone removes its copy in `applyInbox`, and if it was still uploading the file, it queues the content too. Content that nobody removed 7 days after the deletion is queued by `expireTrash` of any device.
+- **Cancelled deletions.** A newer restore on another device cancels a deletion that was not confirmed: the items return to the version iCloud has. A file whose content is neither complete in iCloud nor on this device stays deleted. An expiration is cancelled by any change of the item.
 - **Time of a change.** `modifiedAt` is the current time, but always at least 1 ms after the previous one, so a device whose clock is behind can still change what it has seen.
 - **State of the sync.** `SyncStore` has its own connection to the database and no key, so it works also while the vault is locked. A page of received changes and its token are stored in one transaction. When a zone in iCloud is lost, only what was confirmed in it is dropped. The sync itself is not there yet.

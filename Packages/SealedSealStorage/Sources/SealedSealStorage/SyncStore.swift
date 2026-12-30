@@ -201,6 +201,20 @@ public actor SyncStore {
         return records
     }
 
+    /// Files whose thumbnail and chunks, all of them from 0, are to be deleted from iCloud. Their tombstones are already
+    /// there. `VaultStore.confirmContentRemoval` ends it.
+    public func contentToRemove() throws -> [(id: FileID, chunkCount: Int)] {
+        try database.rows(
+            "SELECT key, chunk_count FROM outbox WHERE kind = 'content' AND operation = 'delete' ORDER BY sequence"
+        ).compactMap { row in
+            // Without a count it was deleted before the vault could be synchronized.
+            guard case .text(let hex) = row[0], let id = FileID(hex: hex), case .int(let count) = row[1] else {
+                return nil
+            }
+            return (id, Int(count))
+        }
+    }
+
     /// To be called when the server has confirmed the record. What was sent becomes the base of later merges; an entry
     /// that changed meanwhile stays queued on top of it.
     public func confirm(_ sent: OutgoingRecord, systemFields: Data) throws {
