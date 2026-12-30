@@ -82,6 +82,18 @@ import Testing
         #expect(browser.importOutcome == nil)
     }
 
+    /// The download of a file from the cloud changes it, which must not look like a change by the user.
+    @Test func originalChangedByItsDownloadIsTrashed() async throws {
+        let browser = try await makeBrowser()
+        let file = try makeFile("a.pdf")
+        await hooked.setBeforeImport { _ in
+            #expect(throws: Never.self) { try Data(repeating: 7, count: 300).write(to: file, options: .atomic) }
+        }
+        await browser.importFiles([file], into: nil)
+        await browser.moveOriginalsToTrash()
+        #expect(!exists(file) && browser.problem == nil)
+    }
+
     @Test func failedImportLeavesOriginalAndNothingInVault() async throws {
         let browser = try await makeBrowser()
         await service.setFailure(.diskFull, for: .importFile)
@@ -139,6 +151,24 @@ import Testing
         #expect(browser.isLocked && browser.importOutcome == nil && browser.importProgress == nil)
         #expect(browser.problem == nil && locks == 1)
         #expect(files.allSatisfy(exists))
+    }
+
+    @Test func downloadHasItsOwnProgress() {
+        var progress = ImportProgress(fileName: "a.pdf", finishedFiles: 1, totalFiles: 4, fraction: 0)
+        #expect(progress.shown == 0.25 && !progress.isDownloading)
+        progress.advance(to: .downloading(nil))
+        #expect(progress.shown == nil && progress.isDownloading)
+        progress.advance(to: .downloading(0.6))
+        // Late reports.
+        progress.advance(to: .downloading(0.4))
+        progress.advance(to: .downloading(nil))
+        #expect(progress.shown == 0.6 && progress.isDownloading)
+        progress.advance(to: .encrypting(0.5))
+        progress.advance(to: .downloading(0.9))
+        progress.advance(to: .encrypting(0.25))
+        #expect(progress.shown == 0.375 && !progress.isDownloading)
+        progress.finishFile()
+        #expect(progress.shown == 0.5 && !progress.isDownloading)
     }
 
     @Test func overallProgressCountsFinishedFiles() {

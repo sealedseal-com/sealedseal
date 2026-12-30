@@ -171,4 +171,17 @@ extension StorageError {
     init(errno code: Int32) {
         self = code == ENOSPC || code == EDQUOT ? .diskFull : .io(errno: code)
     }
+
+    /// Whether an error of the system, or one it was caused by, means a full disk.
+    static func isDiskFull(_ error: any Error) -> Bool {
+        var current: NSError? = error as NSError
+        while let next = current {
+            switch next.domain {
+            case NSPOSIXErrorDomain where StorageError(errno: Int32(next.code)) == .diskFull: return true
+            case NSCocoaErrorDomain where next.code == NSFileWriteOutOfSpaceError: return true
+            default: current = next.userInfo[NSUnderlyingErrorKey] as? NSError
+            }
+        }
+        return false
+    }
 }
