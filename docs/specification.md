@@ -49,6 +49,8 @@ All data is encrypted with one random 256-bit vault key that never leaves a devi
 
 - Normally with biometrics (Face ID or Touch ID, depending on the device). It is off until the user turns it on in the settings of the device and confirms it with the password; turning it off deletes the copy of the key.
 - The locked screen asks for biometrics once by itself, when the user starts the app or returns to it, but not after a manual lock. After a lock for inactivity it waits for the first touch, key or movement of the pointer. After a cancel only a button asks again. The password can always be used instead.
+- When biometrics can be used, every lock starts with a button for them and a link to the password. The link shows the password field with the focus in it, "Forgot your password?" and a link back, which only shows the button again.
+- When biometrics cannot be used (turned off, a lost key, too many failed attempts, a device without them), the password field is shown at once, without the link back, and with the reason when there is one.
 - When the copy of the key is lost, the app says why (a changed enrollment, a removed passcode, a missing key) and biometrics must be turned on again.
 - A lock closes an open prompt and its answer is dropped. While the screen or audio is shared, biometrics are not offered.
 - With the password on a new device, after the biometric enrollment changes, after the device passcode is removed, and on a Mac without a fingerprint reader.
@@ -158,7 +160,7 @@ Everything is displayed from memory; no readable form is ever written to disk.
 - After an import the app asks whether to delete the original. For Photos it reminds the user that the picture stays in Recently Deleted for 30 days.
 - The vault remembers the original date: when a photo or video was taken or a PDF made, otherwise when the file was last changed.
 - An unsupported file type is refused with a clear message.
-- iPhone and iPad: when the app goes to the background with a lock delay, a running import continues for as long as the system allows, usually well under a minute. If that is not enough, the import stops by itself, no unfinished file stays in the vault, and after the return the app lists the files that were not imported. When the vault locks, the import ends at once, as on the Mac.
+- iPhone and iPad: when the app goes to the background with a lock delay, a running import continues for as long as the system allows, usually well under a minute. If that is not enough, the import stops by itself, no unfinished file stays in the vault, and after the return the app lists the files that were not imported. If the vault locks before the user has seen the list, only the number of the files is kept in memory, and the app says it after the unlock. When the vault locks during an import, the import ends at once, as on the Mac.
 
 ### Exporting from the vault
 
@@ -232,7 +234,12 @@ A modern, minimalist interface with the emphasis on Mac, where there is room for
 - The language follows the system setting; English is used for all other languages.
 - Texts are kept separate from code so that more languages can be added later.
 
-The screens for iPhone (file list), the locked state, the sharing warning, vault setup and settings have not been designed yet.
+### Locked screen
+
+- The same on iPhone, iPad and Mac: the seal with the metal door from the app icon (`assets/brand/lock-seal.svg`, 150 points wide) at the left edge of the column, the title and the form described in section 3.
+- In a low window, above the software keyboard or with large text the picture gets smaller, down to 48 points, so that the controls fit. VoiceOver skips it.
+
+The screens for iPhone (file list), the sharing warning, vault setup and settings have not been designed yet.
 
 ## 8. Screen previews
 
