@@ -1,0 +1,101 @@
+import Foundation
+import SealedSealCore
+import SealedSealStorage
+
+/// The next chunks to send, file by file in the order of import.
+private struct UploadQueue {
+    var item: UploadItem?
+    var chunks: ArraySlice<Int> = []
+    var position: Int64 = 0
+}
+
+extension SyncEngine {
+    /// Uploads run next to the cycles. Those already running then look for files from the first one again.
+    func startUploads() {
+        needsUploads = true
+        if uploads == nil { uploads = Task { await runUploads() } }
+    }
+
+    func cancelUploads() {
+        needsUploads = false
+        uploads?.cancel()
+    }
+
+    private func runUploads() async {
+        hasConfirmedChunk = false
+        while needsUploads, !Task.isCancelled {
+            needsUploads = false
+            do {
+                try await uploadWaiting()
+                setStorageFull(false)
+            } catch {
+                await report(error)
+            }
+        }
+        uploads = nil
+        // Asked for after these were cancelled.
+        if needsUploads { return startUploads() }
+        // The entries of the finished files go together in the next cycle.
+        if hasConfirmedChunk, !Task.isCancelled { startCycle() }
+    }
+
+    private func uploadWaiting() async throws {
+        var queue = UploadQueue()
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            var running = 0
+            while true {
+                // A full storage is tried with one chunk.
+                let limit = isStorageFull ? 1 : configuration.parallelUploads
+                while running < limit, let next = try await nextChunk(&queue) {
+                    group.addTask { try await self.upload(next.index, of: next.item) }
+                    running += 1
+                }
+                guard try await group.next() != nil else { return }
+                running -= 1
+            }
+        }
+    }
+
+    private func nextChunk(_ queue: inout UploadQueue) async throws -> (item: UploadItem, index: Int)? {
+        while true {
+            if let item = queue.item, let index = queue.chunks.popFirst() { return (item, index) }
+            queue.item = nil
+            guard let item = try await store.nextUpload(after: queue.position) else { return nil }
+            queue.position = item.position
+            // Its entry goes first. The cycle that sends it starts the uploads again.
+            guard try await isEntryConfirmed(of: item.id) else { continue }
+            publisher.begin(item)
+            (queue.item, queue.chunks) = (item, item.chunks[...])
+        }
+    }
+
+    /// Without the key nothing tells which entry belongs to the file, so then no new entry may wait at all.
+    private func isEntryConfirmed(of id: FileID) async throws -> Bool {
+        if recordNames[id] != nil { return true }
+        guard vault == nil else { return false }
+        return try await store.newEntries().isEmpty
+    }
+
+    /// Throws only what stops all uploads. A chunk that failed otherwise waits for the next cycle.
+    private func upload(_ index: Int, of item: UploadItem) async throws {
+        let (id, cloud, publisher) = (item.id, cloud, publisher)
+        do {
+            let file = try await store.uploadFile(index, of: id)
+            try await request {
+                try await cloud.saveChunk(file, name: "\(id.hex)-\(index)") {
+                    publisher.setProgress($0, of: index, in: id)
+                }
+            }
+            try await store.confirmChunk(index, of: id)
+        } catch StorageError.itemNotFound, StorageError.contentNotLocal {
+            // Deleted meanwhile, or lost on this device.
+            return publisher.end([id])
+        } catch let error as CloudError where !error.stopsSync {
+            publisher.setProgress(nil, of: index, in: id)
+            return publisher.update { $0.failure = .cloud(code: error.code) }
+        }
+        publisher.confirm(index, of: id)
+        hasConfirmedChunk = true
+        setStorageFull(false)
+    }
+}

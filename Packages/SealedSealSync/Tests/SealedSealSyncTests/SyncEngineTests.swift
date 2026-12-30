@@ -254,6 +254,7 @@ struct SyncEngineTests {
         await mine.sync()
         #expect(try await mine.state.failure == .storage(.wrongVaultKey))
         #expect(await cloud.records(in: .catalog) == before)
+        #expect(await cloud.sentChunks().isEmpty)
     }
 
     // MARK: When a cycle starts
@@ -264,8 +265,11 @@ struct SyncEngineTests {
         let store = try SyncStore(root: vaults.directory.appending(path: "Mac"))
         _ = try await vault.importFile(at: vaults.makeSource("a.jpg", chunks: 1), named: "a.jpg")
         let isIdle = Mutex(false)
+        // Finished uploads would start another cycle.
+        var configuration = SyncConfiguration()
+        configuration.parallelUploads = 0
         let engine = SyncEngine(
-            store: store, cloud: await cloud.device(),
+            store: store, cloud: await cloud.device(), configuration: configuration,
             sleep: { seconds in
                 // The short wait ends after the cycle, the long one never.
                 while seconds > 2 || !isIdle.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(1)) }
