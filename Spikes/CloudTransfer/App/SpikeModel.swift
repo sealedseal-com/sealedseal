@@ -116,9 +116,8 @@ final class SpikeModel {
     private func startSeries(_ what: String, make: @escaping @MainActor (CloudKitStore) async throws -> Series) {
         perform(what, inBackground: false) { store in
             guard try await store.accountStatus() == .available else { throw Stop.noAccount }
-            var series = try await make(store)
+            var series = try await make(store).after(self.measurements)
             series.device = DeviceInfo.description
-            series.mayBeCached = series.setID != nil && self.measurements.contains { $0.setID == series.setID }
             self.measurements.append(series)
             try await self.run(series, store)
         }

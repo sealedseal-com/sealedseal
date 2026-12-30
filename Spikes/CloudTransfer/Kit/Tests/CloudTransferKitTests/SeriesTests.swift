@@ -72,6 +72,34 @@ final class SeriesTests: Sendable {
         #expect(await store.testSet == set)
     }
 
+    @Test func transferFinishedJustBeforeTheAppEndedIsNotRepeated() async throws {
+        // The app ends after the transfer and before its result is saved.
+        let runner = SeriesRunner(
+            store: store, journal: journal, network: { "Wi-Fi" },
+            onStep: { if $0.results.count == 1 { throw CancellationError() } })
+        await #expect(throws: CancellationError.self) { try await runner.run(.upload(set, catalog)) }
+
+        let finished = try await run(.upload(set, catalog))
+        let saves = await store.saves
+        #expect(Set(saves).count == saves.count)
+        #expect(jobs(finished).map(\.runs).prefix(2) == [2, 1])
+        #expect(try journal.load() == nil)
+    }
+
+    @Test func dataSeenBeforeIsMarkedAsPossiblyCached() {
+        let first = Series.download(set, catalog)
+        #expect(!first.after([]).filesMayBeCached && !first.after([]).catalogMayBeCached)
+        #expect(first.after([first]).filesMayBeCached)
+        // A new set has new files, but the catalog is always the same.
+        let next = Series.download(TestSet(runBytes: 1024, unit: 1024), catalog).after([first])
+        #expect(!next.filesMayBeCached && next.catalogMayBeCached)
+        let sync = Series.firstSync(catalog)
+        #expect(!sync.after([]).catalogMayBeCached)
+        #expect(sync.after([first]).catalogMayBeCached && sync.after([sync]).catalogMayBeCached)
+        #expect(!Series.upload(set, catalog).after([first]).catalogMayBeCached)
+        #expect(MeasurementReport.text([sync.after([first])]).contains("had the catalog before"))
+    }
+
     @Test func retriesAreCountedByKind() async throws {
         let plan = set.runs[0].plan
         await store.set(failures: [
@@ -92,13 +120,12 @@ final class SeriesTests: Sendable {
         await store.set(failures: [set.runs[0].plan.name(ofChunk: 0): [.temporary("iCloud.secret.container")]])
         var upload = try await run(.upload(set, catalog))
         upload.device = "Mac16,1, macOS 27.3"
-        var download = Series.download(set, catalog)
-        download.mayBeCached = true
+        let download = Series.download(set, catalog).after([upload])
         let report = MeasurementReport.text([upload, download])
         #expect(report.contains("## Upload: Mac16,1, macOS 27.3"))
         #expect(report.contains("finished, 16 of 16 steps"))
         #expect(report.contains("NOT FINISHED, 0 of 17 steps"))
-        #expect(report.contains("may come from a local cache"))
+        #expect(report.contains("had the files before"))
         #expect(!report.contains("secret"))
         #expect(!report.contains(set.runs[0].plan.id))
     }

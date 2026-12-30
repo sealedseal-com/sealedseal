@@ -52,7 +52,7 @@ After **Delete everything in iCloud** says **Finished**, delete the app from the
 ### How the results decide
 
 - **Chunk size:** compare MiB/s of the chunk sizes at 3 and 6 at once in both rounds. Rows with 1 at once show in *Seconds per chunk* how long a seek waits for its first chunk. The number of chunks at once is not part of the format and can change later.
-- **First sync:** *All entries* is the time to a browsable list, *With thumbnails* to everything, both from the start. The goal is 60 seconds.
+- **First sync:** *All entries* is the time to a browsable list, *With thumbnails* to everything, both from the start. The goal is 60 seconds. Only the first of the three rows is certainly without a local cache; if the other two are much faster, use the first one.
 
 The runs are 1, 4 and 16 MiB; the second round goes in the opposite order, so that a change of the line does not harm only one setting. The time of an upload includes one small request that closes it.
 
@@ -128,7 +128,7 @@ Not needed for the two decisions. They use the section **Optional** of the app a
 
 ### First sync on mobile data
 
-After step 2 and before the cleanup, turn Wi-Fi off on the iPhone and press **Measure only the first sync**: three loads, about 630 MB of mobile data. The result is added to the others.
+After step 2 and before the cleanup, turn Wi-Fi off on the iPhone and press **Measure only the first sync**: three loads, about 630 MB of mobile data. The result is added to the others and says that the catalog may come from a local cache. For a certain result delete the app from the iPhone after saving the earlier results, install it again and measure on mobile data first.
 
 ### Moving gigabytes
 

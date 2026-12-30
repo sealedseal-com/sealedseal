@@ -15,6 +15,7 @@ public struct JobRunner: Sendable {
     private let journal: JobJournal
     private let retry: RetryPolicy
     private let parallel: Int
+    private let keepsFinishedJob: Bool
     private let onEvent: @Sendable (JobEvent) -> Void
 
     public init(
@@ -22,16 +23,18 @@ public struct JobRunner: Sendable {
         journal: JobJournal,
         retry: RetryPolicy = RetryPolicy(),
         parallel: Int = 3,
+        keepsFinishedJob: Bool = false,
         onEvent: @escaping @Sendable (JobEvent) -> Void = { _ in }
     ) {
         self.store = store
         self.journal = journal
         self.retry = retry
         self.parallel = max(1, parallel)
+        self.keepsFinishedJob = keepsFinishedJob
         self.onEvent = onEvent
     }
 
-    /// Returns the finished job and clears the journal. On an error the journal keeps everything done so far.
+    /// Returns the finished job and clears the journal, unless the caller first has to save the result. On an error the journal keeps everything done so far.
     public func run(_ start: Job) async throws -> Job {
         var job = start
         job.runs += 1
@@ -67,7 +70,7 @@ public struct JobRunner: Sendable {
             throw error
         }
         addTime()
-        try journal.clear()
+        if keepsFinishedJob { try journal.save(job) } else { try journal.clear() }
         onEvent(.progress(job))
         return job
     }

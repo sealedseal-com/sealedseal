@@ -55,12 +55,23 @@ public struct Series: Codable, Equatable, Sendable {
     public internal(set) var results: [StepResult] = []
     /// Model and system, never the name of the device.
     public var device = ""
-    /// This device has already uploaded or downloaded the same data.
-    public var mayBeCached = false
+    /// This device has already uploaded or downloaded the same files.
+    public private(set) var filesMayBeCached = false
+    /// This device has already created or loaded the catalog, which is always the same.
+    public private(set) var catalogMayBeCached = false
     public var isDiscarded = false
 
     public var isFinished: Bool { results.count == steps.count }
     public var canContinue: Bool { !isFinished && !isDiscarded }
+
+    /// Marks what this device may have in a local cache from its earlier series.
+    public func after(_ earlier: [Series]) -> Series {
+        var series = self
+        series.filesMayBeCached = setID != nil && earlier.contains { $0.setID == setID }
+        // Every kind of series creates or loads the catalog.
+        series.catalogMayBeCached = kind != .upload && !earlier.isEmpty
+        return series
+    }
 
     public static func upload(_ set: TestSet, _ catalog: CatalogPlan = CatalogPlan()) -> Series {
         let uploads = set.runs.map { Step.transfer(.upload($0.plan), parallel: $0.parallel) }
@@ -120,7 +131,10 @@ public struct SeriesRunner: Sendable {
                 parallel = count
                 let saved = try journal.load()
                 let job = saved.flatMap { $0.work == work ? $0 : nil } ?? Job(work)
-                let runner = JobRunner(store: store, journal: journal, retry: retry, parallel: count, onEvent: onJob)
+                // The journal keeps the finished job until its result is saved with the series.
+                let runner = JobRunner(
+                    store: store, journal: journal, retry: retry, parallel: count, keepsFinishedJob: true,
+                    onEvent: onJob)
                 outcome = .transfer(try await runner.run(job))
             case .loadCatalog(let plan):
                 let loader = CatalogLoader(store: store, retry: retry, onEvent: onCatalog)
@@ -134,6 +148,7 @@ public struct SeriesRunner: Sendable {
             }
             series.results.append(StepResult(outcome: outcome, parallel: parallel, network: network()))
             try await onStep(series)
+            try journal.clear()
         }
         return series
     }
@@ -152,7 +167,12 @@ public enum MeasurementReport {
             "## \(series.kind.rawValue): \(series.device)", "",
             "\(state), \(series.results.count) of \(series.steps.count) steps",
         ]
-        if series.mayBeCached { lines.append("This device had the same data before, it may come from a local cache.") }
+        if series.filesMayBeCached {
+            lines.append("This device had the files before, they may come from a local cache.")
+        }
+        if series.catalogMayBeCached {
+            lines.append("This device had the catalog before, it may come from a local cache.")
+        }
         let transfers = series.results.filter { if case .transfer = $0.outcome { true } else { false } }
         if !transfers.isEmpty {
             lines += [
