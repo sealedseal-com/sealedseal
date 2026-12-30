@@ -300,6 +300,56 @@
           }
         }
       }
+    },
+    "Sign in to iCloud in the system settings and try again." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Přihlaste se k iCloudu v nastavení systému a zkuste to znovu."
+          }
+        }
+      }
+    },
+    "iCloud is not available now. Check your connection and try again." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud teď není dostupný. Zkontrolujte připojení a zkuste to znovu."
+          }
+        }
+      }
+    },
+    "There is no vault in iCloud." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "V iCloudu není žádný trezor."
+          }
+        }
+      }
+    },
+    "Could not synchronize (code %lld)." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synchronizace se nezdařila (kód %lld)."
+          }
+        }
+      }
+    },
+    "The password and the recovery key of a synchronized vault cannot be changed yet." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heslo a obnovovací klíč synchronizovaného trezoru zatím nelze změnit."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

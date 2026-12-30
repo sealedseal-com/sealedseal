@@ -1,0 +1,80 @@
+import Foundation
+import SealedSealSync
+import SealedSealUI
+import Synchronization
+
+/// The state of the sync for the interface. It exists also before there is an engine.
+final class SyncStatus: Sendable {
+    private struct Content {
+        var state = SealedSealUI.SyncState()
+        var watchers: [UUID: AsyncStream<SealedSealUI.SyncState>.Continuation] = [:]
+    }
+
+    private let content = Mutex(Content())
+
+    deinit {
+        for watcher in content.withLock({ Array($0.watchers.values) }) { watcher.finish() }
+    }
+
+    var states: AsyncStream<SealedSealUI.SyncState> {
+        let (stream, continuation) = AsyncStream<SealedSealUI.SyncState>.makeStream(
+            bufferingPolicy: .bufferingNewest(1))
+        let id = UUID()
+        continuation.onTermination = { [weak self] _ in
+            self?.content.withLock { _ = $0.watchers.removeValue(forKey: id) }
+        }
+        content.withLock {
+            $0.watchers[id] = continuation
+            continuation.yield($0.state)
+        }
+        return stream
+    }
+
+    func update(_ change: (inout SealedSealUI.SyncState) -> Void) {
+        content.withLock {
+            let before = $0.state
+            change(&$0.state)
+            guard $0.state != before else { return }
+            for watcher in $0.watchers.values { watcher.yield($0.state) }
+        }
+    }
+
+    /// Takes over the states of an engine until it goes away.
+    func follow(_ states: AsyncStream<SealedSealSync.SyncState>) {
+        Task { [weak self] in
+            for await state in states { self?.update { $0.take(state) } }
+        }
+    }
+}
+
+extension SealedSealUI.SyncState {
+    fileprivate mutating func take(_ state: SealedSealSync.SyncState) {
+        phase =
+            switch state.phase {
+            case .idle: .idle
+            case .fetching: .fetching
+            case .applying: .applying
+            case .sending: .sending
+            }
+        pause = state.pause.map { pause in
+            switch pause {
+            case .offline: .offline
+            case .busy: .busy
+            case .storageFull: .storageFull
+            case .noAccount: .noAccount
+            case .otherAccount: .otherAccount
+            case .otherVault: .otherVault
+            case .removedFromCloud: .removedFromCloud
+            }
+        }
+        failure = state.failure.map { failure in
+            switch failure {
+            case .cloud(let code): .cloud(code: code)
+            case .storage(let error): VaultError(mapping: error)
+            case .other: .storage(code: -1)
+            }
+        }
+        loadedItems = state.loadedItems
+        (waitingChanges, waitingBytes, progress) = (state.waitingChanges, state.waitingBytes, state.progress)
+    }
+}

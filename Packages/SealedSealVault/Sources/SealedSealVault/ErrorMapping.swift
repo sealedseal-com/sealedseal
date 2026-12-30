@@ -1,6 +1,7 @@
 import Foundation
 import SealedSealCore
 import SealedSealStorage
+import SealedSealSync
 import SealedSealUI
 
 /// Runs the work and turns the errors of the lower packages into `VaultError`. A cancelled work stays cancelled.
@@ -26,6 +27,7 @@ extension VaultError {
             case let error as VaultError: error
             case let error as StorageError: Self.mapped(error)
             case let error as CoreError: Self.mapped(error)
+            case let error as CloudError: Self.mapped(error)
             default: .storage(code: -1)
             }
     }
@@ -55,6 +57,14 @@ extension VaultError {
         case .contentDamaged(let chunk): .contentDamaged(chunk: chunk)
         // The interface cannot pin anything yet, and only the sync confirms chunks.
         case .pinnedByFolder, .chunksNotConfirmed: .storage(code: -1)
+        }
+    }
+
+    private static func mapped(_ error: CloudError) -> VaultError {
+        switch error {
+        case .offline, .throttled: .cloudUnavailable
+        case .notSignedIn: .noCloudAccount
+        default: .cloud(code: error.code)
         }
     }
 

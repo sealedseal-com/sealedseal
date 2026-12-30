@@ -53,6 +53,10 @@ public final class FakeDevice: CloudDatabase {
         try await cloud.loadChunk(name, progress: progress, for: self)
     }
 
+    public func record(_ name: String, in zone: CloudZone) async throws -> CloudRecord? {
+        try await cloud.record(name, in: zone, for: self)
+    }
+
     public func existing(_ names: [String], in zone: CloudZone) async throws -> Set<String> {
         try await cloud.existing(names, in: zone, for: self)
     }

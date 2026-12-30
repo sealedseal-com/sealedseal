@@ -251,11 +251,11 @@ extension SyncStore {
         if case .blob(let data)? = value { data } else { nil }
     }
 
-    private func value(of key: String) throws -> Data? {
+    func value(of key: String) throws -> Data? {
         Self.data(try database.rows("SELECT value FROM meta WHERE key = ?", [.text(key)]).first?.first)
     }
 
-    private func setValue(_ value: Data, of key: String) throws {
+    func setValue(_ value: Data, of key: String) throws {
         try database.run("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", [.text(key), .blob(value)])
     }
 }

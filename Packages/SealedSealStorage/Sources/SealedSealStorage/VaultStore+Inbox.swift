@@ -79,6 +79,11 @@ extension VaultStore {
             (index, unreadableRecords, unreportedChanges) = (state.index, state.unreadableRecords, state.changes)
             guard count == Self.inboxBatchSize else { break }
         }
+        if index.hidesOrphans, try Self.joiningState(in: database) == .fetched {
+            try database.transaction { try Self.finishJoining(in: database) }
+            index.hidesOrphans = false
+            for id in index.orphans { unreportedChanges.recordUpdate(of: id, isNew: true) }
+        }
         // Not only after a reported change: a record may say just that the content is complete in iCloud now. What a failed
         // call has applied is covered by the next one, which finds the rest of the inbox.
         if last > 0 { refreshDownloads() }
