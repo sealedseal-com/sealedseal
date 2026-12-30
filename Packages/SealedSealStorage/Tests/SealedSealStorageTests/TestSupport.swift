@@ -71,6 +71,48 @@ struct TestVault {
         return url
     }
 
+    /// Fills a closed vault with folders in the root and small files in them, stored as an import stores them but in
+    /// one transaction and without waiting for the drive. Thousands of real imports would take minutes.
+    func fill(folderCount: Int, filesPerFolder: Int, content: Data) throws {
+        let database = try Database(url: root.appending(path: "catalog.sqlite"), create: false)
+        defer { database.close() }
+        let cipher = CatalogCipher(vaultKey: vaultKey)
+        let chunks = root.appending(path: "chunks")
+        try FileManager.default.createDirectory(at: chunks, withIntermediateDirectories: true)
+
+        func insert(_ name: String, _ kind: EntryKind, in parent: FileID?) throws -> FileID {
+            let layout = kind == .folder ? nil : ChunkLayout(plaintextLength: Int64(content.count))
+            let entry = CatalogEntry(
+                id: FileID(), parentID: parent, name: name, kind: kind, layout: layout, createdAt: Date(),
+                modifiedAt: Date())
+            let recordName = VaultStore.newRecordName()
+            try database.run(
+                "INSERT INTO entries (record_name, sealed) VALUES (?, ?)",
+                [.text(recordName), .blob(try cipher.seal(entry, recordName: recordName))])
+            return entry.id
+        }
+
+        try database.transaction {
+            for folder in 0..<folderCount {
+                let parent = try insert("Folder \(folder)", .folder, in: nil)
+                for file in 0..<filesPerFolder {
+                    let id = try insert("Note \(file).txt", .text, in: parent)
+                    let sealed = try ChunkCipher(key: vaultKey.fileKey(for: id), fileID: id)
+                        .seal(content, index: 0, isFinal: true)
+                    let directory = chunks.appending(path: id.hex)
+                    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+                    try sealed.write(to: directory.appending(path: "0"))
+                    try database.run(
+                        "INSERT INTO contents (file_id, chunk_count, uploaded, last_use) VALUES (?, 1, 0, 1)",
+                        [.text(id.hex)])
+                    try database.run(
+                        "INSERT INTO chunks (file_id, idx, size) VALUES (?, 0, ?)",
+                        [.text(id.hex), .int(Int64(sealed.count))])
+                }
+            }
+        }
+    }
+
     /// Through a second connection, so also what an open vault has really stored.
     func query(_ sql: String, _ values: [SQLValue] = []) throws -> [[SQLValue]] {
         let database = try Database(url: root.appending(path: "catalog.sqlite"), create: false)
