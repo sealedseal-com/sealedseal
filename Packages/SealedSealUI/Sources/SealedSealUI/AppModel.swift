@@ -66,6 +66,8 @@ public final class AppModel {
     @ObservationIgnored private var reportedSharedFiles: [SharedFileProblem] = []
 
     let sharing: SharingGuard
+    /// Tests give their own.
+    @ObservationIgnored var makePlaybackSession: @MainActor () -> (any PlaybackSession)? = PlaybackSessions.system
     private let gate: VaultGate
     private let clipboard: RecoveryKeyClipboard
 
@@ -318,7 +320,10 @@ public final class AppModel {
             onDeleted: { [weak self, weak browser] in
                 if case .closed = self?.viewer?.content { self?.viewer = nil }
                 browser?.problem = .openFileDeleted
-            })
+            },
+            // Also locks the vault when it is.
+            isSharing: { [weak self] in self?.sharing.refresh() ?? true },
+            playbackSession: makePlaybackSession())
     }
 
     /// Call it when a change from another device was applied to the vault. Shows the new state; when the open file is

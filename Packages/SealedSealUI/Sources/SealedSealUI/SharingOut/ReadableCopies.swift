@@ -8,11 +8,16 @@ struct ReadableCopies: Sendable {
         folder: FileManager.default.temporaryDirectory.appending(path: "SharedOut", directoryHint: .isDirectory))
 
     let folder: URL
+    /// Weaker only in tests: a Mac with a locked screen refuses to write the files of the app's class.
+    let protection: FileProtectionType
     /// `nil` when it is not known.
     let freeBytes: @Sendable () -> Int64?
 
-    init(folder: URL, freeBytes: (@Sendable () -> Int64?)? = nil) {
+    init(
+        folder: URL, protection: FileProtectionType = .complete, freeBytes: (@Sendable () -> Int64?)? = nil
+    ) {
         self.folder = folder
+        self.protection = protection
         self.freeBytes = freeBytes ?? { Self.freeBytes(at: folder.deletingLastPathComponent()) }
     }
 
@@ -22,7 +27,7 @@ struct ReadableCopies: Sendable {
             let parent = shareFolder(share).appending(path: "\(number)", directoryHint: .isDirectory)
             for directory in [folder, shareFolder(share), parent] {
                 try FileManager.default.createDirectory(
-                    at: directory, withIntermediateDirectories: true, attributes: Self.protection)
+                    at: directory, withIntermediateDirectories: true, attributes: [.protectionKey: protection])
                 try protect(directory)
             }
             let target = parent.appending(path: name, directoryHint: .notDirectory)
@@ -48,14 +53,12 @@ struct ReadableCopies: Sendable {
         try? FileManager.default.removeItem(at: folder)
     }
 
-    private static let protection = [FileAttributeKey.protectionKey: FileProtectionType.complete]
-
     private func shareFolder(_ share: UUID) -> URL {
         folder.appending(path: share.uuidString, directoryHint: .isDirectory)
     }
 
     private func protect(_ url: URL) throws {
-        try FileManager.default.setAttributes(Self.protection, ofItemAtPath: url.path)
+        try FileManager.default.setAttributes([.protectionKey: protection], ofItemAtPath: url.path)
         var url = url
         var values = URLResourceValues()
         values.isExcludedFromBackup = true

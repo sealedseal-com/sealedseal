@@ -51,16 +51,6 @@
         }
       }
     },
-    "Decrypted only in memory" : {
-      "localizations" : {
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dešifruje se jen v paměti"
-          }
-        }
-      }
-    },
     "Forward 10 Seconds" : {
       "localizations" : {
         "cs" : {
@@ -77,6 +67,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Celá obrazovka"
+          }
+        }
+      }
+    },
+    "Leave Full Screen" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ukončit celou obrazovku"
+          }
+        }
+      }
+    },
+    "Mute" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vypnout zvuk"
           }
         }
       }
@@ -237,6 +247,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Video teď nejde přehrát. Zkuste to znovu."
+          }
+        }
+      }
+    },
+    "Unmute" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zapnout zvuk"
           }
         }
       }

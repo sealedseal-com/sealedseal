@@ -1,7 +1,8 @@
 import AVFoundation
 import SwiftUI
 
-/// The picture with the controls of the design. In full screen they hide when the pointer rests.
+/// The picture with the controls below it. In full screen they hide on the Mac when the pointer rests; on iPhone and iPad
+/// they are `FullScreenControlsView` over the picture, which then has the whole display.
 struct VideoView<Info: View>: View {
     let model: VideoPlayerModel
     @Binding var isFullScreen: Bool
@@ -11,14 +12,15 @@ struct VideoView<Info: View>: View {
     #endif
     @Environment(\.isTouch) private var isTouch
     @Environment(\.isNarrow) private var isNarrow
+    @Environment(\.verticalSizeClass) private var heightClass
     @Environment(\.accessibilityVoiceOverEnabled) private var hasVoiceOver
+    @Environment(\.accessibilitySwitchControlEnabled) private var hasSwitchControl
     @State private var pointerRests = false
     @State private var pointerMoves = 0
 
-    private var showsControls: Bool {
-        // VoiceOver could not bring hidden controls back.
-        !isFullScreen || !pointerRests || !model.isPlaying || (isTouch && hasVoiceOver)
-    }
+    private var showsControls: Bool { !isFullScreen || !pointerRests || !model.isPlaying }
+    /// iPhone in landscape.
+    private var isLow: Bool { heightClass == .compact }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -35,12 +37,20 @@ struct VideoView<Info: View>: View {
                 .overlay { if !model.isReady, !model.isStuck { ProgressView() } }
                 .contentShape(Rectangle())
                 .onTapGesture { tapPicture() }
-            // Hidden, not removed, so that the keyboard shortcuts keep working.
-            controls
-                .opacity(showsControls ? 1 : 0)
-                .frame(height: showsControls ? nil : 0, alignment: .top)
-                .clipped()
+            if !isTouch {
+                // Hidden, not removed, so that the keyboard shortcuts keep working.
+                controls
+                    .opacity(showsControls ? 1 : 0)
+                    .frame(height: showsControls ? nil : 0, alignment: .top)
+                    .clipped()
+            } else if !isFullScreen {
+                touchControls
+            }
         }
+        .overlay {
+            if isTouch, isFullScreen { FullScreenControlsView(model: model, onLeave: toggleFullScreen) }
+        }
+        .onChange(of: hasVoiceOver || hasSwitchControl, initial: true) { model.controls.isAlwaysShown = $1 }
         .onContinuousHover { _ in
             pointerRests = false
             pointerMoves += 1
@@ -70,69 +80,94 @@ struct VideoView<Info: View>: View {
         #endif
     }
 
-    /// In full screen a finger hides and shows the controls, because there is no pointer that could rest.
     private func tapPicture() {
-        guard isTouch, isFullScreen else { return model.togglePlayback() }
-        pointerRests.toggle()
-        pointerMoves += 1
+        if isTouch, isFullScreen { model.controls.toggle() } else { model.togglePlayback() }
     }
 
     private func toggleFullScreen() {
+        guard !isTouch else { return isFullScreen.toggle() }
         #if os(macOS)
         window?.toggleFullScreen(nil)
-        #else
-        isFullScreen.toggle()
-        pointerRests = false
-        pointerMoves += 1
         #endif
+    }
+
+    /// Only as high as the buttons, so that the picture gets the rest.
+    private var touchControls: some View {
+        VStack(spacing: 0) {
+            if model.isDamaged { VideoWarning.damaged.padding(.vertical, 4) }
+            if model.isStuck { VideoWarning.stuck(model).padding(.vertical, 4) }
+            if isLow || !isNarrow {
+                HStack(spacing: 4) {
+                    transport
+                    VideoPosition(model: model).padding(.horizontal, 8)
+                    if !isLow { info.padding(.horizontal, 8) }
+                    screenButtons
+                }
+            } else {
+                VideoPosition(model: model).padding(.horizontal, 8)
+                HStack(spacing: 4) {
+                    transport
+                    Spacer(minLength: 0)
+                    screenButtons
+                }
+            }
+        }
+        .tint(Theme.Colors.accent)
+        .disabled(!model.isReady && !model.isStuck)
+        .padding(.horizontal, isNarrow || isLow ? 8 : 20)
+        .padding(.vertical, 4)
+    }
+
+    @ViewBuilder private var transport: some View {
+        backButton
+        IconButton(
+            icon: model.isPlaying ? "pause.fill" : "play.fill",
+            title: model.isPlaying ? .viewers("Pause") : .viewers("Play")
+        ) { model.togglePlayback() }
+        .keyboardShortcut(.space, modifiers: [])
+        forwardButton
+    }
+
+    @ViewBuilder private var screenButtons: some View {
+        // The only way to turn the sound on again outside full screen.
+        if model.isMuted { MuteButton(model: model) }
+        fullScreenButton
+    }
+
+    private var backButton: some View {
+        IconButton(icon: "gobackward.10", title: .viewers("Back 10 Seconds")) {
+            model.skip(by: -VideoPlayerModel.skipSeconds)
+        }
+        .keyboardShortcut(.leftArrow, modifiers: [])
+    }
+
+    private var forwardButton: some View {
+        IconButton(icon: "goforward.10", title: .viewers("Forward 10 Seconds")) {
+            model.skip(by: VideoPlayerModel.skipSeconds)
+        }
+        .keyboardShortcut(.rightArrow, modifiers: [])
+    }
+
+    private var fullScreenButton: some View {
+        IconButton(
+            icon: isFullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+            title: .viewers("Full Screen")
+        ) { toggleFullScreen() }
     }
 
     private var controls: some View {
         VStack(spacing: 12) {
-            // Full screen has no header.
-            if isFullScreen { MemoryLabel() }
-            if model.isDamaged {
-                WarningBox(text: .viewers("A part of the file is damaged. The player skips it."))
-                    .font(Theme.Fonts.body)
-                    .foregroundStyle(Theme.Colors.textPrimary)
-            }
-            if model.isStuck {
-                WarningBox(
-                    text: .viewers("The video cannot be played right now. Check the sound output and try again.")
-                )
-                .font(Theme.Fonts.body)
-                .foregroundStyle(Theme.Colors.textPrimary)
-                Button(.common("Try Again")) { model.togglePlayback() }.buttonStyle(.themeSecondary)
-            }
+            if model.isDamaged { VideoWarning.damaged }
+            if model.isStuck { VideoWarning.stuck(model) }
+            VideoPosition(model: model)
             HStack(spacing: 12) {
-                timeText(model.time)
-                Slider(
-                    value: Binding(get: { model.time }, set: { model.seek(to: $0) }), in: 0...max(model.duration, 0.1)
-                ) { Text(.viewers("Position")) }
-                .labelsHidden()
-                .controlSize(.small)
-                .frame(minWidth: isNarrow ? 100 : nil)
-                timeText(model.duration).foregroundStyle(Theme.Colors.textSecondary)
-            }
-            HStack(spacing: 12) {
-                IconButton(icon: "gobackward.10", title: .viewers("Back 10 Seconds")) {
-                    model.skip(by: -VideoPlayerModel.skipSeconds)
-                }
-                .keyboardShortcut(.leftArrow, modifiers: [])
+                backButton
                 playButton
-                IconButton(icon: "goforward.10", title: .viewers("Forward 10 Seconds")) {
-                    model.skip(by: VideoPlayerModel.skipSeconds)
-                }
-                .keyboardShortcut(.rightArrow, modifiers: [])
-                // iPhone and iPad have buttons for the volume.
-                if !isTouch { volume }
+                forwardButton
+                volume
                 Spacer(minLength: 0)
-                if !isNarrow { info }
-                IconButton(
-                    icon: isFullScreen
-                        ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
-                    title: .viewers("Full Screen")
-                ) { toggleFullScreen() }
+                info
+                fullScreenButton
             }
         }
         .tint(Theme.Colors.accent)
@@ -165,13 +200,55 @@ struct VideoView<Info: View>: View {
         .keyboardShortcut(.space, modifiers: [])
         .accessibilityLabel(Text(model.isPlaying ? .viewers("Pause") : .viewers("Play")))
     }
+}
+
+/// The slider between the time and the length of the video.
+struct VideoPosition: View {
+    let model: VideoPlayerModel
+    var lengthColor = Theme.Colors.textSecondary
+    @Environment(\.isTouch) private var isTouch
+
+    var body: some View {
+        HStack(spacing: 12) {
+            timeText(model.time)
+            Slider(
+                value: Binding(get: { model.time }, set: { model.seek(to: $0) }), in: 0...max(model.duration, 0.1)
+            ) {
+                Text(.viewers("Position"))
+            } onEditingChanged: {
+                model.controls.isDragging = $0
+            }
+            .labelsHidden()
+            .controlSize(.small)
+            .frame(minWidth: isTouch ? 100 : nil, minHeight: isTouch ? Theme.Metrics.controlHeight : nil)
+            timeText(model.duration).foregroundStyle(lengthColor)
+        }
+    }
 
     private func timeText(_ seconds: Double) -> some View {
         let pattern: Duration.TimeFormatStyle.Pattern = model.duration >= 3600 ? .hourMinuteSecond : .minuteSecond
         return Text(Duration.seconds(seconds.rounded(.down)), format: .time(pattern: pattern))
             .monospacedDigit()
             .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+            .fixedSize()
             .frame(minWidth: 44)
+    }
+}
+
+@MainActor enum VideoWarning {
+    static var damaged: some View {
+        box(.viewers("A part of the file is damaged. The player skips it."))
+    }
+
+    static func stuck(_ model: VideoPlayerModel) -> some View {
+        VStack(spacing: 12) {
+            box(.viewers("The video cannot be played right now. Check the sound output and try again."))
+            Button(.common("Try Again")) { model.togglePlayback() }.buttonStyle(.themeSecondary)
+        }
+    }
+
+    private static func box(_ text: LocalizedStringResource) -> some View {
+        WarningBox(text: text).font(Theme.Fonts.body).foregroundStyle(Theme.Colors.textPrimary)
     }
 }
 

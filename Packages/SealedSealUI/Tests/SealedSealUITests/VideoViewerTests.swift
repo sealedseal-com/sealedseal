@@ -350,6 +350,8 @@ import VideoToolbox
             return try await vault.addFile(named: "a.mov", content: await Self.video.value)
         }()
         let model = AppModel(service: vault)
+        let session = SessionStub()
+        model.makePlaybackSession = { session }
         await model.start()
         guard case .locked(let unlock) = model.phase else { throw ViewerProblem.unreadable }
         unlock.password = "a"
@@ -384,11 +386,15 @@ import VideoToolbox
         try await wait { viewer.isVideoRunning && video.time > 0.2 && clock.reads > reads }
         clock.now += .seconds(3600)
         #expect(!autoLock.expireIfIdle())
+        #expect(session.calls == ["activate"])
+        video.controls.toggle()
 
         reads = clock.reads
         center.post(name: NSApplication.willResignActiveNotification, object: nil)
         #expect(video.player.rate == 0)
+        #expect(session.calls == ["activate", "deactivate"])
         try await wait { !viewer.isVideoRunning && clock.reads > reads }
+        #expect(viewer.isFullScreen && video.controls.isShown)
         let stoppedAt = video.player.currentTime()
         center.post(name: NSApplication.didBecomeActiveNotification, object: nil)
         try await Task.sleep(for: .milliseconds(300))

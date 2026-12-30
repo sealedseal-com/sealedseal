@@ -16,7 +16,7 @@ import Testing
     }
 
     func waitUntilStarted(_ count: Int) async {
-        while running.count < count { await Task.yield() }
+        while running.count < count, !Task.isCancelled { await Task.yield() }
     }
 
     func end() {
@@ -56,7 +56,7 @@ import Testing
         try FileManager.default.createDirectory(
             at: folder.deletingLastPathComponent(), withIntermediateDirectories: true)
         hooked = HookedVault(service)
-        shareOut = ShareOut(service: hooked, copies: ReadableCopies(folder: folder)) { [limits] in
+        shareOut = ShareOut(service: hooked, copies: Self.copies(in: folder)) { [limits] in
             await limits.wait($0)
         }
         shareOut.backgroundTime = time
@@ -64,6 +64,13 @@ import Testing
     }
 
     deinit { try? FileManager.default.removeItem(at: folder.deletingLastPathComponent()) }
+
+    /// These files can be written also while the screen of the Mac is locked.
+    private static func copies(
+        in folder: URL, freeBytes: (@Sendable () -> Int64?)? = nil
+    ) -> ReadableCopies {
+        ReadableCopies(folder: folder, protection: .completeUntilFirstUserAuthentication, freeBytes: freeBytes)
+    }
 
     private var isAnythingOnDisk: Bool { FileManager.default.fileExists(atPath: folder.path) }
 
@@ -82,7 +89,7 @@ import Testing
     }
 
     private func waitUntilDeleted(_ url: URL) async {
-        while FileManager.default.fileExists(atPath: url.path) { await Task.yield() }
+        while FileManager.default.fileExists(atPath: url.path), !Task.isCancelled { await Task.yield() }
     }
 
     /// Starts sharing and returns once the file is being written; it goes on after the returned continuation ends.
@@ -117,7 +124,19 @@ import Testing
         }
     }
 
-    @Test func copiesAreProtectedBeforeFirstByte() async throws {
+    /// Whether files that are unreadable while the screen is locked can be written now.
+    private nonisolated static var isScreenUnlocked: Bool {
+        let file = FileManager.default.testDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        return FileManager.default.createFile(
+            atPath: file.path, contents: Data([1]), attributes: [.protectionKey: FileProtectionType.complete])
+    }
+
+    @Test func appUsesStrongestProtection() {
+        #expect(ReadableCopies.standard.protection == .complete)
+    }
+
+    @Test(.enabled(if: isScreenUnlocked)) func copiesAreProtectedBeforeFirstByte() async throws {
         let protected = Protected()
         await hooked.setDuringExport { [folder] _, target, _ in
             // The file, its folder, the folder of this sharing and the one of all.
@@ -125,7 +144,10 @@ import Testing
             while let last = urls.last, last.path != folder.path { urls.append(last.deletingLastPathComponent()) }
             await protected.check(urls)
         }
-        let file = try await openSheet().files[0]
+        let shareOut = ShareOut(service: hooked, copies: ReadableCopies(folder: folder))
+        await shareOut.confirm([try await addFile()])?.value
+        guard case .sheet(let sheet) = shareOut.step else { return #expect(Bool(false)) }
+        let file = sheet.files[0]
         #expect(await protected.count == 4)
         #expect(try Data(contentsOf: file) == content)
         // The writing did not replace the file.
@@ -165,7 +187,7 @@ import Testing
         }
         let task = shareOut.confirm([try await addFile(), try await addFile("b.txt")])
         var shown: ShareOut.Preparation?
-        while shown?.step != .downloading(0.5) {
+        while shown?.step != .downloading(0.5), !Task.isCancelled {
             await Task.yield()
             if case .preparing(let preparation) = shareOut.step { shown = preparation }
         }
@@ -196,7 +218,7 @@ import Testing
         let file = try await addFile()
         await service.setState(state, of: file.id)
         for (free, isEnough) in [(needed - 1, false), (needed, true)] {
-            let model = ShareOut(service: hooked, copies: ReadableCopies(folder: folder) { free })
+            let model = ShareOut(service: hooked, copies: Self.copies(in: folder) { free })
             let wasAsked = Flag()
             await hooked.setDuringExport { _, _, _ in await wasAsked.set() }
             await model.confirm([file])?.value
@@ -310,7 +332,7 @@ import Testing
     @Test func lockOfAppReachesSharing() async throws {
         let model = AppModel(
             service: hooked, sharingSource: SharingStub(), clipboard: RecoveryKeyClipboard(),
-            copies: ReadableCopies(folder: folder))
+            copies: Self.copies(in: folder))
         await model.shareOut.confirm([try await addFile()])?.value
         #expect(isAnythingOnDisk)
         await model.lock()
@@ -319,7 +341,7 @@ import Testing
 
     @Test func leftoversAreDeletedAtLaunch() async throws {
         let sheet = try await openSheet()
-        ReadableCopies(folder: folder).removeAll()
+        Self.copies(in: folder).removeAll()
         #expect(!isAnythingOnDisk && !FileManager.default.fileExists(atPath: sheet.files[0].path))
     }
 }
