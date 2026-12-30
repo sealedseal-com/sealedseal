@@ -255,6 +255,14 @@ extension VaultStore {
         return try header(in: database)
     }
 
+    /// Whether the vault belongs to an iCloud account, which it does from its first sync. Needs no key.
+    public static func isSynchronized(at root: URL) throws -> Bool {
+        guard try exists(databaseURL(root)) else { return false }
+        let database = try Database(url: databaseURL(root), create: false)
+        defer { database.close() }
+        return try !database.rows("SELECT 1 FROM meta WHERE key = 'account'").isEmpty
+    }
+
     /// Opens the database of an existing vault and brings it to the current version. Needs no key.
     static func openDatabase(at root: URL) throws -> Database {
         guard try exists(databaseURL(root)) else { throw StorageError.vaultNotFound }
