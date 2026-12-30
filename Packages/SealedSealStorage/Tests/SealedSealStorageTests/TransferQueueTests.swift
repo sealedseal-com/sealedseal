@@ -115,7 +115,7 @@ import Testing
         await store.close()
 
         let reopened = try SyncStore(root: vault.root)
-        #expect(try await reopened.nextUpload() == UploadItem(id: first.id, chunkCount: 5, chunks: [2, 3, 4]))
+        #expect(try await reopened.nextUpload().map { $0.chunks + [$0.sizes.count] } == [2, 3, 4, 5])
         let url = try await reopened.uploadFile(2, of: first.id)
         #expect(try Data(contentsOf: url) == Data(contentsOf: vault.chunkURL(first, 2)))
         for index in 2..<5 { try await reopened.confirmChunk(index, of: first.id) }

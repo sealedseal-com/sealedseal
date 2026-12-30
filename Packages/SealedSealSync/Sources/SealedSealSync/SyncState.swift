@@ -36,17 +36,38 @@ public struct SyncState: Sendable, Equatable {
     public internal(set) var waitingChanges = 0
     /// Of sealed content.
     public internal(set) var waitingBytes: Int64 = 0
+    /// Files being uploaded, in percent. It never falls and stays under 100 until iCloud confirms the whole file, which
+    /// then leaves the list.
+    public internal(set) var progress: [FileID: Int] = [:]
 
     public init() {}
 }
 
 /// Keeps the state and hands it to those who watch it. Requests report to it from any thread.
 final class StatePublisher: Sendable {
+    private struct Upload {
+        let sizes: [Int64]
+        var confirmed: Set<Int>
+        /// Finished parts of the chunks being sent.
+        var running: [Int: Double] = [:]
+        var shown = 0
+
+        var percent: Int {
+            let total = sizes.reduce(0, +)
+            guard total > 0 else { return 0 }
+            let sent = sizes.enumerated().reduce(0.0) { sum, chunk in
+                sum + Double(chunk.element) * (confirmed.contains(chunk.offset) ? 1 : running[chunk.offset] ?? 0)
+            }
+            return min(99, Int(sent * 100 / Double(total)))
+        }
+    }
+
     private struct Content {
         var state = SyncState()
         var waitsFor: SyncState.Pause?
         var stop: SyncState.Pause?
         var isStorageFull = false
+        var uploads: [FileID: Upload] = [:]
         var watchers: [UUID: AsyncStream<SyncState>.Continuation] = [:]
     }
 
@@ -102,4 +123,54 @@ final class StatePublisher: Sendable {
     }
 
     func endWaiting() { publish { $0.waitsFor = nil } }
+
+    // MARK: Uploads
+
+    var uploading: Set<FileID> { content.withLock { Set($0.uploads.keys) } }
+
+    func begin(_ item: UploadItem) {
+        change(item.id) { upload in
+            let confirmed = Set(item.sizes.indices).subtracting(item.chunks)
+            upload = Upload(sizes: item.sizes, confirmed: confirmed, shown: upload?.shown ?? 0)
+        }
+    }
+
+    /// `part` is the finished part of the chunk, `nil` when it has to be sent again.
+    func setProgress(_ part: Double?, of index: Int, in id: FileID) { change(id) { $0?.running[index] = part } }
+
+    func confirm(_ index: Int, of id: FileID) {
+        changeWaiting(id) { upload in
+            guard let size = upload?.sizes[index] else { return 0 }
+            upload?.running[index] = nil
+            return upload?.confirmed.insert(index).inserted == true ? size : 0
+        }
+    }
+
+    /// The whole file is confirmed, or it no longer exists.
+    func end(_ ids: [FileID]) {
+        publish {
+            for id in ids {
+                $0.uploads[id] = nil
+                $0.state.progress[id] = nil
+            }
+        }
+    }
+
+    private func change(_ id: FileID, _ body: (inout Upload?) -> Void) {
+        changeWaiting(id) { upload in
+            body(&upload)
+            return 0
+        }
+    }
+
+    /// `body` returns the bytes that do not wait any more.
+    private func changeWaiting(_ id: FileID, _ body: (inout Upload?) -> Int64) {
+        publish {
+            $0.state.waitingBytes = max(0, $0.state.waitingBytes - body(&$0.uploads[id]))
+            guard var upload = $0.uploads[id] else { return }
+            upload.shown = max(upload.shown, upload.percent)
+            $0.uploads[id] = upload
+            $0.state.progress[id] = upload.shown
+        }
+    }
 }
