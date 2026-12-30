@@ -49,7 +49,7 @@ All data is encrypted with one random 256-bit vault key that never leaves a devi
 
 - Normally with biometrics (Face ID or Touch ID, depending on the device). It is off until the user turns it on in the settings of the device and confirms it with the password; turning it off deletes the copy of the key.
 - The locked screen asks for biometrics once by itself, when the user starts the app or returns to it, but not after a manual lock. After a lock for inactivity it waits for the first touch, key or movement of the pointer. After a cancel only a button asks again. The password can always be used instead.
-- When biometrics can be used, every lock starts with a button for them and a link to the password. The link shows the password field with the focus in it, "Forgot your password?" and a link back, which only shows the button again.
+- When biometrics can be used, every lock starts with a button for them and a link to the password. The link shows the password field with the focus in it, "Forgot your password?" and a link back, which opens the prompt for biometrics at once; after a cancel the button stays.
 - When biometrics cannot be used (turned off, a lost key, too many failed attempts, a device without them), the password field is shown at once, without the link back, and with the reason when there is one.
 - When the copy of the key is lost, the app says why (a changed enrollment, a removed passcode, a missing key) and biometrics must be turned on again.
 - A lock closes an open prompt and its answer is dropped. While the screen or audio is shared, biometrics are not offered.
@@ -160,7 +160,8 @@ Everything is displayed from memory; no readable form is ever written to disk.
 - After an import the app asks whether to delete the original. For Photos it reminds the user that the picture stays in Recently Deleted for 30 days.
 - The vault remembers the original date: when a photo or video was taken or a PDF made, otherwise when the file was last changed.
 - An unsupported file type is refused with a clear message.
-- iPhone and iPad: when the app goes to the background with a lock delay, a running import continues for as long as the system allows, usually well under a minute. If that is not enough, the import stops by itself, no unfinished file stays in the vault, and after the return the app lists the files that were not imported. If the vault locks before the user has seen the list, only the number of the files is kept in memory, and the app says it after the unlock. When the vault locks during an import, the import ends at once, as on the Mac.
+- iPhone and iPad: when the app goes to the background with a lock delay, a running import continues for as long as the system allows, usually well under a minute. If that is not enough, the import stops by itself, no unfinished file stays in the vault, and after the return the app lists the files that were not imported. If the vault locks before the user has seen the list, only the number of the files is kept in memory, and the app says it after the unlock.
+- When the vault locks during an import, for whatever reason, the import ends at once and no unfinished file stays in the vault. Only the number of the files that were not imported is kept in memory, without their names, and the app says it after the unlock.
 
 ### Exporting from the vault
 
@@ -181,6 +182,7 @@ The vault locks itself according to its settings and does not unlock while the d
 - iPhone and iPad: the vault also locks after inactivity in the open app, by default after 5 minutes. Touches, scrolling, typing, a pointer, a hardware keyboard and moving through the screen with VoiceOver count as activity. In the background only the delay above counts, and returning to the app starts the time again.
 - Mac: by default the vault locks after 5 minutes of inactivity and always when the screen locks or the Mac sleeps.
 - A video that is really playing counts as activity, so the vault does not lock for inactivity. A paused, stalled or finished video does not count. All other reasons to lock work also during playback.
+- A running import holds off the lock for inactivity in the same way, on all devices and without a setting, but only while it makes progress: sealed bytes, or a download from a cloud folder that moves. When nothing has moved for the time of the limit, the vault locks. A download whose progress the system does not tell counts as standing still. After the last file the time starts again from the beginning. All other reasons to lock, including the delay in the background on iPhone and iPad, work as without an import and end it.
 - Manual locking with the Lock button.
 - On locking, keys and decrypted content are wiped from memory.
 
