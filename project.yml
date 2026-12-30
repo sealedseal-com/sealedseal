@@ -22,6 +22,8 @@ settings:
 packages:
   SealedSealUI:
     path: Packages/SealedSealUI
+  SealedSealSync:
+    path: Packages/SealedSealSync
   SealedSealVault:
     path: Packages/SealedSealVault
 
@@ -31,18 +33,20 @@ targets:
     platform: macOS
     sources:
       - path: Apps/SealedSeal-macOS
-        excludes: [Info.plist, SealedSeal.entitlements]
+        excludes: [Info.plist, "*.entitlements"]
     dependencies:
       - package: SealedSealUI
         product: SealedSealUI
       - package: SealedSealVault
         product: SealedSealVault
+      - package: SealedSealSync
+        product: SealedSealCloudKit
     settings:
       base:
         PRODUCT_NAME: SealedSeal
         PRODUCT_BUNDLE_IDENTIFIER: com.sealedseal.app
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        CODE_SIGN_ENTITLEMENTS: Apps/SealedSeal-macOS/SealedSeal.entitlements
+        CODE_SIGN_ENTITLEMENTS: "$(MAC_ENTITLEMENTS)"
         ENABLE_HARDENED_RUNTIME: YES
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: Apps/SealedSeal-macOS/Info.plist
@@ -55,17 +59,20 @@ targets:
     platform: iOS
     sources:
       - path: Apps/SealedSeal-iOS
-        excludes: [Info.plist]
+        excludes: [Info.plist, "*.entitlements"]
     dependencies:
       - package: SealedSealUI
         product: SealedSealUI
       - package: SealedSealVault
         product: SealedSealVault
+      - package: SealedSealSync
+        product: SealedSealCloudKit
     settings:
       base:
         PRODUCT_NAME: SealedSeal
         PRODUCT_BUNDLE_IDENTIFIER: com.sealedseal.app
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_ENTITLEMENTS: "$(PHONE_ENTITLEMENTS)"
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: Apps/SealedSeal-iOS/Info.plist
