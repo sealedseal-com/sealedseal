@@ -115,6 +115,12 @@ struct TouchRenderings {
         try await service.addFile(named: "4.txt", content: Data("Příliš žluťoučký kůň".utf8), into: documents)
         try await service.addFile(named: "5.mov", content: await VideoViewerTests.video.value, into: documents)
         await browser.go(to: .folder(documents))
+        for (number, entry) in browser.items.enumerated() where ![.folder, .text].contains(entry.kind) {
+            let isPage = entry.kind == .pdf
+            await service.setThumbnail(
+                try ThumbnailTests.thumbnail(width: isPage ? 362 : 512, height: isPage ? 512 : 340, shift: number),
+                of: entry.id)
+        }
         for (name, layout) in [("6-list", MainWindowView.ItemLayout.list), ("7-grid", .grid)] {
             try await render(MainWindowView(model: browser, layout: .constant(layout), onSettings: {}), named: name)
         }

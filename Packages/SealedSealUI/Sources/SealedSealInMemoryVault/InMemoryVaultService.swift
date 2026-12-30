@@ -20,6 +20,7 @@ public actor InMemoryVaultService: VaultService {
     private var session = 0
     private var entries: [FileID: CatalogEntry] = [:]
     private var contents: [FileID: Data] = [:]
+    private var thumbnails: [FileID: Data] = [:]
     private var damagedChunks: [FileID: Set<Int>] = [:]
     private var statuses: [FileID: ItemStatus] = [:]
     private var failures: [Operation: VaultError] = [:]
@@ -44,6 +45,11 @@ public actor InMemoryVaultService: VaultService {
     /// Also decides which chunks can be read; those of a partial file are the first ones.
     public func setStatus(_ status: ItemStatus, of id: FileID) {
         statuses[id] = status
+    }
+
+    /// Files have no thumbnail until one is set.
+    public func setThumbnail(_ thumbnail: Data?, of id: FileID) {
+        thumbnails[id] = thumbnail
     }
 
     /// Reading any range that touches the chunk fails from now on.
@@ -170,6 +176,11 @@ public actor InMemoryVaultService: VaultService {
         return StorageUsage(vaultBytes: usage.vault, localBytes: usage.local)
     }
 
+    public func thumbnail(of id: FileID) throws -> Data? {
+        try checkUnlocked()
+        return thumbnails[id]
+    }
+
     // MARK: Changes
 
     public func createFolder(named name: String, in parent: FileID?) throws -> CatalogEntry {
@@ -261,6 +272,7 @@ public actor InMemoryVaultService: VaultService {
         for key in removed {
             entries[key] = nil
             contents[key] = nil
+            thumbnails[key] = nil
             statuses[key] = nil
             damagedChunks[key] = nil
         }

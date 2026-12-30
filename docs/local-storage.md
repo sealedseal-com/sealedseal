@@ -69,6 +69,8 @@ The thumbnail is a JPEG in sRGB, at most 512 pixels wide and high, never enlarge
 
 It is made by ImageIO, AVFoundation and PDFKit from the source in place and exists only in memory until it is sealed. QuickLook is never used, because it keeps previews of its own. `thumbnail(of:)` returns it also when the content is only in iCloud or the file is in the trash, and nothing when it is missing or cannot be opened. Files imported before thumbnails existed have none.
 
+The interface asks for a thumbnail only when its row or tile is on the screen, at most four at a time, and decodes it outside the main thread. It keeps the pictures used last, at most 64 MB, only in memory, and a lock wipes them. A file without a thumbnail shows the icon of its type. The picture that follows the pointer while items are dragged has neither names nor thumbnails, because it can leave the window.
+
 ### Release and the cache limit
 
 1. In one transaction the pin is removed (only by a release) and so are the rows in `chunks` of the released files. The row in `contents` stays, so the content is known to be in iCloud.

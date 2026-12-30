@@ -67,9 +67,18 @@ struct ItemInteractions: ViewModifier {
         if isInTrash {
             item
         } else if entry.kind == .folder {
-            item.onDrag { VaultItemsDrag.provider(for: targets.map(\.id)) }.dropsIntoFolder(entry.id, of: model)
+            draggable(item).dropsIntoFolder(entry.id, of: model)
         } else {
-            item.onDrag { VaultItemsDrag.provider(for: targets.map(\.id)) }
+            draggable(item)
+        }
+    }
+
+    /// The default image of a drag would be a copy of the item with its name and thumbnail.
+    private func draggable(_ item: some View) -> some View {
+        item.onDrag {
+            VaultItemsDrag.provider(for: targets.map(\.id))
+        } preview: {
+            DragPicture(entries: targets)
         }
     }
 

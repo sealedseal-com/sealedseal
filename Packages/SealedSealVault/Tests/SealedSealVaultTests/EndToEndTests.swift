@@ -1,4 +1,6 @@
+import CoreGraphics
 import Foundation
+import ImageIO
 import SealedSealCore
 import SealedSealStorage
 import SealedSealUI
@@ -169,6 +171,40 @@ import Testing
         let source = try makeSource("a.mov", length: length)
         let entry = try await service.importFile(at: source.url, into: nil) { _ in }
         return OpenVault(service: service, entry: entry, content: source.content)
+    }
+
+    @Test func thumbnailsAreReadOnlyWhileUnlocked() async throws {
+        let service = StoredVaultService(root: place.root, hasher: FastHasher())
+        _ = try await service.createVault(password: password)
+        let context = try #require(
+            CGContext(
+                data: nil, width: 1200, height: 900, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        context.setFillColor(CGColor(srgbRed: 0.8, green: 0.2, blue: 0.2, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 600, height: 900))
+        let photo = NSMutableData()
+        let target = try #require(CGImageDestinationCreateWithData(photo, "public.jpeg" as CFString, 1, nil))
+        CGImageDestinationAddImage(target, try #require(context.makeImage()), nil)
+        try #require(CGImageDestinationFinalize(target))
+        let (url, _) = try makeSource("a.jpg", length: 10)
+        try (photo as Data).write(to: url)
+        let entry = try await service.importFile(at: url, into: nil) { _ in }
+        let text = try await service.importFile(at: makeSource("b.txt", length: 10).url, into: nil) { _ in }
+        // Its content is random, so no picture can be made of it.
+        let broken = try await service.importFile(at: makeSource("c.jpg", length: 5000).url, into: nil) { _ in }
+
+        let thumbnail = try #require(try await service.thumbnail(of: entry.id))
+        let source = try #require(CGImageSourceCreateWithData(thumbnail as CFData, nil))
+        let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        #expect(image.width == 512 && image.height == 384)
+        #expect(try await service.thumbnail(of: text.id) == nil)
+        #expect(try await service.thumbnail(of: broken.id) == nil)
+        for (path, data) in try place.contents() { #expect(data.range(of: thumbnail) == nil, "\(path)") }
+
+        await service.lock()
+        await #expect(throws: VaultError.locked) { try await service.thumbnail(of: entry.id) }
+        try await service.unlock(password: password)
+        #expect(try await service.thumbnail(of: entry.id) == thumbnail)
     }
 
     @Test func rangesAcrossChunks() async throws {
