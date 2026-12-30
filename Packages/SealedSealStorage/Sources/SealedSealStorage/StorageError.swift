@@ -28,6 +28,8 @@ public enum StorageError: Error, Equatable {
     case notAFolder
     case invalidName
     case wouldCreateCycle
+    /// The vault was joined and not everything in this folder may be known yet, so it cannot be deleted permanently.
+    case catalogIncomplete
 
     /// The chunks with these indexes are not on this device.
     case contentNotLocal(chunks: [Int])

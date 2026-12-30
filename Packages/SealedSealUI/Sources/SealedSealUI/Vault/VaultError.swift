@@ -25,6 +25,8 @@ public enum VaultError: Error, Equatable, Sendable {
     /// The time the system gives the app in the background ran out.
     case importInterrupted
     case itemNotFound, notAFolder, invalidName, wouldCreateCycle
+    /// Not everything in the folder may have arrived from iCloud yet, so it cannot be deleted permanently.
+    case catalogIncomplete
     case contentNotLocal
     /// The content is only in iCloud and there is no connection.
     case notAvailableOffline
@@ -87,6 +89,10 @@ public enum VaultError: Error, Equatable, Sendable {
         case .notAFolder: .error("Items can only be moved into a folder.")
         case .invalidName: .error("This name cannot be used. It must not be empty, too long or contain a slash.")
         case .wouldCreateCycle: .error("A folder cannot be moved into itself.")
+        case .catalogIncomplete:
+            .error(
+                "Not everything has arrived from iCloud yet. The folder can be deleted permanently when the vault is loaded."
+            )
         case .contentNotLocal: .error("The content of the file is not on this device.")
         case .notAvailableOffline:
             .error("The file is only in iCloud and this device is offline. Connect to the internet and try again.")

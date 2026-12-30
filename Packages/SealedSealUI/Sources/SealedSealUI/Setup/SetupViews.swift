@@ -25,6 +25,8 @@ struct SetupView: View {
 
 struct RecoveryKeyView: View {
     @Bindable var model: RecoveryKeyModel
+    /// Whether the key is valid, when that is not certain.
+    var notice: LocalizedStringResource?
     @Environment(\.isTouch) private var isTouch
     /// Room for one group of the key, also in large text.
     @ScaledMetric(relativeTo: .body) private var groupWidth: CGFloat = 60
@@ -40,6 +42,7 @@ struct RecoveryKeyView: View {
                 "Save the key somewhere safe. It opens the vault if you forget the password. It will not be shown again."
             )
         ) {
+            if let notice { WarningBox(text: notice) }
             // Not selectable: a copy by ⌘C or drag would go around the protection of `RecoveryKeyClipboard`.
             LazyVGrid(columns: columns, spacing: 12) {
                 ForEach(Array(model.key.groups.enumerated()), id: \.offset) { index, group in
