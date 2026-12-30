@@ -83,7 +83,7 @@ The interface asks for a thumbnail only when its row or tile is on the screen, a
 1. In one transaction the pin is removed (only by a release) and so are the rows in `chunks` of the released files. The row in `contents` stays, so the content is known to be in iCloud.
 2. After the commit the files are removed. Another transaction holds the write lock meanwhile, so that a chunk stored again by another process is not lost.
 
-Content is removed only when it is safely in iCloud: `uploaded` and `checked` are both 1, read in the same transaction as the removal. A single file that is not is refused and keeps its pin. In a folder such files stay and get `release_when_uploaded`, and so does an open file. The release is finished after the confirmation, after the last reader is gone, or at the next opening, only while no other handle of the vault is open. Pinning the file or a folder with it cancels the wait, and so does "keep everything local".
+Content is removed only when it is safely in iCloud: `uploaded` and `checked` are both 1, read in the same transaction as the removal. A single file that is not is refused and keeps its pin; with none of its chunks on this device there is nothing to lose and only the pin is removed. In a folder such files stay and get `release_when_uploaded`, and so does an open file. The release is finished after the confirmation, after the last reader is gone, or at the next opening, only while no other handle of the vault is open. Pinning the file or a folder with it cancels the wait, and so does "keep everything local".
 
 The cache limit counts only content safely in iCloud that is not pinned and releases whole files from the least recently used one; open files are skipped. With "keep everything local" nothing is released.
 

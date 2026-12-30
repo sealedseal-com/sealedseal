@@ -45,6 +45,25 @@ import Testing
         #expect(try await store.status(of: file) == ItemStatus(state: .onDevice, pin: .own))
     }
 
+    /// Refusing would say that the file stays on this device, and the pin could never be removed from lost content.
+    @Test func fileWithNothingHereCanBeUnpinned() async throws {
+        let device = try StatusDevice()
+        let folder = try await device.store.createFolder(named: "A", in: nil)
+        let received = try await device.receiveFile(content: 0, into: folder.id)
+        try await device.store.pin(received)
+        #expect(try await device.store.release(received) == 0)
+        #expect(try await device.store.status(of: received) == ItemStatus(state: .notUploadedYet, pin: .none))
+
+        let lost = try await device.importFile("a.jpg", into: folder.id)
+        try await device.store.pin(lost)
+        for index in 0..<4 { try await device.loseChunk(index, of: lost) }
+        await #expect(throws: StorageError.notInCloudYet(files: 1)) { try await device.store.release(lost) }
+        #expect(try await device.store.status(of: lost) == ItemStatus(state: .missing, pin: .own))
+        try await device.loseChunk(4, of: lost)
+        #expect(try await device.store.release(lost) == 0)
+        #expect(try await device.store.status(of: lost) == ItemStatus(state: .missing, pin: .none))
+    }
+
     @Test func mixedFolderReleasesConfirmedFiles() async throws {
         let folder = try await store.createFolder(named: "A", in: nil)
         let confirmed = try await importFiles(["a.jpg", "b.jpg", "c.jpg"], into: folder.id)

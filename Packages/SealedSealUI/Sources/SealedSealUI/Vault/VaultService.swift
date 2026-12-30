@@ -63,7 +63,7 @@ public protocol VaultService: Sendable {
     ///
     /// Returns how many files in a folder stay until they are uploaded; each is then removed by itself, unless the
     /// switch is turned on again. For a single file that is not safely in iCloud it throws `.notInCloudYet` or
-    /// `.cloudNotChecked` and the switch stays on. `.pinnedByFolder` when only a folder above keeps the item.
+    /// `.cloudNotChecked` and the switch stays on, unless nothing of the file is on this device. `.pinnedByFolder` when only a folder above keeps the item.
     func setKeptOnDevice(_ isKept: Bool, _ id: FileID) async throws -> Int
     func usage() async throws -> StorageUsage
     /// A small picture of a file as JPEG, at most 512 pixels wide and high, decrypted only into memory. Also when the

@@ -54,7 +54,8 @@ extension VaultStore {
     /// Returns the number of files in the folder that stay until they are uploaded or checked, without those in the trash.
     ///
     /// Throws `StorageError.pinnedByFolder` for an item without its own pin in a pinned folder. A file that is not safely
-    /// in iCloud is `.notInCloudYet`, or `.cloudNotChecked` when it was, and keeps its pin.
+    /// in iCloud is `.notInCloudYet`, or `.cloudNotChecked` when it was, and keeps its pin. With nothing of it on this
+    /// device there is nothing to lose, so then only the pin is removed, which also cancels the wish to download it.
     @discardableResult
     public func release(_ id: FileID) throws -> Int {
         let isFolder = try storedEntry(id).entry.kind == .folder

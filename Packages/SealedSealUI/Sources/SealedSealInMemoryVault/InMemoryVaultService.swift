@@ -249,6 +249,7 @@ public actor InMemoryVaultService: VaultService {
             switch states[file] ?? .onDevice {
             case .onDevice, .partial, .downloading: states[file] = .inCloudOnly
             case .inCloudOnly, .notUploadedYet: break
+            case .missing where localChunkCount(of: file) == 0: break
             case .missing, .uploading, .waitingForUpload, .onlyOnThisDevice:
                 guard isFolder else {
                     if isPinned { pins.insert(id) }
