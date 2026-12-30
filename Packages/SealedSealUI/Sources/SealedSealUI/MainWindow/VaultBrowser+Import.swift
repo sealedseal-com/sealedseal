@@ -41,15 +41,16 @@ public struct ImportProgress: Equatable, Sendable {
             stage = .downloading([part, earlier].compactMap(\.self).max().map { min($0, 1) })
         case (.downloading(let part), .waiting): stage = .downloading(part)
         }
-        return fraction > earlier.fraction || downloaded > earlier.downloaded
+        return fraction > earlier.fraction || isDownloadAhead(of: earlier.stage)
     }
 
-    /// The downloaded part of the current file; a file that is being sealed is on the device.
-    private var downloaded: Double {
-        switch stage {
-        case .waiting: 0
-        case .downloading(let part): part ?? 0
-        case .encrypting: 1
+    /// The start of the sealing ends a download, but says nothing about a file that was on the device from the start.
+    private func isDownloadAhead(of earlier: Stage) -> Bool {
+        switch (earlier, stage) {
+        case (.waiting, .downloading(let part)): (part ?? 0) > 0
+        case (.downloading(let earlier), .downloading(let part)): (part ?? 0) > (earlier ?? 0)
+        case (.downloading(let earlier), .encrypting): (earlier ?? 0) < 1
+        default: false
         }
     }
 

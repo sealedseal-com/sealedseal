@@ -138,6 +138,19 @@ import Testing
         #expect(model.unreportedFileCount == 2)
     }
 
+    /// The start of the sealing says only that the file is on the device. That is progress only after a download.
+    @Test(arguments: [false, true]) func startOfSealingIsProgressOnlyAfterDownload(isDownloaded: Bool) async throws {
+        let (importing, report) = try await startImport(try makeFiles("a.txt"), held: 1)
+        if isDownloaded { await send(.downloading(nil), with: report) }
+        clock.now += .seconds(200)
+        await send(.encrypting(0), with: report)
+        clock.now += .seconds(100)
+        #expect(autoLock.expireIfIdle() != isDownloaded)
+        #expect(isUnlocked == isDownloaded)
+        release.yield()
+        await importing.value
+    }
+
     /// The timer can be late; progress after the limit must not give the vault more time.
     @Test func progressAfterLimitLocks() async throws {
         let (importing, report) = try await startImport(try makeFiles("a.txt"), held: 1)
