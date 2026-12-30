@@ -82,10 +82,11 @@ public final class NetworkReturn: Sendable {
 
     /// Ends all waits for the network.
     public func signal() {
-        let waiting = state.withLock {
-            $0.count += 1
-            defer { $0.waiting = [:] }
-            return $0.waiting.values.map { $0 }
+        let waiting = state.withLock { state in
+            state.count += 1
+            let waiting = Array(state.waiting.values)
+            state.waiting = [:]
+            return waiting
         }
         for continuation in waiting { continuation.finish() }
     }
