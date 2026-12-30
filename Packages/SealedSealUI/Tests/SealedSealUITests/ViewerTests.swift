@@ -102,7 +102,7 @@ import UniformTypeIdentifiers
         let name = type == .jpeg ? "a.jpg" : "a.heic"
         let model = viewer(try await vault.addFile(named: name, content: content), in: vault)
         await model.load()
-        guard case .photo(let image) = model.content else { return #expect(Bool(false), "\(model.content)") }
+        let image = try #require(model.photo).image
         #expect(image.width == 3024)
         #expect(image.height == 4032)
     }

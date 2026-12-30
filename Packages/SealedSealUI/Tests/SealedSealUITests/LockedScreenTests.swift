@@ -228,10 +228,20 @@ import SwiftUI
 
     // MARK: Cover
 
-    /// The rows of the seal, which is alone at the left edge above the title.
+    /// The rows of the seal, which is alone above the title.
     private struct Seal: Equatable {
         let top: Int
         let pixels: [[UInt8]]
+
+        /// The seal is round, so its middle row is the widest one.
+        var middle: CGPoint {
+            let row = pixels[pixels.count / 2]
+            let isSeal = { (column: Int) in row[column * 4] != row[0] || row[column * 4 + 1] != row[1] }
+            let columns = 0..<row.count / 4
+            return CGPoint(
+                x: Double((columns.first(where: isSeal) ?? 0) + (columns.last(where: isSeal) ?? 0) + 1) / 2,
+                y: Double(top) + Double(pixels.count) / 2)
+        }
     }
 
     /// What the view draws in a window that does not exist.
@@ -299,6 +309,61 @@ import SwiftUI
         }
     }
 
+    /// On iPhone and iPad the seal is in the middle of the display, and neither the form nor a message moves it.
+    @Test(arguments: [BiometricStatus(method: .faceID, isReady: true, key: .on), .unavailable])
+    func sealIsInMiddleOfDisplay(status: BiometricStatus) async throws {
+        try #require(Bundle.module.image(forResource: "LockSeal") != nil, "Run the tests with make test")
+        await service.setBiometrics(status)
+        let model = try await lockedModel(cancelled: status.canUnlock)
+        let unlock = try unlockModel(model)
+        func check(_ size: CGSize) throws {
+            let locked = try seal(in: UnlockView(model: unlock), size: size, isTouch: true)
+            let isSameAsCover = try seal(in: CoverView(model: model), size: size, isTouch: true) == locked
+            // Only numbers, so that a failure does not describe every pixel.
+            let (middle, height) = (locked.middle, locked.pixels.count)
+            #expect(height > 130)
+            #expect(abs(middle.x - size.width / 2) <= 1 && abs(middle.y - size.height / 2) <= 1, "\(size): \(middle)")
+            #expect(isSameAsCover, "\(size)")
+        }
+        let displays = [(402.0, 874.0), (375, 667), (820, 1180), (1180, 820)].map { CGSize(width: $0, height: $1) }
+        for size in displays {
+            try check(size)
+            // Other tests need the main actor too.
+            await Task.yield()
+        }
+        if status.canUnlock {
+            await service.setFailure(.biometricsNotRecognized, for: .biometrics)
+            await unlock.unlockWithBiometrics()
+        } else {
+            unlock.password = "wrong"
+            await unlock.submit()
+        }
+        #expect(unlock.error != nil)
+        try check(displays[0])
+    }
+
+    /// Without enough room the seal first moves up and only then gets smaller; the form stays whole.
+    @Test func sealGivesWayOnlyWhenFormDoesNotFit() {
+        func seal(_ height: CGFloat, keyboard: CGFloat = 0, form: CGFloat) -> CGRect {
+            let insets = EdgeInsets(top: 0, leading: 0, bottom: keyboard, trailing: 0)
+            return CenteredPictureColumn(area: CGSize(width: 667, height: height - keyboard), insets: insets)
+                .seal(formHeight: form)
+        }
+        #expect(seal(667, form: 230).midY == 333.5)
+        // The parts of the display under the camera and the home indicator are not the same.
+        let insets = EdgeInsets(top: 62, leading: 0, bottom: 34, trailing: 0)
+        let column = CenteredPictureColumn(area: CGSize(width: 402, height: 778), insets: insets)
+        #expect(column.seal(formHeight: 230).midY + 62 == 437 && column.seal(formHeight: 230).midX == 201)
+        #expect(seal(667, keyboard: 260, form: 230).width == 141)
+        #expect(seal(667, keyboard: 240, form: 230) == CGRect(x: 258.5, y: 23, width: 150, height: 150))
+        #expect(seal(375, form: 150) == CGRect(x: 258.5, y: 51, width: 150, height: 150))
+        #expect(seal(375, form: 230).size == CGSize(width: 109, height: 109))
+        // The largest text needs the whole width of a narrow window.
+        let narrow = CenteredPictureColumn(area: CGSize(width: 130, height: 640), insets: EdgeInsets())
+        #expect(narrow.seal(formHeight: 300).width == 82)
+        #expect(seal(375, keyboard: 200, form: 230) == CGRect(x: 309.5, y: 12, width: 48, height: 48))
+    }
+
     /// See `OffscreenRenderer` and `TouchRenderings`.
     @Test(.enabled(if: OffscreenRenderer.directory != nil)) func pictures() async throws {
         await setBiometrics()
@@ -324,7 +389,7 @@ import SwiftUI
     private func render(_ model: AppModel, _ name: String) async throws {
         let sizes = [
             ("mac", 860.0, 720.0), ("low", 860, 420), ("narrow", 300, 640), ("large-text", 130, 640),
-            ("keyboard", 300, 330),
+            ("keyboard", 300, 330), ("landscape", 667, 375), ("ipad", 1000, 820),
         ]
         for (kind, width, height) in sizes {
             let isTouch = kind != "mac" && kind != "low"
