@@ -81,19 +81,12 @@ import Testing
     }
     #endif
 
-    @Test func largeCatalogOpensQuickly() async throws {
-        let vault = try TestVault()
-        await (try vault.create()).close()
+    @Test func largeCatalogOpens() async throws {
         let content = Data("Made-up note".utf8)
-        // 10,000 entries together with the folders.
-        try vault.fill(folderCount: 500, filesPerFolder: 19, content: content)
-
-        let start = ContinuousClock.now
+        let vault = try await largeVault(content: content)
         let store = try VaultStore.open(at: vault.root, vaultKey: vault.vaultKey, configuration: configuration)
-        let folders = try await store.children(of: nil)
-        let duration = ContinuousClock.now - start
-        #expect(duration < .seconds(2))
 
+        let folders = try await store.children(of: nil)
         #expect(folders.count == 500)
         #expect(await store.unreadableEntryCount == 0)
         let files = try await store.children(of: try #require(folders.last).id)
@@ -102,6 +95,33 @@ import Testing
         #expect(try await store.openContent(file.id).read(0..<Int64(content.count)) == content)
         await store.close()
     }
+
+    #if os(macOS)
+    /// Processor time in a process of its own: time on the clock also counts waiting for the tests running at the same
+    /// time, which on a busy machine takes longer than the opening itself.
+    @Test func largeCatalogOpensQuickly() async throws {
+        await #expect(processExitsWith: .success) {
+            let vault = try await largeVault(content: Data("Made-up note".utf8))
+
+            let start = clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID)
+            let store = try VaultStore.open(at: vault.root, vaultKey: vault.vaultKey, configuration: configuration)
+            let folders = try await store.children(of: nil)
+            let duration = Duration.nanoseconds(clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID) - start)
+
+            #expect(folders.count == 500)
+            #expect(duration < .seconds(2))
+            await store.close()
+        }
+    }
+    #endif
+}
+
+/// A closed vault with 10,000 entries together with the folders.
+private func largeVault(content: Data) async throws -> TestVault {
+    let vault = try TestVault()
+    await (try vault.create()).close()
+    try vault.fill(folderCount: 500, filesPerFolder: 19, content: content)
+    return vault
 }
 
 // MARK: - Scenario
