@@ -31,21 +31,24 @@ final class RecordingPlayer: AVPlayer, @unchecked Sendable {
     /// The times at which the player has to report that it got there.
     private(set) var boundaries: [Double] = []
     private var onTime: (@Sendable (CMTime) -> Void)?
-    /// Accepts the start, but the time does not move, as without a working sound output.
+    /// Accepts the start, but the time does not move, as without a working sound output or when the data do not come.
     var hasNoSound = false
+    private var isHeld = false
     private var isStalled = false {
         willSet { willChangeValue(for: \.timeControlStatus) }
         didSet { didChangeValue(for: \.timeControlStatus) }
     }
 
     override var timeControlStatus: TimeControlStatus {
-        isStalled ? .waitingToPlayAtSpecifiedRate : super.timeControlStatus
+        if isStalled { return .waitingToPlayAtSpecifiedRate }
+        return isHeld && !starts.isEmpty && super.timeControlStatus == .paused ? .playing : super.timeControlStatus
     }
 
-    /// Stops as when the data do not come.
-    func stall() {
-        super.pause()
-        isStalled = true
+    /// Until the next seek the time does not get further, however late the main thread is. The player waits there, but
+    /// says that it still plays.
+    func hold(at seconds: Double) {
+        isHeld = true
+        currentItem?.forwardPlaybackEndTime = CMTime(seconds: seconds, preferredTimescale: 600)
     }
 
     override func play() {
@@ -95,9 +98,15 @@ final class RecordingPlayer: AVPlayer, @unchecked Sendable {
         seeks.append(Seek(from: currentTime().seconds, target: time.seconds))
         // The end of such a seek is never reported.
         guard currentItem?.status != .failed else { return }
+        let goesOn = isHeld && timeControlStatus != .paused
+        if isHeld {
+            isHeld = false
+            currentItem?.forwardPlaybackEndTime = .invalid
+        }
         super.seek(
             to: time, toleranceBefore: toleranceBefore, toleranceAfter: toleranceAfter,
             completionHandler: completionHandler)
+        if goesOn { super.play() }
     }
 
     override func addPeriodicTimeObserver(
