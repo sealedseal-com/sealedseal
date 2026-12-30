@@ -1,4 +1,3 @@
-#if os(macOS)
 import AVFoundation
 import SwiftUI
 
@@ -7,19 +6,26 @@ struct VideoView<Info: View>: View {
     let model: VideoPlayerModel
     @Binding var isFullScreen: Bool
     @ViewBuilder let info: Info
+    #if os(macOS)
     @State private var window: NSWindow?
+    #endif
+    @Environment(\.isTouch) private var isTouch
+    @Environment(\.accessibilityVoiceOverEnabled) private var hasVoiceOver
     @State private var pointerRests = false
     @State private var pointerMoves = 0
 
-    private var showsControls: Bool { !isFullScreen || !pointerRests || !model.isPlaying }
+    private var showsControls: Bool {
+        // VoiceOver could not bring hidden controls back.
+        !isFullScreen || !pointerRests || !model.isPlaying || (isTouch && hasVoiceOver)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
-            PlayerLayerView(player: model.player, window: $window)
+            picture
                 .overlay { if !model.isReady { ProgressView() } }
                 .overlay(alignment: .topLeading) { if showsControls { MemoryLabel().padding(16) } }
                 .contentShape(Rectangle())
-                .onTapGesture { model.togglePlayback() }
+                .onTapGesture { tapPicture() }
             // Hidden, not removed, so that the keyboard shortcuts keep working.
             controls
                 .opacity(showsControls ? 1 : 0)
@@ -34,12 +40,42 @@ struct VideoView<Info: View>: View {
             try? await Task.sleep(for: .seconds(3))
             if !Task.isCancelled { pointerRests = true }
         }
+        #if os(macOS)
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEnterFullScreenNotification)) {
             if $0.object as? NSWindow === window { isFullScreen = true }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willExitFullScreenNotification)) {
             if $0.object as? NSWindow === window { isFullScreen = false }
         }
+        #else
+        .statusBarHidden(isFullScreen)
+        .persistentSystemOverlays(isFullScreen ? .hidden : .automatic)
+        #endif
+    }
+
+    @ViewBuilder private var picture: some View {
+        #if os(macOS)
+        PlayerLayerView(player: model.player, window: $window)
+        #else
+        PlayerLayerView(player: model.player).ignoresSafeArea(edges: isFullScreen ? .all : [])
+        #endif
+    }
+
+    /// In full screen a finger hides and shows the controls, because there is no pointer that could rest.
+    private func tapPicture() {
+        guard isTouch, isFullScreen else { return model.togglePlayback() }
+        pointerRests.toggle()
+        pointerMoves += 1
+    }
+
+    private func toggleFullScreen() {
+        #if os(macOS)
+        window?.toggleFullScreen(nil)
+        #else
+        isFullScreen.toggle()
+        pointerRests = false
+        pointerMoves += 1
+        #endif
     }
 
     private var controls: some View {
@@ -63,27 +99,31 @@ struct VideoView<Info: View>: View {
                     model.skip(by: VideoPlayerModel.skipSeconds)
                 }
                 .keyboardShortcut(.rightArrow, modifiers: [])
-                Image(systemName: "speaker.wave.2").foregroundStyle(Theme.Colors.textSecondary).accessibilityHidden(
-                    true)
-                Slider(value: Binding(get: { model.volume }, set: { model.volume = $0 }), in: 0...1) {
-                    Text(.viewers("Volume"))
-                }
-                .labelsHidden()
-                .controlSize(.mini)
-                .frame(width: 90)
+                // iPhone and iPad have buttons for the volume.
+                if !isTouch { volume }
                 Spacer(minLength: 0)
                 info
                 IconButton(
                     icon: isFullScreen
                         ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                     title: .viewers("Full Screen")
-                ) { window?.toggleFullScreen(nil) }
+                ) { toggleFullScreen() }
             }
         }
         .tint(Theme.Colors.accent)
         .disabled(!model.isReady)
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
+    }
+
+    @ViewBuilder private var volume: some View {
+        Image(systemName: "speaker.wave.2").foregroundStyle(Theme.Colors.textSecondary).accessibilityHidden(true)
+        Slider(value: Binding(get: { model.volume }, set: { model.volume = $0 }), in: 0...1) {
+            Text(.viewers("Volume"))
+        }
+        .labelsHidden()
+        .controlSize(.mini)
+        .frame(width: 90)
     }
 
     private var playButton: some View {
@@ -109,6 +149,7 @@ struct VideoView<Info: View>: View {
     }
 }
 
+#if os(macOS)
 /// Only the picture. `AVPlayerView` would add its own menu, picture in picture and the Now Playing information.
 private struct PlayerLayerView: NSViewRepresentable {
     final class LayerView: NSView {
@@ -140,6 +181,28 @@ private struct PlayerLayerView: NSViewRepresentable {
     static func dismantleNSView(_ view: LayerView, coordinator: ()) {
         view.playerLayer.player = nil
         view.onWindowChange = nil
+    }
+}
+#else
+/// Only the picture. `AVPlayerViewController` would add AirPlay, picture in picture and the Now Playing information.
+private struct PlayerLayerView: UIViewRepresentable {
+    final class LayerView: UIView {
+        override static var layerClass: AnyClass { AVPlayerLayer.self }
+        var playerLayer: AVPlayerLayer? { layer as? AVPlayerLayer }
+    }
+
+    let player: AVPlayer
+
+    func makeUIView(context: Context) -> LayerView {
+        let view = LayerView()
+        view.playerLayer?.player = player
+        return view
+    }
+
+    func updateUIView(_ view: LayerView, context: Context) {}
+
+    static func dismantleUIView(_ view: LayerView, coordinator: ()) {
+        view.playerLayer?.player = nil
     }
 }
 #endif

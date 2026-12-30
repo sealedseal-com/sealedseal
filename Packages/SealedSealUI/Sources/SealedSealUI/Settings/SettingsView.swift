@@ -1,3 +1,4 @@
+#if os(macOS)
 import SwiftUI
 
 /// The content of the settings window: locking, keys and language.
@@ -152,7 +153,6 @@ private struct CancelButton: View {
     }
 }
 
-#if os(macOS)
 /// Offers a new recovery key above the main window.
 struct DamagedRecoveryKeyBanner: View {
     var body: some View {
@@ -166,10 +166,10 @@ struct DamagedRecoveryKeyBanner: View {
         .background(Theme.Colors.background)
     }
 }
-#endif
 
 extension LocalizedStringResource {
     fileprivate static var damagedRecoveryKey: LocalizedStringResource {
         .settings("The stored recovery key is damaged and cannot open the vault. Create a new one.")
     }
 }
+#endif

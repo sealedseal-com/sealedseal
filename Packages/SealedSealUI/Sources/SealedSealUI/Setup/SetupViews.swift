@@ -18,12 +18,20 @@ struct SetupView: View {
                 Task { await model.submit() }
             }
         }
+        .submitsFromKeyboard { await model.submit() }
         .disabled(model.isWorking)
     }
 }
 
 struct RecoveryKeyView: View {
     @Bindable var model: RecoveryKeyModel
+    @Environment(\.isTouch) private var isTouch
+    /// Room for one group of the key, also in large text.
+    @ScaledMetric(relativeTo: .body) private var groupWidth: CGFloat = 60
+
+    private var columns: [GridItem] {
+        isTouch ? [GridItem(.adaptive(minimum: groupWidth))] : Array(repeating: GridItem(.flexible()), count: 4)
+    }
 
     var body: some View {
         FormScreen(
@@ -33,10 +41,10 @@ struct RecoveryKeyView: View {
             )
         ) {
             // Not selectable: nothing from the vault may reach the clipboard.
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 12) {
+            LazyVGrid(columns: columns, spacing: 12) {
                 ForEach(Array(model.key.groups.enumerated()), id: \.offset) { index, group in
                     Text(verbatim: group)
-                        .font(.system(size: 17, weight: .medium, design: .monospaced))
+                        .font(Theme.Fonts.recoveryKey)
                         .speechSpellsOutCharacters()
                         .accessibilityLabel(Text(.setup("Group \(index + 1): \(group)")))
                 }
@@ -65,10 +73,7 @@ struct UnlockView: View {
                 .disabled(model.isWorking)
             if let error = model.error { ErrorText(error.message) }
             SubmitButton(title: .setup("Unlock"), isWorking: model.isWorking, isEnabled: model.canSubmit) {
-                Task {
-                    await model.submit()
-                    isFocused = true
-                }
+                Task { await submit() }
             }
             Button {
                 model.forgotPassword()
@@ -78,7 +83,13 @@ struct UnlockView: View {
             .buttonStyle(.themeSecondary)
             .disabled(model.isWorking)
         }
+        .submitsFromKeyboard { await submit() }
         .onAppear { isFocused = true }
+    }
+
+    private func submit() async {
+        await model.submit()
+        isFocused = true
     }
 }
 
@@ -94,7 +105,7 @@ struct RecoveryView: View {
             if !model.keyText.isEmpty {
                 // Shows what was typed, so that a mistake can be found. Not selectable, unlike an ordinary field.
                 Text(verbatim: RecoveryKeyCode.grouped(model.keyText))
-                    .font(.system(size: 13, design: .monospaced))
+                    .font(Theme.Fonts.typedRecoveryKey)
                     .speechSpellsOutCharacters()
             }
             if case .key(let error) = model.failure { ErrorText(error.message) }
@@ -113,6 +124,7 @@ struct RecoveryView: View {
             .buttonStyle(.themeSecondary)
             .keyboardShortcut(.cancelAction)
         }
+        .submitsFromKeyboard { await model.submit() }
         .disabled(model.isWorking)
     }
 }

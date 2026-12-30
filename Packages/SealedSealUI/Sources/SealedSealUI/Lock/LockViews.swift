@@ -9,21 +9,28 @@ struct PrivacyCover: ViewModifier {
             .accessibilityHidden(isCovered)
             .overlay {
                 if isCovered {
-                    VStack(spacing: 12) {
-                        Image(systemName: "lock.fill")
-                            .font(.system(size: 28))
-                            .foregroundStyle(Theme.Colors.accent)
-                            .accessibilityHidden(true)
-                        Text(verbatim: "SealedSeal").font(Theme.Fonts.title).foregroundStyle(Theme.Colors.textPrimary)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Theme.Colors.background)
-                    .ignoresSafeArea()
-                    // Files can still be dragged from another app into the covered window.
-                    .allowsHitTesting(false)
+                    CoverView()
+                        // Files can still be dragged from another app into the covered window.
+                        .allowsHitTesting(false)
                 }
             }
             // An animation would leave the content readable for a moment.
             .transaction(value: isCovered) { $0.disablesAnimations = true }
+    }
+}
+
+/// What is seen instead of the content.
+struct CoverView: View {
+    var body: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "lock.fill")
+                .font(.system(size: 28))
+                .foregroundStyle(Theme.Colors.accent)
+                .accessibilityHidden(true)
+            Text(verbatim: "SealedSeal").font(Theme.Fonts.title).foregroundStyle(Theme.Colors.textPrimary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.Colors.background)
+        .ignoresSafeArea()
     }
 }

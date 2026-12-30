@@ -4,6 +4,7 @@ import SwiftUI
 struct SidebarView: View {
     let model: VaultBrowser
     let onPrompt: (Prompt) -> Void
+    @Environment(\.isTouch) private var isTouch
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -62,7 +63,7 @@ struct SidebarView: View {
             if let usage = model.shownUsage {
                 VStack(spacing: 8) {
                     HStack {
-                        Text(.mainWindow("On this Mac"))
+                        Text(isTouch ? .mainWindow("On this device") : .mainWindow("On this Mac"))
                         Spacer()
                         Text(
                             .mainWindow(
@@ -104,13 +105,14 @@ private struct SidebarRow<Label: View>: View {
     let isSelected: Bool
     let action: () -> Void
     @ViewBuilder let label: Label
+    @Environment(\.isTouch) private var isTouch
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Theme.Metrics.smallRadius)
         Button(action: action) {
             label
                 .padding(.horizontal, 8)
-                .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: isTouch ? 44 : 32, alignment: .leading)
                 .background(isSelected ? Theme.Colors.sidebarSelection : .clear, in: shape)
                 .contentShape(shape)
         }

@@ -557,6 +557,16 @@
         }
       }
     },
+    "On this device" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "V tomto zařízení"
+          }
+        }
+      }
+    },
     "Open" : {
       "localizations" : {
         "cs" : {

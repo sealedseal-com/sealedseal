@@ -6,6 +6,7 @@ struct HeaderView: View {
     @Binding var layout: MainWindowView.ItemLayout
     let onPrompt: (Prompt) -> Void
     let onImport: () -> Void
+    @Environment(\.isTouch) private var isTouch
 
     var body: some View {
         HStack(spacing: 12) {
@@ -17,7 +18,7 @@ struct HeaderView: View {
                         .foregroundStyle(Theme.Colors.textSecondary)
                         .truncationMode(.head)
                 }
-                title.font(Theme.Fonts.title).tracking(-0.22).accessibilityAddTraits(.isHeader)
+                model.title.font(Theme.Fonts.title).tracking(-0.22).accessibilityAddTraits(.isHeader)
             }
             .lineLimit(1)
             .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
@@ -56,7 +57,7 @@ struct HeaderView: View {
             .background(Theme.Colors.control, in: RoundedRectangle(cornerRadius: Theme.Metrics.controlRadius))
             .accessibilityElement(children: .contain)
             .accessibilityLabel(Text(.mainWindow("View")))
-            if model.location != .trash {
+            if model.location != .trash, !isTouch {
                 Button(action: onImport) {
                     Label {
                         Text(.mainWindow("Import"))
@@ -70,11 +71,6 @@ struct HeaderView: View {
         }
         .padding(.horizontal, 28)
         .padding(.vertical, 16)
-    }
-
-    private var title: Text {
-        if model.location == .trash { return Text(.mainWindow("Trash")) }
-        return model.currentFolder.map { Text(verbatim: $0.entry.name) } ?? Text(.mainWindow("Vault"))
     }
 
     private func switchPart(_ part: MainWindowView.ItemLayout, title: LocalizedStringResource) -> some View {
@@ -95,7 +91,20 @@ struct HeaderView: View {
     }
 }
 
-private struct HeaderIcon: View {
+extension VaultBrowser {
+    /// The name of what is open.
+    var title: Text { title(of: location) }
+
+    func title(of location: VaultLocation) -> Text {
+        switch location {
+        case .trash: Text(.mainWindow("Trash"))
+        case .folder(let id):
+            id.flatMap(folder).map { Text(verbatim: $0.entry.name) } ?? Text(.mainWindow("Vault"))
+        }
+    }
+}
+
+struct HeaderIcon: View {
     let name: String
 
     var body: some View {
@@ -137,6 +146,6 @@ struct StatusBar: View {
         .font(Theme.Fonts.caption)
         .foregroundStyle(Theme.Colors.textSecondary)
         .padding(.horizontal, 28)
-        .frame(height: 41)
+        .frame(minHeight: 41)
     }
 }

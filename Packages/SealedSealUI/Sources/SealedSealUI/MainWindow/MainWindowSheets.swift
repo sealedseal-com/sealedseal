@@ -93,14 +93,10 @@ struct NameSheet: View {
 
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Theme.Metrics.controlRadius) }
 
-    @ViewBuilder private var field: some View {
-        #if os(macOS)
+    private var field: some View {
         ProtectedSearchField(
             text: $name, prompt: .mainWindow("Name"), focus: ProtectedSearchField.Focus(), isFocusedAtStart: true,
             onSubmit: submit, onCancel: { onFinish(nil) })
-        #else
-        TextField(.mainWindow("Name"), text: $name).onSubmit(submit)
-        #endif
     }
 
     private func submit() {
@@ -118,6 +114,7 @@ struct MoveSheet: View {
     let folders: [FolderNode]
     /// Gets `nil` when the user cancels.
     let onFinish: (Target?) -> Void
+    @Environment(\.isTouch) private var isTouch
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -132,7 +129,7 @@ struct MoveSheet: View {
                     }
                 }
             }
-            .frame(height: 300)
+            .frame(height: isTouch ? nil : 300)
             Button(.common("Cancel")) { onFinish(nil) }
                 .buttonStyle(.themeSecondary)
                 .keyboardShortcut(.cancelAction)
@@ -149,7 +146,7 @@ struct MoveSheet: View {
                 name.lineLimit(1)
             }
             .padding(.leading, 8 + CGFloat(min(depth, 7)) * 20)
-            .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: isTouch ? 44 : 32, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -159,11 +156,21 @@ struct MoveSheet: View {
 
 extension View {
     fileprivate func sheetStyle(width: CGFloat) -> some View {
-        self
+        modifier(SheetStyle(width: width))
+    }
+}
+
+private struct SheetStyle: ViewModifier {
+    let width: CGFloat
+    @Environment(\.isTouch) private var isTouch
+
+    func body(content: Content) -> some View {
+        content
             .font(Theme.Fonts.body)
             .foregroundStyle(Theme.Colors.textPrimary)
             .padding(24)
-            .frame(width: width)
+            // The system decides about the size of a sheet on iPhone and iPad.
+            .frame(width: isTouch ? nil : width)
             .background(Theme.Colors.background)
     }
 }

@@ -33,6 +33,36 @@ import AppKit
         return model
     }
 
+    // MARK: iPhone and iPad
+
+    @Test func inactiveSceneIsOnlyCovered() async throws {
+        let model = try await unlockedModel(InMemoryVaultService(password: password))
+        #expect(model.sceneChanged(to: .inactive) == nil)
+        #expect(model.isCovered)
+        #expect(isUnlocked(model))
+        #expect(model.sceneChanged(to: .active) == nil)
+        #expect(!model.isCovered)
+        #expect(isUnlocked(model))
+    }
+
+    @Test func sceneInBackgroundLocksAndStaysCovered() async throws {
+        let service = InMemoryVaultService(password: password)
+        let model = try await unlockedModel(service)
+        model.sceneChanged(to: .inactive)
+        let locking = try #require(model.sceneChanged(to: .background))
+        // At once, because the system takes the picture for the app switcher right after that.
+        #expect(!isUnlocked(model))
+        #expect(model.isCovered)
+        await locking.value
+        await #expect(throws: VaultError.locked) { try await service.children(of: nil) }
+        // On the way back the scene is first inactive.
+        model.sceneChanged(to: .inactive)
+        #expect(model.isCovered)
+        model.sceneChanged(to: .active)
+        #expect(!model.isCovered)
+        #expect(!isUnlocked(model))
+    }
+
     // MARK: AppModel
 
     @Test func contentDisappearsBeforeKeysAreWiped() async throws {
