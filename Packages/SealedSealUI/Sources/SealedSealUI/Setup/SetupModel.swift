@@ -65,12 +65,30 @@ public final class SetupModel {
 public final class RecoveryKeyModel {
     public let key: RecoveryKeyCode
     public var isWrittenDown = false
+    /// Whether to tell that the key was copied.
+    private(set) var isCopied = false
 
+    static let messageDuration = Duration.seconds(10)
+
+    private var copyCount = 0
+    private let clipboard: RecoveryKeyClipboard
     private let onConfirm: () -> Void
 
-    init(key: RecoveryKeyCode, onConfirm: @escaping () -> Void) {
+    init(key: RecoveryKeyCode, clipboard: RecoveryKeyClipboard, onConfirm: @escaping () -> Void) {
         self.key = key
+        self.clipboard = clipboard
         self.onConfirm = onConfirm
+    }
+
+    func copy() {
+        copyCount += 1
+        isCopied = clipboard.copy(key)
+        guard isCopied else { return }
+        Task { [weak self, copyCount, sleep = clipboard.sleep] in
+            await sleep(Self.messageDuration)
+            // A newer copy shows the message for its own time.
+            if self?.copyCount == copyCount { self?.isCopied = false }
+        }
     }
 
     public func confirm() {

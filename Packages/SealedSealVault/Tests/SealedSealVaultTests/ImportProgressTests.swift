@@ -12,9 +12,16 @@ import Testing
     private let place = TemporaryPlace()
 
     /// How many points of the row with the bar are filled. Nothing else in the row is teal.
-    private func filledWidth(in host: NSView) throws -> Double {
+    private func filledWidth(in host: NSView, scale: Int) throws -> Double {
         host.layoutSubtreeIfNeeded()
-        let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        let size = host.bounds.size
+        // With so many pixels for a point whatever the screen of the machine has.
+        let bitmap = try #require(
+            NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: Int(size.width) * scale, pixelsHigh: Int(size.height) * scale,
+                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                bytesPerRow: 0, bitsPerPixel: 0))
+        bitmap.size = size
         host.cacheDisplay(in: host.bounds, to: bitmap)
         let filled = (0..<bitmap.pixelsWide).count { column in
             guard let color = bitmap.colorAt(x: column, y: bitmap.pixelsHigh / 2)?.usingColorSpace(.sRGB)
@@ -24,7 +31,8 @@ import Testing
         return Double(filled) * host.bounds.width / Double(bitmap.pixelsWide)
     }
 
-    @Test(.timeLimit(.minutes(5))) func barMovesWhileLargeFileIsEncrypted() async throws {
+    @Test(.timeLimit(.minutes(5)), arguments: [1, 2])
+    func barMovesWhileLargeFileIsEncrypted(scale: Int) async throws {
         let service = StoredVaultService(root: place.root, hasher: FastHasher())
         _ = try await service.createVault(password: "made-up password")
         // As large as the video for which the bar stood still, but without data on the disk.
@@ -51,7 +59,7 @@ import Testing
             var width = -1.0
             for _ in 0..<500 where abs(width - 120 * part) > 2 {
                 try? await Task.sleep(for: .milliseconds(2))
-                width = (try? filledWidth(in: host)) ?? -1
+                width = (try? filledWidth(in: host, scale: scale)) ?? -1
             }
             #expect(abs(width - 120 * part) <= 2, "\(part)")
             widths.append(width)
@@ -116,6 +124,10 @@ private struct PacedVault: VaultService {
         try await vault.replaceRecoveryKey(password: password)
     }
     func needsNewRecoveryKey() async throws -> Bool { try await vault.needsNewRecoveryKey() }
+    func biometricStatus() async throws -> BiometricStatus { try await vault.biometricStatus() }
+    func turnOnBiometrics(password: String) async throws { try await vault.turnOnBiometrics(password: password) }
+    func turnOffBiometrics() async throws { try await vault.turnOffBiometrics() }
+    func unlockWithBiometrics(reason: String) async throws { try await vault.unlockWithBiometrics(reason: reason) }
     func lock() async { await vault.lock() }
     func item(_ id: FileID) async throws -> CatalogEntry { try await vault.item(id) }
     func children(of folder: FileID?) async throws -> [CatalogEntry] { try await vault.children(of: folder) }

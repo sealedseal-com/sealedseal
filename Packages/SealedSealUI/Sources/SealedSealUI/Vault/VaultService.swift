@@ -6,7 +6,7 @@ import SealedSealCore
 /// Implementations do their work outside the main actor, so every method may be called from it.
 /// Methods throw `VaultError`. Only `importFile` can be cancelled: it then throws `CancellationError`. The other
 /// methods ignore the cancellation of the calling task, so a change either happens or throws a `VaultError`.
-/// Everything except `vaultExists`, `createVault`, both `unlock` methods and `lock` throws `VaultError.locked`
+/// Everything except `vaultExists`, `createVault`, the `unlock` methods, `biometricStatus` and `lock` throws `VaultError.locked`
 /// while the vault is locked. A folder of `nil` is the top level of the vault.
 public protocol VaultService: Sendable {
     // MARK: Setup and lock
@@ -20,7 +20,8 @@ public protocol VaultService: Sendable {
     /// Unlocks the vault and replaces the forgotten password. When this fails, the vault stays locked and
     /// the old password valid. The recovery key does not change.
     func unlock(recoveryKey: RecoveryKeyCode, newPassword: String) async throws
-    /// Wipes keys from memory. Open readers and a running import end with `VaultError.locked`.
+    /// Wipes keys from memory. Open readers and a running import end with `VaultError.locked`. Closes a prompt for
+    /// biometrics; its answer is dropped.
     func lock() async
 
     // MARK: Keys
@@ -35,6 +36,19 @@ public protocol VaultService: Sendable {
     func replaceRecoveryKey(password: String) async throws -> RecoveryKeyCode
     /// Whether the stored recovery part is visibly damaged, so that no recovery key opens the vault.
     func needsNewRecoveryKey() async throws -> Bool
+
+    // MARK: Biometrics
+
+    /// Whether this device can open the vault with biometrics. Never shows a prompt.
+    func biometricStatus() async throws -> BiometricStatus
+    /// Keeps a copy of the key of the unlocked vault on this device, readable only after the user is recognized. The
+    /// password is checked first; a wrong one is `.wrongPassword` and nothing is stored.
+    func turnOnBiometrics(password: String) async throws
+    /// Deletes the copy of the key.
+    func turnOffBiometrics() async throws
+    /// Shows a prompt with `reason` and unlocks the vault. Throws `.biometricKeyLost` when it cannot work any more; the
+    /// status then stays lost until the vault is unlocked with the password or the recovery key.
+    func unlockWithBiometrics(reason: String) async throws
 
     // MARK: Browsing
 

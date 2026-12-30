@@ -42,7 +42,7 @@ All data is encrypted with one random 256-bit vault key that never leaves a devi
 1.  Vault key: 256 random bits, created when the vault is set up.
 2.  Separate keys for the catalog, the thumbnails and each individual file are derived from it.
 3.  The vault key is stored wrapped twice: with a key derived from the password and with the recovery key. Both wrapped forms live in CloudKit.
-4.  Recovery key: 256 random bits, shown once at setup to be written down or printed. In the settings it can be replaced by a new one after entering the password; the old one then stops working. The app offers this by itself when the stored recovery part is damaged.
+4.  Recovery key: 256 random bits, shown once at setup to be written down, printed or copied. In the settings it can be replaced by a new one after entering the password; the old one then stops working. The app offers this by itself when the stored recovery part is damaged.
 5.  Each device also keeps a copy of the vault key in its Keychain, not synced, bound to the current biometric enrollment and the device passcode.
 
 ### Unlocking
@@ -63,8 +63,16 @@ All data is encrypted with one random 256-bit vault key that never leaves a devi
 
 ### What must never happen
 
-- Readable data or a key anywhere outside the running app's memory: temporary files, system previews, the clipboard, logs.
+- Readable data or a key anywhere outside the running app's memory: temporary files, system previews, the clipboard, logs. The single exception is copying a new recovery key, described below.
 - Readable file names, folder names or thumbnails on the iCloud side.
+
+**Copying a new recovery key:** a button next to a newly created recovery key, at setup and after a replacement, copies it to the clipboard, for example for a password manager. Contents, names and the password never get there.
+
+- The copy stays on this device and is not passed on by Universal Clipboard.
+- It is removed after 60 seconds: on iPhone and iPad by the system, on Mac by the app, also when it quits, and only when nothing else was copied meanwhile. Locking the vault or closing the window does not stop the removal.
+- On Mac it is marked as a secret (`org.nspasteboard.ConcealedType`), so that clipboard managers that respect the mark do not store it.
+- The shown key cannot be selected, because an ordinary copy would not have this protection.
+- It does not protect against another app that reads the clipboard during that minute, against a clipboard manager that ignores the mark, or, on Mac, against a crash or a forced quit before the removal.
 
 **What Apple can still see:** the number of records, their approximate size and the times they changed.
 
@@ -151,11 +159,16 @@ The vault locks itself according to its settings and does not unlock while the d
 ### Auto-lock
 
 - Configured separately on each device: after a chosen number of minutes of inactivity, and optionally right when the phone or Mac is locked.
-- iPhone and iPad: by default the vault locks as soon as the app goes to the background; a delay in minutes can be set. The time in the background is measured by a clock that also runs during sleep and ignores changes of the system time, and it is checked before anything from the vault is shown again. While the system suspends the app, the vault can be locked only on return.
+- iPhone and iPad: by default the vault locks as soon as the app goes to the background; a delay of 1, 2 or 5 minutes can be set. The time in the background is measured by a clock that also runs during sleep and ignores changes of the system time, and it is checked before anything from the vault is shown again. While the system suspends the app, the vault can be locked only on return.
 - iPhone and iPad: locking the device locks the vault at once, whatever the delay is, when the app can find out. The system announces it only on a device with a passcode, some seconds later.
+- iPhone and iPad: the vault also locks after inactivity in the open app, by default after 5 minutes. Touches, scrolling, typing, a pointer, a hardware keyboard and moving through the screen with VoiceOver count as activity. In the background only the delay above counts, and returning to the app starts the time again.
 - Mac: by default the vault locks after 5 minutes of inactivity and always when the screen locks or the Mac sleeps.
 - Manual locking with the Lock button.
 - On locking, keys and decrypted content are wiped from memory.
+
+### Keyboards
+
+- iPhone and iPad: the app does not allow keyboards of other developers, because they could read the password and the names. The system keyboard is used instead.
 
 ### Window blur
 
