@@ -216,7 +216,7 @@ import Testing
         _ = try await importFile("e.pdf", into: folder.id)
         #expect(try queuedFiles().isEmpty)
 
-        try await store.pin(folder.id)
+        try await store.setMode(.alwaysOffline, of: folder.id)
         #expect(try queuedFiles() == Set(files.map(\.id.hex)))
         #expect(
             try vault.query("SELECT DISTINCT chunk_count, chunk_size, priority FROM downloads")
@@ -226,7 +226,7 @@ import Testing
         #expect(try queuedFiles() == [files[2].id.hex])
         _ = try await store.restore(files[1].id)
         #expect(try queuedFiles() == [files[1].id.hex, files[2].id.hex])
-        try await store.release(folder.id)
+        try await store.setMode(.automatic, of: folder.id)
         #expect(try queuedFiles().isEmpty)
     }
 
@@ -260,7 +260,7 @@ import Testing
 
     @Test func receivedFileIsQueuedWhenComplete() async throws {
         let folder = try await store.createFolder(named: "A", in: nil)
-        try await store.pin(folder.id)
+        try await store.setMode(.alwaysOffline, of: folder.id)
         let layout = ChunkLayout(chunkSize: 1024, plaintextLength: 5000)
         let file = CatalogEntry(
             id: FileID(), parentID: folder.id, name: "a.pdf", kind: .pdf, layout: layout, createdAt: Date(),
@@ -279,7 +279,7 @@ import Testing
 
     @Test func receivedTrashLeavesQueue() async throws {
         let file = try await cloudFile().entry
-        try await store.pin(file.id)
+        try await store.setMode(.alwaysOffline, of: file.id)
         #expect(try queuedFiles() == [file.id.hex])
         var trashed = file
         trashed.trashedAt = Date()
@@ -293,7 +293,7 @@ import Testing
     func receivedDeletionLeavesQueue(_ requested: TransferPriority?) async throws {
         let file = try await cloudFile()
         let other = try await cloudFile("b.pdf").entry
-        try await store.pin(file.entry.id)
+        try await store.setMode(.alwaysOffline, of: file.entry.id)
         if let requested { #expect(try await store.requestDownload(of: file.entry.id, priority: requested)) }
         #expect(try await store.requestDownload(of: other.id, priority: .opened))
         try await receive(
@@ -309,14 +309,14 @@ import Testing
         let pinned = try await cloudFile("a.pdf").entry
         let second = try await cloudFile("b.pdf").entry
         let video = try await cloudFile("c.mov").entry
-        for file in [pinned, second, video] { try await store.pin(file.id) }
+        for file in [pinned, second, video] { try await store.setMode(.alwaysOffline, of: file.id) }
         #expect(try await sync.nextDownload()?.id == pinned.id)
         #expect(try await store.requestDownload(of: second.id, priority: .opened))
         #expect(try await store.requestDownload(of: video.id, priority: .playback))
         #expect(try await sync.nextDownload()?.id == video.id)
-        // A lower request does not slow it down, and it does not end with the pin.
+        // A lower request does not slow it down, and it does not end with the mode.
         #expect(try await store.requestDownload(of: video.id, priority: .opened))
-        try await store.release(video.id)
+        try await store.setMode(.automatic, of: video.id)
         #expect(try await sync.nextDownload()?.priority == .playback)
         _ = try vault.query("DELETE FROM downloads WHERE file_id = ?", [.text(video.id.hex)])
         #expect(try await sync.nextDownload()?.id == second.id)
@@ -464,7 +464,7 @@ import Testing
         _ = try vault.query("DELETE FROM contents")
         _ = try vault.query("UPDATE entries SET cloud_content = 1")
         start = clock.now
-        try await store.pin(folder.id)
+        try await store.setMode(.alwaysOffline, of: folder.id)
         let pin = clock.now - start
         #expect(try queuedFiles().count == 5000)
         start = clock.now
@@ -482,7 +482,7 @@ extension TransferQueueTests {
     @Test func otherFilesCanBeSkipped() async throws {
         let first = try await cloudFile("a.pdf").entry
         let second = try await cloudFile("b.pdf").entry
-        for file in [first, second] { try await store.pin(file.id) }
+        for file in [first, second] { try await store.setMode(.alwaysOffline, of: file.id) }
         #expect(try await sync.nextDownload(excluding: [first.id])?.id == second.id)
         #expect(try await sync.nextDownload(excluding: [first.id, second.id]) == nil)
     }

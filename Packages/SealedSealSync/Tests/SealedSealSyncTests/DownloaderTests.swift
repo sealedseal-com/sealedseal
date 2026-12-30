@@ -76,7 +76,7 @@ final class Gate: Sendable {
 
         let phone = try await Device("Phone", vaults, cloud)
         await phone.sync()
-        try await phone.vault.pin(folder.id)
+        try await phone.vault.setMode(.alwaysOffline, of: folder.id)
         await phone.sync()
         #expect(try await phone.vault.status(of: folder.id).state == .onDevice)
         #expect(try await phone.vault.status(of: other.id).state == .inCloudOnly)
@@ -101,14 +101,14 @@ final class Gate: Sendable {
         #expect(try await phone.vault.status(of: files[0].id).state == .onDevice)
         #expect(try await phone.isSettled)
         // Those have a progress.
-        try await phone.vault.pin(files[1].id)
+        try await phone.vault.setMode(.alwaysOffline, of: files[1].id)
         await phone.sync()
         #expect(try await phone.state.contentVersion == 3)
     }
 
     @Test func downloadResumesAfterRestart() async throws {
         let (phone, files) = try await phone(files: [("a.txt", 8)], configuration: oneAtOnce())
-        try await phone.vault.pin(files[0].id)
+        try await phone.vault.setMode(.alwaysOffline, of: files[0].id)
         let stop = Mutex<Task<Void, Never>?>(nil)
         let count = Mutex(0)
         await cloud.setBeforeCall { call in
@@ -137,7 +137,7 @@ final class Gate: Sendable {
 
     @Test func lockedVaultStillDownloads() async throws {
         let (phone, files) = try await phone(files: [("a.txt", 6)])
-        try await phone.vault.pin(files[0].id)
+        try await phone.vault.setMode(.alwaysOffline, of: files[0].id)
         await phone.engine.attach(nil)
         await phone.sync()
         #expect(await cloud.loadedChunks().count == 6)
@@ -152,10 +152,10 @@ final class Gate: Sendable {
         let (phone, files) = try await phone(files: [("a.txt", 50), ("b.txt", 2)])
         let gate = Gate()
         await holdLoads(gate)
-        for file in files { try await phone.vault.pin(file.id) }
+        for file in files { try await phone.vault.setMode(.alwaysOffline, of: file.id) }
         await phone.engine.syncNow()
         await waitForLoads(3)
-        try await phone.vault.release(files[0].id)
+        try await phone.vault.setMode(.automatic, of: files[0].id)
         gate.open()
         await phone.engine.waitUntilIdle()
         #expect(try await phone.vault.status(of: files[0].id).state == .inCloudOnly)
@@ -167,7 +167,7 @@ final class Gate: Sendable {
     @Test func fullDiskPausesDownloadsOnly() async throws {
         let free = Mutex<Int64>(0)
         let (phone, files) = try await phone(files: [("a.txt", 3)], freeBytes: { free.withLock { $0 } })
-        try await phone.vault.pin(files[0].id)
+        try await phone.vault.setMode(.alwaysOffline, of: files[0].id)
         let own = try await phone.importFile("own.txt", chunks: 4, vaults)
         await phone.sync()
         #expect(try await phone.state.pause == .deviceFull)
@@ -191,7 +191,7 @@ final class Gate: Sendable {
         let forged = vaults.directory.appending(path: "forged")
         try #require(chunks["\(id.hex)-2"]).sealed.write(to: forged)
         try await phone.cloud.saveChunk(forged, name: "\(id.hex)-1") { _ in }
-        try await phone.vault.pin(id)
+        try await phone.vault.setMode(.alwaysOffline, of: id)
         for _ in 0..<2 { await phone.sync() }
         #expect(await cloud.loadedChunks().sorted() == [0, 1, 1, 2, 3].map { "\(id.hex)-\($0)" })
         await #expect(throws: StorageError.contentDamaged(chunk: 1)) { try await isWhole(files[0], on: phone) }
@@ -211,7 +211,7 @@ final class Gate: Sendable {
         let (phone, files) = try await phone(files: [("a.txt", 60), ("b.txt", 5), ("c.mov", 101)])
         let gate = Gate()
         await holdLoads(gate)
-        try await phone.vault.pin(files[0].id)
+        try await phone.vault.setMode(.alwaysOffline, of: files[0].id)
         await phone.engine.syncNow()
         await waitForLoads(3)
         let requests = [(files[1].id, 0, TransferPriority.opened), (files[2].id, 100, .playback)]
@@ -235,7 +235,7 @@ final class Gate: Sendable {
         let (phone, files) = try await phone(files: [("a.txt", 1), ("b.mov", 5)])
         let (gate, pinned) = (Gate(), files[0].id.hex)
         await cloud.setBeforeCall { call in if call.names.first?.hasPrefix(pinned) == true { await gate.wait() } }
-        try await phone.vault.pin(files[0].id)
+        try await phone.vault.setMode(.alwaysOffline, of: files[0].id)
         await phone.engine.syncNow()
         await waitForLoads(1)
         try await phone.engine.requestChunks([2], of: files[1].id, priority: .playback)
@@ -247,7 +247,7 @@ final class Gate: Sendable {
 
     @Test func sameChunkIsLoadedOnce() async throws {
         let (phone, files) = try await phone(files: [("a.mov", 5)])
-        try await phone.vault.pin(files[0].id)
+        try await phone.vault.setMode(.alwaysOffline, of: files[0].id)
         await phone.engine.startCycle()
         try await withThrowingTaskGroup { group in
             for _ in 0..<10 {
@@ -263,7 +263,7 @@ final class Gate: Sendable {
         let (phone, files) = try await phone(files: [("a.txt", 3), ("b.mov", 5)], configuration: oneAtOnce())
         let gate = Gate()
         await holdLoads(gate)
-        try await phone.vault.pin(files[0].id)
+        try await phone.vault.setMode(.alwaysOffline, of: files[0].id)
         await phone.engine.syncNow()
         await waitForLoads(1)
         // The pinned file needs its chunk in any case.
@@ -307,7 +307,7 @@ final class Gate: Sendable {
         }
         #expect(await cloud.loadedChunks().count == 2)
         // It does not stop the others.
-        try await phone.vault.pin(id)
+        try await phone.vault.setMode(.alwaysOffline, of: id)
         await phone.sync()
         #expect(try await phone.vault.chunkCounts(of: id) == (4, 5))
         #expect(try await phone.state.failure == .storage(.contentDamaged(chunk: 1)))
@@ -339,7 +339,7 @@ final class Gate: Sendable {
         let retry = RetryPolicy(sleep: { if $0 > 2 { try await Task.sleep(for: .seconds(1000)) } })
         let phone = try await Device("Phone", vaults, cloud, retry: retry)
         await phone.sync()
-        try await phone.vault.pin(big.id)
+        try await phone.vault.setMode(.alwaysOffline, of: big.id)
         await cloud.setAfterCall { call in
             if call.operation == .changes, call.zone == .thumbnails { phone.cloud.setOffline(true) }
         }

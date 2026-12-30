@@ -4,8 +4,10 @@ import SealedSealUI
 
 /// What stays on this device.
 extension StoredVaultService {
-    /// How much content that is not pinned a synchronized vault keeps on an iPhone or iPad.
+    /// How much content of automatic files a synchronized vault keeps on an iPhone or iPad.
     static let mobileCacheLimitBytes: Int64 = 5_000_000_000
+    /// With less free space the cache is reduced also below its limit. Far above the reserve at which downloads stop.
+    static let minimumFreeBytes: Int64 = 2_000_000_000
 
     /// Without iCloud everything must stay on the device, and on the Mac it stays there unless the user turned that off.
     /// An iPhone or iPad has no such option, so a synchronized vault releases what was not used for the longest time and
@@ -15,7 +17,8 @@ extension StoredVaultService {
     ) -> StorageConfiguration {
         StorageConfiguration(
             cacheLimitBytes: isMac ? CacheLimit.mac : mobileCacheLimitBytes,
-            keepEverythingLocal: !isSynchronized || (isMac && keepsEverything))
+            keepEverythingLocal: !isSynchronized || (isMac && keepsEverything),
+            minimumFreeBytes: minimumFreeBytes)
     }
 
     #if os(macOS)

@@ -220,18 +220,19 @@ struct FastHasher: PasswordHashing {
 
         #expect(try await service.setKeptOnDevice(true, file.id) == 0)
         #expect(try await service.status(of: file.id) == .init(state: .onlyOnThisDevice, pin: .own))
+        // Nothing is removed, so nothing has to be in iCloud. Only then the same call removes the content.
+        #expect(try await service.setKeptOnDevice(false, file.id) == 0)
+        #expect(try await service.status(of: file.id) == .init(state: .onlyOnThisDevice))
         await #expect(throws: VaultError.notInCloudYet(files: 1)) {
             try await service.setKeptOnDevice(false, file.id)
         }
-        #expect(try await service.status(of: file.id).pin == .own)
 
         #expect(try await service.setKeptOnDevice(true, folder.id) == 0)
         #expect(try await service.status(of: file.id).pin == .byFolder(folder.id))
-        #expect(try await service.setKeptOnDevice(false, file.id) == 0)
         await #expect(throws: VaultError.pinnedByFolder(folder.id)) {
             try await service.setKeptOnDevice(false, file.id)
         }
-        #expect(try await service.setKeptOnDevice(false, folder.id) == 1)
+        #expect(try await service.setKeptOnDevice(false, folder.id) == 0)
         #expect(try await service.status(of: folder.id) == .init(state: .onlyOnThisDevice))
         #expect(VaultError(mapping: StorageError.cloudNotChecked) == .cloudNotChecked)
     }

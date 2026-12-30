@@ -21,10 +21,10 @@ import Testing
     @Test func migrationCreatesAllTables() throws {
         try Schema.migrate(database)
         let expected = [
-            "chunks", "contents", "downloads", "entries", "inbox", "meta", "outbox", "pins", "sent", "thumbnails",
+            "chunks", "contents", "downloads", "entries", "inbox", "meta", "modes", "outbox", "sent", "thumbnails",
         ]
         #expect(try tableNames() == expected.map { [.text($0)] })
-        #expect(try database.value("PRAGMA user_version") == .int(4))
+        #expect(try database.value("PRAGMA user_version") == .int(5))
         let strict = try database.value(
             "SELECT count(*) FROM pragma_table_list WHERE strict = 1 AND schema = 'main'")
         #expect(strict == .int(10))
@@ -32,15 +32,15 @@ import Testing
 
     @Test func migrationIsRepeatable() throws {
         try Schema.migrate(database)
-        try database.run("INSERT INTO pins (file_id) VALUES (?)", [.text("ab")])
+        try database.run("INSERT INTO modes (file_id, mode) VALUES (?, 1)", [.text("ab")])
         try Schema.migrate(database)
-        #expect(try database.rows("SELECT file_id FROM pins") == [[.text("ab")]])
+        #expect(try database.rows("SELECT file_id FROM modes") == [[.text("ab")]])
     }
 
     @Test func newerDatabaseIsRefused() throws {
-        try database.run("PRAGMA user_version = 5")
-        #expect(throws: StorageError.newerDatabase(version: 5)) { try Schema.migrate(database) }
-        #expect(try database.value("PRAGMA user_version") == .int(5))
+        try database.run("PRAGMA user_version = 6")
+        #expect(throws: StorageError.newerDatabase(version: 6)) { try Schema.migrate(database) }
+        #expect(try database.value("PRAGMA user_version") == .int(6))
         #expect(try tableNames().isEmpty)
     }
 
@@ -170,10 +170,11 @@ import Testing
 
     @Test func versionOneIsMigrated() throws {
         try makeVersionOne()
-        let before = try dump(["meta", "pins", "thumbnails"])
+        let before = try dump(["meta", "thumbnails"])
         try Schema.migrate(database)
 
-        #expect(try dump(["meta", "pins", "thumbnails"]) == before)
+        #expect(try dump(["meta", "thumbnails"]) == before)
+        #expect(try dump(["modes"]) == [[[.text("f1"), .int(1)], [.text("f2"), .int(1)]]])
         // Nothing is in iCloud yet.
         #expect(
             try database.rows("SELECT * FROM entries")
@@ -205,7 +206,7 @@ import Testing
 
         try database.run("DROP TABLE downloads")
         try Schema.migrate(database)
-        #expect(try database.value("PRAGMA user_version") == .int(4))
+        #expect(try database.value("PRAGMA user_version") == .int(5))
     }
 
     /// A database of version 2 with state of the sync in it.
@@ -217,11 +218,11 @@ import Testing
         try database.run("UPDATE chunks SET uploaded = 1 WHERE idx = 0")
         try database.run("INSERT INTO inbox VALUES ('a', x'04', x'05', 1)")
         try database.run("INSERT INTO outbox (kind, key, operation) VALUES ('content', 'f2', 'delete')")
-        let tables = ["meta", "entries", "inbox", "thumbnails", "contents", "chunks", "pins"]
+        let tables = ["meta", "entries", "inbox", "thumbnails", "contents", "chunks"]
         let before = try dump(tables)
 
         try Schema.migrate(database)
-        #expect(try database.value("PRAGMA user_version") == .int(4))
+        #expect(try database.value("PRAGMA user_version") == .int(5))
         #expect(try dump(tables) == before)
         // Only content to upload leaves the outbox, not its deletion.
         #expect(
@@ -234,7 +235,7 @@ import Testing
 
     /// The fixture was written by the app before version 2, with chunks of 1024 bytes and the password of `TestVault`.
     /// If the sealed formats change before they are frozen, it has to be replaced.
-    @Test(arguments: [false, true], [1, 2, 3])
+    @Test(arguments: [false, true], [1, 2, 3, 4])
     func oldVaultOpensWithNothingLost(syncOpensFirst: Bool, version: Int) async throws {
         let fixture = try #require(Bundle.module.url(forResource: "Fixtures/vault-schema-1", withExtension: nil))
         let root = directory.url.appending(path: "Vault")
@@ -257,7 +258,8 @@ import Testing
         let note = try await store.children(of: nil)[1]
         let trashed = try await store.trash()
         #expect(trashed.map(\.name) == ["old.txt"])
-        #expect(try await store.status(of: contracts.id).isPinned)
+        let status = try await store.status(of: contracts.id)
+        #expect((status.mode, status.source) == (.alwaysOffline, .own))
 
         // The content the fixture was made of.
         for (entry, length, seed) in [(lease, 5000, 1), (note, 100, 2), (trashed[0], 300, 3)] {

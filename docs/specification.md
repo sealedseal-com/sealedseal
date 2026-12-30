@@ -98,9 +98,9 @@ CloudKit serves only as storage for opaque blocks; all logic and encryption live
 | Layer                          | iPhone and iPad                                                       | Mac             |
 |--------------------------------|-----------------------------------------------------------------------|-----------------|
 | Catalog and thumbnails         | always complete                                                       | always complete |
-| Pinned files and folders       | permanently                                                           | permanently     |
-| Recently opened                | a cache up to a configured limit; the oldest items are released first | same            |
-| "Keep everything local" option | no                                                                    | yes, optional   |
+| Always offline                 | permanently                                                           | permanently     |
+| Automatic                      | a cache up to a configured limit, less when the device has little free space; the least recently opened files are released first | same, or everything with the option "Keep everything on this Mac" |
+| Always online                  | only while the file is open or not yet safely in iCloud               | same            |
 
 Local copies are stored in the same encrypted form as in CloudKit and are decrypted only into memory.
 

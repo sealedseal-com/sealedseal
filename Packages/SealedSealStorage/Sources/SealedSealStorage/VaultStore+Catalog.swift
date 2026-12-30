@@ -54,10 +54,10 @@ extension VaultStore {
         let stored = try storedEntry(id)
         try catalog().checkMove(id, into: parent)
         guard stored.entry.parentID != parent else { return stored.entry }
-        let moved = try update(stored) { $0.parentID = parent }
-        // The item may have left a pinned folder.
+        let moved = try renewingUse { try update(stored) { $0.parentID = parent } }
+        // The item may have left a folder that kept it.
         applyCacheLimit()
-        refreshPinnedDownloads()
+        refreshDownloadsOfModes()
         return moved
     }
 

@@ -112,6 +112,26 @@ import Testing
         #expect(try await phone.service.status(of: video).state == .inCloudOnly)
     }
 
+    /// The report of issue #196: turning the switch off removed the video from the Mac at once.
+    @Test func videoNoLongerKeptStaysOnDevice() async throws {
+        let defaults = MemoryDefaults()
+        defaults.set(false, forKey: StoredVaultService.keepsEverythingKey)
+        let mac = await TestDevice(cloud, defaults: defaults)
+        _ = try await mac.service.createVault(password: password)
+        try await mac.service.startSync()
+        let video = try await importFile(named: "video.mov", on: mac)
+        #expect(try await mac.service.setKeptOnDevice(true, video) == 0)
+        #expect(try await mac.service.status(of: video) == .init(state: .onDevice, pin: .own))
+
+        #expect(try await mac.service.setKeptOnDevice(false, video) == 0)
+        #expect(try await mac.service.status(of: video) == .init(state: .onDevice, pin: .none))
+        #expect(try await read(video, 0..<Self.content.count, on: mac) == Self.content)
+        #expect(await loadCount() == 0)
+        // The other action of the menu, for a file that is not kept, still removes it.
+        #expect(try await mac.service.setKeptOnDevice(false, video) == 0)
+        #expect(try await mac.service.status(of: video) == .init(state: .inCloudOnly, pin: .none))
+    }
+
     /// A Mac keeps everything, a phone only what was opened there.
     @Test(arguments: [true, false]) func joinedDeviceKeepsWhatItShould(isMac: Bool) async throws {
         let first = await TestDevice(cloud)

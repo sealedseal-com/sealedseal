@@ -1,16 +1,17 @@
 import Foundation
 import SealedSealCore
 
-/// Each content is counted once: as waiting for upload, otherwise as pinned, otherwise as cache. Content that may be
-/// pinned, which entries that could not be opened prevent from telling, or whose confirmation does not hold now, is only
-/// in `localBytes`.
+/// Each content is counted once: as waiting for upload, otherwise as kept offline, otherwise as cache. Content that is
+/// always online, whose confirmation does not hold now, or whose mode cannot be told because of entries that could not be
+/// opened, is only in `localBytes`.
 public struct StorageUsage: Sendable, Equatable {
     /// The size of all files before encryption, including the trash and what is only in iCloud.
     public let vaultBytes: Int64
     /// How much of `vaultBytes` is on this device, so also before encryption. The sizes below are those on the disk.
     public let readableLocalBytes: Int64
     public let localBytes: Int64
-    public let pinnedBytes: Int64
+    /// Of files that are always offline.
+    public let offlineBytes: Int64
     /// What counts towards `StorageConfiguration.cacheLimitBytes`.
     public let cacheBytes: Int64
     public let waitingForUploadBytes: Int64
@@ -32,30 +33,15 @@ struct LocalContent {
 }
 
 extension VaultStore {
-    /// Keeps the item on this device, a folder with everything that is or will be in it. Cancels a release that still waits.
-    public func pin(_ id: FileID) throws {
-        _ = try storedEntry(id)
-        let items = Set([id] + (try catalog().descendants(of: id).map(\.entry.id)))
-        let database = try openDatabase()
-        try database.transaction {
-            try database.run("INSERT OR IGNORE INTO pins (file_id) VALUES (?)", [.text(id.hex)])
-            for row in try database.rows("SELECT file_id FROM contents WHERE release_when_uploaded = 1") {
-                guard case .text(let hex) = row[0], let file = FileID(hex: hex), items.contains(file) else { continue }
-                try Self.setWaitingForRelease(false, file, in: database)
-            }
-        }
-        refreshPinnedDownloads()
-    }
-
-    /// Removes the pin and at once the local content of the item, or of all files in the folder. Content that is still
-    /// pinned stays. In a folder, files that are not safely in iCloud stay too, and each is released once it is confirmed;
-    /// an open file is released when its last reader is gone. With `keepEverythingLocal` all content stays.
+    /// Removes the content of an automatic file, or of all of them in the folder, from this device once. The mode does not
+    /// change. In a folder, files that are not safely in iCloud stay, and each is released once it is confirmed; an open file
+    /// is released when its last reader is gone. Content that is always offline stays, and so does all with
+    /// `keepEverythingLocal`.
     ///
     /// Returns the number of files in the folder that stay until they are uploaded or checked, without those in the trash.
     ///
-    /// Throws `StorageError.pinnedByFolder` for an item without its own pin in a pinned folder. A file that is not safely
-    /// in iCloud is `.notInCloudYet`, or `.cloudNotChecked` when it was, and keeps its pin. With nothing of it on this
-    /// device there is nothing to lose, so then only the pin is removed, which also cancels the wish to download it.
+    /// Throws `StorageError.notInCloudYet` for a file that is not safely in iCloud, or `.cloudNotChecked` when it was. With
+    /// nothing of it on this device there is nothing to remove.
     @discardableResult
     public func release(_ id: FileID) throws -> Int {
         let isFolder = try storedEntry(id).entry.kind == .folder
@@ -63,19 +49,12 @@ extension VaultStore {
         let database = try openDatabase()
         var stayingCount = 0
         let released = try database.transaction { () -> [FileID] in
-            var pins = try Self.pins(in: database)
-            if pins.remove(id) != nil {
-                try database.run("DELETE FROM pins WHERE file_id = ?", [.text(id.hex)])
-            } else if let folder = Self.pinnedFolder(above: id, pins: pins, in: catalog) {
-                throw StorageError.pinnedByFolder(folder.id)
-            }
-
+            let modes = try StorageModes(in: database)
             let items = Set([id] + catalog.descendants(of: id).map(\.entry.id))
             let contents = try Self.localContents(in: database, of: isFolder ? nil : [id]).filter {
-                items.contains($0.id) && $0.chunkCount > 0 && !Self.isPinned($0.id, by: pins, in: catalog)
+                items.contains($0.id) && $0.chunkCount > 0 && modes.resolve($0.id, in: catalog).mode != .alwaysOffline
             }
             if !isFolder, let content = contents.first {
-                // Undoes also the removal of the pin.
                 guard content.isUploaded else { throw StorageError.notInCloudYet(files: 1) }
                 guard content.isChecked else {
                     refusedReleases.insert(id)
@@ -99,17 +78,17 @@ extension VaultStore {
         }
         Self.removeFiles(of: released, in: database, chunks: chunks)
         applyCacheLimit()
-        refreshPinnedDownloads()
+        refreshDownloadsOfModes()
         return stayingCount
     }
 
     public func usage() throws -> StorageUsage {
         let catalog = try catalog()
         let database = try openDatabase()
-        let pins = try Self.pins(in: database)
+        let modes = try StorageModes(in: database)
         let isComplete = try Self.isComplete(unreadableCount: unreadableEntryCount, in: database)
         var (readable, local): (Int64, Int64) = (0, 0)
-        var (pinned, cache): (Int64, Int64) = (0, 0)
+        var (offline, cache): (Int64, Int64) = (0, 0)
         var waiting: Int64 = 0
         for content in try Self.localContents(in: database) {
             local += content.bytes
@@ -119,15 +98,17 @@ extension VaultStore {
             }
             if !content.isUploaded {
                 waiting += content.bytes
-            } else if Self.isPinned(content.id, by: pins, in: catalog) {
-                pinned += content.bytes
-            } else if content.isChecked, !Self.mayBePinned(content.id, by: pins, in: catalog, isComplete: isComplete) {
-                cache += content.bytes
+            } else {
+                switch modes.knownMode(of: content.id, in: catalog, isComplete: isComplete) {
+                case .alwaysOffline: offline += content.bytes
+                case .automatic where content.isChecked: cache += content.bytes
+                default: break
+                }
             }
         }
         return StorageUsage(
             vaultBytes: catalog.all.reduce(0) { $0 + ($1.entry.layout?.plaintextLength ?? 0) },
-            readableLocalBytes: readable, localBytes: local, pinnedBytes: pinned, cacheBytes: cache,
+            readableLocalBytes: readable, localBytes: local, offlineBytes: offline, cacheBytes: cache,
             waitingForUploadBytes: waiting)
     }
 
@@ -139,8 +120,8 @@ extension VaultStore {
         try enforceCacheLimit()
     }
 
-    /// Files that should be on this device and are not complete, in no particular order: the pinned ones, or all with
-    /// `keepEverythingLocal`. Without content that is not complete in iCloud.
+    /// Files that should be on this device and are not complete, in no particular order: those always offline, with
+    /// `keepEverythingLocal` also the automatic ones. Without content that is not complete in iCloud.
     public func contentToDownload() throws -> [FileID] {
         try Self.wantedContents(configuration, in: openDatabase(), catalog: catalog()).map(\.id)
     }
@@ -153,9 +134,11 @@ extension VaultStore {
         try? Self.updateDownloads(configuration, in: database, catalog: catalog)
     }
 
-    /// After a change of pins or of the folder tree, which do not matter with `keepEverythingLocal`.
-    func refreshPinnedDownloads() {
-        if !configuration.keepEverythingLocal { refreshDownloads() }
+    /// After a change of the folder tree, which does not matter when everything is kept and no item has a mode.
+    func refreshDownloadsOfModes() {
+        guard configuration.keepEverythingLocal else { return refreshDownloads() }
+        guard let database = try? openDatabase(), (try? StorageModes(in: database).isEmpty) != true else { return }
+        refreshDownloads()
     }
 
     /// Static, because `open` needs it before the actor exists. Requests with a higher priority stay, unless the file was deleted.
@@ -188,10 +171,10 @@ extension VaultStore {
     private static func wantedContents(
         _ configuration: StorageConfiguration, in database: Database, catalog: CatalogIndex
     ) throws -> [CatalogEntry] {
-        let pins = try pins(in: database)
-        guard configuration.keepEverythingLocal || !pins.isEmpty else { return [] }
+        let modes = try StorageModes(in: database)
+        guard configuration.keepEverythingLocal || modes.contains(.alwaysOffline) else { return [] }
         return try downloadable(in: database, from: catalog.all).map(\.entry).filter {
-            configuration.keepEverythingLocal || isPinned($0.id, by: pins, in: catalog)
+            isKept(modes.resolve($0.id, in: catalog).mode, configuration)
         }
     }
 
@@ -216,10 +199,10 @@ extension VaultStore {
         }
     }
 
-    /// Finishes releases that waited for a confirmation or for a reader. Then releases whole files from the least recently
-    /// used one until the cache fits the limit. Only content safely in iCloud is ever released. While another handle of
-    /// this vault is open, also in another process, nothing is released, because its readers cannot be seen from here;
-    /// it is then done at the next opportunity.
+    /// Removes content that is always online and finishes releases that waited for a confirmation or for a reader. Then
+    /// releases whole automatic files from the least recently used one until the cache fits the limit and enough space is
+    /// free. Only content safely in iCloud is ever released. While another handle of this vault is open, also in another
+    /// process, nothing is released, because its readers cannot be seen from here; it is then done at the next opportunity.
     ///
     /// To be called after `SyncStore.confirmContent`; changes made through this vault apply the limit themselves.
     public func enforceCacheLimit() throws {
@@ -248,30 +231,30 @@ extension VaultStore {
         let hasFinished = try finishReleases(
             configuration, in: database, contents: contents, chunks: chunks, session: session)
         guard !configuration.keepEverythingLocal, let handleLock = session.handleLock else { return hasFinished }
-        // Usually everything fits, which can be told without the write lock and the pins.
+        // Usually everything fits, which can be told without the write lock and the modes.
         let uploaded = try database.rows(
             """
             SELECT COALESCE(SUM(size), 0) FROM chunks JOIN contents USING (file_id)
             WHERE contents.uploaded = 1 AND checked = 1
             """)
-        guard case .int(let bytes)? = uploaded.first?.first, bytes > configuration.cacheLimitBytes else {
-            return hasFinished
-        }
+        guard case .int(let bytes)? = uploaded.first?.first, bytes > 0 else { return hasFinished }
+        let missingSpace = Self.missingSpace(configuration, chunks: chunks)
+        guard bytes > configuration.cacheLimitBytes || missingSpace > 0 else { return hasFinished }
 
         // The files are removed after the exclusive lock ends. A handle opened in between does not know these chunks any
         // more: it removes the files itself, and chunks it then downloads have rows again, which `removeFiles` respects.
         let release = { () throws -> [FileID] in
-            let pins = try Self.pins(in: database)
+            let modes = try StorageModes(in: database)
             let isComplete = try Self.isComplete(unreadableCount: contents.unreadableCount, in: database)
             let cache = try localContents(in: database).filter {
                 $0.isSafeInCloud && $0.chunkCount > 0
-                    && !mayBePinned($0.id, by: pins, in: contents.index, isComplete: isComplete)
+                    && modes.knownMode(of: $0.id, in: contents.index, isComplete: isComplete) == .automatic
             }
-            var size = cache.reduce(0) { $0 + $1.bytes }
+            var excess = max(cache.reduce(0) { $0 + $1.bytes } - configuration.cacheLimitBytes, missingSpace)
             var released: [FileID] = []
-            for content in cache where size > configuration.cacheLimitBytes && !session.isOpen(content.id) {
+            for content in cache where excess > 0 && !session.isOpen(content.id) {
                 try forgetChunks(of: content.id, in: database)
-                size -= content.bytes
+                excess -= content.bytes
                 released.append(content.id)
             }
             return released
@@ -281,50 +264,70 @@ extension VaultStore {
         return hasFinished || !released.isEmpty
     }
 
-    /// What `release` could not remove at once. A file that has been pinned since, also by a folder, stays.
-    /// Returns whether anything was released.
+    /// How much has to be removed so that `minimumFreeBytes` are free. 0 also when the free space is not known.
+    private static func missingSpace(_ configuration: StorageConfiguration, chunks: ChunkStore) -> Int64 {
+        guard configuration.minimumFreeBytes > 0,
+            let free = try? chunks.fileSystem.availableCapacity(at: chunks.root)
+        else { return 0 }
+        return max(configuration.minimumFreeBytes - free, 0)
+    }
+
+    /// Removes what is always online, and what `release` could not remove at once unless it has been kept since.
+    /// Returns whether anything was removed.
     private static func finishReleases(
         _ configuration: StorageConfiguration, in database: Database,
         contents: (index: CatalogIndex, unreadableCount: Int), chunks: ChunkStore, session: Session
     ) throws -> Bool {
-        try cancelPinnedReleases(configuration, in: database, catalog: contents.index)
-        let ready = "release_when_uploaded = 1 AND uploaded = 1 AND checked = 1"
-        guard !configuration.keepEverythingLocal, let handleLock = session.handleLock,
-            try !database.rows("SELECT 1 FROM contents WHERE \(ready) LIMIT 1").isEmpty
-        else { return false }
-
+        try cancelKeptReleases(configuration, in: database, catalog: contents.index)
         let release = { () throws -> [FileID] in
-            let pins = try Self.pins(in: database)
-            let isComplete = try Self.isComplete(unreadableCount: contents.unreadableCount, in: database)
-            // Read again, now under the write lock.
-            let waiting = Set(try database.rows("SELECT file_id FROM contents WHERE \(ready)").map(\.first))
-            var released: [FileID] = []
-            for content in try localContents(in: database) where waiting.contains(.text(content.id.hex)) {
-                let id = content.id
-                guard !mayBePinned(id, by: pins, in: contents.index, isComplete: isComplete), !session.isOpen(id)
-                else { continue }
-                try forgetChunks(of: id, in: database)
-                released.append(id)
-            }
-            return released
+            let files = try removableContents(in: database, contents: contents, session: session)
+            for id in files { try forgetChunks(of: id, in: database) }
+            return files
         }
+        // Usually nothing, which can be told without the write lock.
+        guard let handleLock = session.handleLock,
+            try !removableContents(in: database, contents: contents, session: session).isEmpty
+        else { return false }
         let released = try database.transaction { try handleLock.whileAlone(release) ?? [] }
         removeFiles(of: released, in: database, chunks: chunks)
         return !released.isEmpty
     }
 
-    /// Also for files that are not confirmed yet: they may leave the pinned folder again before they are. Nothing is
-    /// removed here, so other handles of the vault do not matter.
-    private static func cancelPinnedReleases(
+    private static func removableContents(
+        in database: Database, contents: (index: CatalogIndex, unreadableCount: Int), session: Session
+    ) throws -> [FileID] {
+        let modes = try StorageModes(in: database)
+        let online = "OR EXISTS (SELECT 1 FROM chunks WHERE chunks.file_id = contents.file_id)"
+        let rows = try database.rows(
+            """
+            SELECT file_id, release_when_uploaded FROM contents
+            WHERE uploaded = 1 AND checked = 1
+                AND (release_when_uploaded = 1 \(modes.contains(.alwaysOnline) ? online : ""))
+            """)
+        guard !rows.isEmpty else { return [] }
+        let isComplete = try Self.isComplete(unreadableCount: contents.unreadableCount, in: database)
+        return rows.compactMap { row in
+            guard case .text(let hex) = row[0], let id = FileID(hex: hex), !session.isOpen(id) else { return nil }
+            return switch modes.knownMode(of: id, in: contents.index, isComplete: isComplete) {
+            case .alwaysOnline: id
+            case .automatic: row[1] == .int(1) ? id : nil
+            case .alwaysOffline, nil: nil
+            }
+        }
+    }
+
+    /// Also for files that are not confirmed yet: they may leave the folder that keeps them again before they are. Nothing
+    /// is removed here, so other handles of the vault do not matter.
+    private static func cancelKeptReleases(
         _ configuration: StorageConfiguration, in database: Database, catalog: CatalogIndex
     ) throws {
         let sql = "SELECT file_id FROM contents WHERE release_when_uploaded = 1"
         guard try !database.rows(sql + " LIMIT 1").isEmpty else { return }
         try database.transaction {
-            let pins = try pins(in: database)
+            let modes = try StorageModes(in: database)
             for row in try database.rows(sql) {
                 guard case .text(let hex) = row[0], let id = FileID(hex: hex),
-                    configuration.keepEverythingLocal || isPinned(id, by: pins, in: catalog)
+                    isKept(modes.resolve(id, in: catalog).mode, configuration)
                 else { continue }
                 try setWaitingForRelease(false, id, in: database)
             }
@@ -335,45 +338,14 @@ extension VaultStore {
 // MARK: - Helpers
 
 extension VaultStore {
-    static func pins(in database: Database) throws -> Set<FileID> {
-        let rows = try database.rows("SELECT file_id FROM pins")
-        return Set(
-            rows.compactMap { row in
-                guard case .text(let hex) = row[0] else { return nil }
-                return FileID(hex: hex)
-            })
-    }
-
-    private static func isPinned(_ id: FileID, by pins: Set<FileID>, in catalog: CatalogIndex) -> Bool {
-        guard !pins.isEmpty, let entry = catalog[id]?.entry else { return false }
-        let path = [entry] + catalog.ancestors(of: id)
-        return path.contains { pins.contains($0.id) } && !path.contains { $0.trashedAt != nil }
-    }
-
-    /// Also true when it cannot be told, because the entry of the item or of a folder above it could not be opened;
-    /// such content is not released automatically. `isComplete` says that all entries were opened. A missing folder was
-    /// then deleted, on this or another device, and keeps nothing.
-    private static func mayBePinned(
-        _ id: FileID, by pins: Set<FileID>, in catalog: CatalogIndex, isComplete: Bool
-    ) -> Bool {
-        guard let entry = catalog[id]?.entry else { return true }
-        if isPinned(id, by: pins, in: catalog) { return true }
-        guard !isComplete, !pins.isEmpty, !catalog.isInTrash(id) else { return false }
-        guard let parent = (catalog.ancestors(of: id).last ?? entry).parentID else { return false }
-        return catalog[parent] == nil
+    /// Whether content with this mode is downloaded and never released by itself.
+    static func isKept(_ mode: StorageMode, _ configuration: StorageConfiguration) -> Bool {
+        mode == .alwaysOffline || (mode == .automatic && configuration.keepEverythingLocal)
     }
 
     /// Whether no entry is missing from the catalog in memory. A received one may still wait to be merged.
     private static func isComplete(unreadableCount: Int, in database: Database) throws -> Bool {
         try unreadableCount == 0 && database.rows("SELECT 1 FROM inbox LIMIT 1").isEmpty
-    }
-
-    /// The nearest folder that keeps the item pinned.
-    static func pinnedFolder(
-        above id: FileID, pins: Set<FileID>, in catalog: CatalogIndex
-    ) -> CatalogEntry? {
-        guard !catalog.isInTrash(id) else { return nil }
-        return catalog.ancestors(of: id).first { pins.contains($0.id) }
     }
 
     /// From the least recently used one; all of them, or only those of the given files.

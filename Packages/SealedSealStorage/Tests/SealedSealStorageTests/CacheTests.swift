@@ -85,9 +85,9 @@ import Testing
     @Test func pinnedContentIsNeverReleased() async throws {
         let store = try open(limit: 0)
         let files = try await importFiles(["a.jpg"], to: store, uploaded: false)
-        try await store.pin(files[0].id)
+        try await store.setMode(.alwaysOffline, of: files[0].id)
         try await store.markUploaded(files[0].id)
-        #expect(try await store.status(of: files[0].id) == ItemStatus(state: .onDevice, pin: .own))
+        #expect(try await store.status(of: files[0].id) == ItemStatus.offline(.onDevice))
         #expect(try await store.usage().cacheBytes == 0)
     }
 
@@ -226,7 +226,7 @@ import Testing
         let inner = try await store.createFolder(named: "C", in: damaged.id)
         let files = try await importFiles(["a.jpg", "b.jpg"], to: store, into: inner.id)
         let outside = try await importFiles(["c.jpg"], to: store)
-        try await store.pin(pinned.id)
+        try await store.setMode(.alwaysOffline, of: pinned.id)
         let damagedName = try await store.recordName(of: damaged.id)
         await store.close()
         _ = try vault.query("UPDATE entries SET sealed = x'01' WHERE record_name = ?", [.text(damagedName)])
@@ -238,7 +238,7 @@ import Testing
         // In the trash no pin counts, whatever is above.
         try await reopened.moveToTrash(files[0].id)
         #expect(try await states(of: files, in: reopened) == [.inCloudOnly, .onDevice])
-        try await reopened.release(pinned.id)
+        try await reopened.setMode(.automatic, of: pinned.id)
         #expect(try await states(of: files, in: reopened) == [.inCloudOnly, .inCloudOnly])
     }
 
@@ -246,7 +246,7 @@ import Testing
     @Test func missingFolderDoesNotKeepContent() async throws {
         let store = try open()
         let folder = try await store.createFolder(named: "A", in: nil)
-        try await store.pin(folder.id)
+        try await store.setMode(.alwaysOffline, of: folder.id)
         let file = try await importFiles(["a.jpg"], to: store, into: folder.id)[0]
         let orphan = try await importFiles(["b.jpg"], to: store)[0]
         try await store.setParent(FileID(), of: orphan.id)
@@ -257,10 +257,8 @@ import Testing
     @Test func keepEverythingLocalReleasesNothing() async throws {
         let store = try open(limit: 0, keepEverythingLocal: true)
         let files = try await importFiles(["a.jpg", "b.jpg"], to: store)
-        try await store.pin(files[0].id)
         try await store.release(files[0].id)
-        #expect(try vault.query("SELECT * FROM pins").isEmpty)
-        #expect(try await store.status(of: files[0].id).pin == .everything)
+        #expect(try await store.status(of: files[0].id) == ItemStatus(state: .onDevice, isKept: true))
         #expect(try await states(of: files, in: store) == [.onDevice, .onDevice])
         #expect(try await store.contentToDownload().isEmpty)
 
@@ -291,53 +289,34 @@ import Testing
         let store = try open(limit: 0)
         let folder = try await store.createFolder(named: "A", in: nil)
         let inner = try await store.createFolder(named: "B", in: folder.id)
-        try await store.pin(folder.id)
+        try await store.setMode(.alwaysOffline, of: folder.id)
         let files = try await importFiles(["a.jpg", "b.jpg"], to: store, into: inner.id)
         #expect(try await states(of: files, in: store) == [.onDevice, .onDevice])
         _ = try await store.move(inner.id, into: nil)
         #expect(try await states(of: files, in: store) == [.inCloudOnly, .inCloudOnly])
     }
 
-    @Test func folderPinCoversNewAndNestedFiles() async throws {
+    @Test func folderModeCoversNewAndNestedFiles() async throws {
         let store = try open()
         let folder = try await store.createFolder(named: "A", in: nil)
         let inner = try await store.createFolder(named: "B", in: folder.id)
-        try await store.pin(folder.id)
+        try await store.setMode(.alwaysOffline, of: folder.id)
         let file = try await importFiles(["a.jpg"], to: store, into: inner.id)[0]
-        #expect(try await store.status(of: file.id).isPinned)
-        #expect(try await store.status(of: inner.id).isPinned)
+        #expect(try await store.status(of: file.id).isKept)
+        #expect(try await store.status(of: inner.id).isKept)
         _ = try await store.move(file.id, into: nil)
-        #expect(try await !store.status(of: file.id).isPinned)
+        #expect(try await !store.status(of: file.id).isKept)
     }
 
-    @Test func releaseInsidePinnedFolderNamesFolder() async throws {
-        let store = try open()
-        let folder = try await store.createFolder(named: "A", in: nil)
-        let inner = try await store.createFolder(named: "B", in: folder.id)
-        let file = try await importFiles(["a.jpg"], to: store, into: inner.id)[0]
-        try await store.pin(folder.id)
-        for id in [file.id, inner.id] {
-            await #expect(throws: StorageError.pinnedByFolder(folder.id)) { try await store.release(id) }
-        }
-        // Its own pin can be removed; the folder still keeps the file.
-        try await store.pin(file.id)
-        try await store.release(file.id)
-        #expect(
-            try await store.status(of: file.id)
-                == ItemStatus(state: .onDevice, pin: .byFolder(folder.id)))
-        #expect(try vault.query("SELECT file_id FROM pins") == [[.text(folder.id.hex)]])
-    }
-
-    @Test func releasingFolderKeepsOwnPins() async throws {
+    @Test func releasingFolderKeepsOfflineFiles() async throws {
         let store = try open()
         let folder = try await store.createFolder(named: "A", in: nil)
         let files = try await importFiles(["a.jpg", "b.jpg"], to: store, into: folder.id)
         let outside = try await importFiles(["c.jpg"], to: store)
-        try await store.pin(folder.id)
-        try await store.pin(files[0].id)
-        try await store.release(folder.id)
+        try await store.setMode(.alwaysOffline, of: files[0].id)
+        #expect(try await store.release(folder.id) == 0)
         #expect(try await states(of: files + outside, in: store) == [.onDevice, .inCloudOnly, .onDevice])
-        #expect(try await store.status(of: folder.id) == ItemStatus(state: .partial(percent: 50), pin: .none))
+        #expect(try await store.status(of: folder.id) == ItemStatus(state: .partial(percent: 50)))
     }
 
     // MARK: Release
@@ -345,9 +324,8 @@ import Testing
     @Test func releaseFreesSpaceAtOnce() async throws {
         let store = try open()
         let file = try await importFiles(["a.jpg"], to: store)[0]
-        try await store.pin(file.id)
         try await store.release(file.id)
-        #expect(try await store.status(of: file.id) == ItemStatus(state: .inCloudOnly, pin: .none))
+        #expect(try await store.status(of: file.id) == ItemStatus(state: .inCloudOnly))
         #expect(try vault.names(in: "chunks").isEmpty)
         #expect(try await store.children(of: nil) == [file])
     }
@@ -376,7 +354,7 @@ import Testing
         try await loseChunks([0, 2, 4], of: file, in: store)
         #expect(try await store.status(of: file.id).state == .partial(percent: 40))
         #expect(try await store.contentToDownload().isEmpty)
-        try await store.pin(file.id)
+        try await store.setMode(.alwaysOffline, of: file.id)
         #expect(try await store.contentToDownload() == [file.id])
     }
 
@@ -392,7 +370,7 @@ import Testing
         #expect(try await states(of: files, in: store) == [.missing, .onlyOnThisDevice])
         #expect(try await store.status(of: folder.id).state == .missing)
         // It is not in iCloud, so there is nothing to download.
-        try await store.pin(folder.id)
+        try await store.setMode(.alwaysOffline, of: folder.id)
         #expect(try await store.contentToDownload().isEmpty)
     }
 
@@ -413,39 +391,39 @@ import Testing
         let store = try open()
         let files = try await importFiles(["a.jpg", "b.jpg"], to: store)
         _ = try await importFiles(["c.jpg"], to: store, uploaded: false, length: 100)
-        try await store.pin(files[0].id)
+        try await store.setMode(.alwaysOffline, of: files[0].id)
         let waiting = Int64(100 + ChunkCipher.overhead)
         #expect(
             try await store.usage()
                 == StorageUsage(
                     vaultBytes: Int64(2 * Self.length + 100), readableLocalBytes: Int64(2 * Self.length + 100),
                     localBytes: 2 * Self.sealedBytes + waiting,
-                    pinnedBytes: Self.sealedBytes, cacheBytes: Self.sealedBytes, waitingForUploadBytes: waiting))
+                    offlineBytes: Self.sealedBytes, cacheBytes: Self.sealedBytes, waitingForUploadBytes: waiting))
         try await store.moveToTrash(files[1].id)
         #expect(try await store.usage().vaultBytes == Int64(2 * Self.length + 100))
         try await store.release(files[1].id)
         #expect(try await store.usage().readableLocalBytes == Int64(Self.length + 100))
     }
 
-    @Test func pinsSurviveReopening() async throws {
+    @Test func modesSurviveReopening() async throws {
         let store = try open()
         let file = try await importFiles(["a.jpg"], to: store)[0]
         let before = try vault.query("SELECT * FROM outbox")
-        try await store.pin(file.id)
-        try await store.pin(file.id)
+        try await store.setMode(.alwaysOffline, of: file.id)
+        try await store.setMode(.alwaysOffline, of: file.id)
         #expect(try vault.query("SELECT * FROM outbox") == before)
         await store.close()
-        #expect(try await open().status(of: file.id).isPinned)
+        #expect(try await open().status(of: file.id).isKept)
     }
 
     @Test func unknownItemAndClosedVaultAreRefused() async throws {
         let store = try open()
         let folder = try await store.createFolder(named: "A", in: nil)
-        await #expect(throws: StorageError.itemNotFound) { try await store.pin(FileID()) }
+        await #expect(throws: StorageError.itemNotFound) { try await store.setMode(.alwaysOffline, of: FileID()) }
         await #expect(throws: StorageError.itemNotFound) { try await store.release(FileID()) }
         await #expect(throws: StorageError.itemNotFound) { try await store.status(of: FileID()) }
         await store.close()
-        await #expect(throws: StorageError.closed) { try await store.pin(folder.id) }
+        await #expect(throws: StorageError.closed) { try await store.setMode(.alwaysOffline, of: folder.id) }
         await #expect(throws: StorageError.closed) { try await store.release(folder.id) }
         await #expect(throws: StorageError.closed) { try await store.status(of: folder.id) }
         await #expect(throws: StorageError.closed) { try await store.usage() }

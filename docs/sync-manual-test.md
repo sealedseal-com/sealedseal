@@ -25,7 +25,7 @@ The texts of the app are given in English, with the Czech ones in brackets.
 | 5 | **iPhone:** play the 100 MB video and at once move to its end | It starts within a few seconds, also at the end |
 | 6 | **iPhone:** turn on **Keep on This Device** (Uchovávat v tomto zařízení) for the PDF, wait, turn on airplane mode and open it. Then try a photo you have not opened yet | The PDF opens, the photo says that it is not available offline |
 | 7 | **iPhone:** still offline, rename the PDF and move it into `Inner`. **Mac:** rename the folder `Test`. Turn airplane mode off | Within a minute both devices show all three changes |
-| 8 | **iPhone:** turn off **Keep on This Device** for the PDF, then open it again | First **In iCloud only**, then it opens |
+| 8 | **iPhone:** turn off **Keep on This Device** for the PDF, then use **Remove from This Device** (Odebrat z tohoto zařízení) and open it again | First it stays **On device**, then **In iCloud only**, then it opens |
 | 9 | **Both, at the same time:** rename the same photo, each differently | Both end with the same name, the later one |
 | 10 | **iPhone:** airplane mode on. **Mac:** move the text file to the trash and delete it permanently (Smazat natrvalo). **iPhone:** rename the same file, then airplane mode off | The file disappears from the iPhone and does not come back on the Mac |
 | 11 | **Mac:** import the 1 GB video. At about 30 % turn Wi-Fi off for 2 minutes | **Waiting for a connection** or **Offline** (Čeká se na připojení, Zařízení je offline), then it continues by itself |

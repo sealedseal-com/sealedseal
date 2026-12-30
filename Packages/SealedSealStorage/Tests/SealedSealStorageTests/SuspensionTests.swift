@@ -60,7 +60,7 @@ import Testing
         try FileManager.default.removeItem(at: vault.chunkURL(file, 0).deletingLastPathComponent())
         _ = try vault.query("UPDATE entries SET cloud_content = 1")
         _ = try vault.query("DELETE FROM outbox")
-        try await store.pin(id)
+        try await store.setMode(.alwaysOffline, of: id)
 
         let before = try await sync.suspensions
         try await lose(loss)

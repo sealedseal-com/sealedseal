@@ -42,7 +42,7 @@ struct DownloadCheck {
                 return result
             }
             try database.run("DELETE FROM chunks WHERE file_id = ? AND idx = ?", key)
-            // Not `.pinned`, because then a file that is not pinned would leave the queue at the next change of a pin.
+            // Not `.pinned`, because then a file that is not kept would leave the queue at the next change of a mode.
             try SyncStore.queueDownload(of: id, layout: layout, priority: .opened, in: database)
             return result
         }

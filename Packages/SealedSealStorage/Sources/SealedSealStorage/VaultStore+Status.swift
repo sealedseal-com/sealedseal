@@ -21,21 +21,12 @@ public enum ItemState: Sendable, Equatable {
     case inCloudOnly
 }
 
-/// Why an item is kept on this device. Pins do not count in the trash.
-public enum PinState: Sendable, Equatable {
-    case none
-    case own
-    /// By the nearest pinned folder it is in, also when it has its own pin.
-    case byFolder(FileID)
-    /// By `StorageConfiguration.keepEverythingLocal`.
-    case everything
-}
-
 public struct ItemStatus: Sendable, Equatable {
     public let state: ItemState
-    public let pin: PinState
-
-    public var isPinned: Bool { pin != .none }
+    public var mode = StorageMode.automatic
+    public var source = ModeSource.device
+    /// The content is downloaded and stays: always offline, or automatic with `StorageConfiguration.keepEverythingLocal`.
+    public var isKept = false
 
     public var isWaitingForUpload: Bool {
         switch state {
@@ -120,7 +111,7 @@ extension VaultStore {
         let isFolder = stored.entry.kind == .folder
         guard isFolder || stored.entry.layout != nil else { throw StorageError.itemNotFound }
 
-        let pin = Self.pinState(of: id, configuration, pins: try Self.pins(in: database), in: catalog)
+        let (mode, source) = try StorageModes(in: database).resolve(id, in: catalog)
         let items = isFolder ? catalog.descendants(of: id, includingTrash: false) : [stored]
         let files = items.filter { $0.entry.kind != .folder }
         let contents = try Self.localContents(in: database, of: files.lazy.map(\.entry.id))
@@ -153,7 +144,9 @@ extension VaultStore {
         }
         // What was removed from iCloud waits for the user, not for an upload.
         let isSynchronized = try Self.isSynchronized(database) && Self.lossState(in: database) != .lost
-        return ItemStatus(state: summary.state(isSynchronized: isSynchronized), pin: pin)
+        return ItemStatus(
+            state: summary.state(isSynchronized: isSynchronized), mode: mode, source: source,
+            isKept: Self.isKept(mode, configuration))
     }
 
     /// The files whose status is `missing`, by name. Without those in the trash.
@@ -194,14 +187,6 @@ extension VaultStore {
     public func chunkCounts(of id: FileID) throws -> (local: Int, total: Int) {
         guard let layout = try storedEntry(id).entry.layout else { throw StorageError.itemNotFound }
         return (try chunks.localIndexes(of: id).filter { $0 < layout.chunkCount }.count, layout.chunkCount)
-    }
-
-    private static func pinState(
-        of id: FileID, _ configuration: StorageConfiguration, pins: Set<FileID>, in catalog: CatalogIndex
-    ) -> PinState {
-        if configuration.keepEverythingLocal { return .everything }
-        if let folder = pinnedFolder(above: id, pins: pins, in: catalog) { return .byFolder(folder.id) }
-        return pins.contains(id) && !catalog.isInTrash(id) ? .own : .none
     }
 
     /// `cloud_content` of the records whose content is not complete in iCloud, by their names. Maybe also of other files.

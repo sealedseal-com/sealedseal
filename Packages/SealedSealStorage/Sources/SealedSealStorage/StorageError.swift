@@ -40,6 +40,4 @@ public enum StorageError: Error, Equatable {
     case notInCloudYet(files: Int)
     /// The file was confirmed by iCloud, but it has yet to be checked that this still holds.
     case cloudNotChecked
-    /// The item is kept on the device by this pinned folder.
-    case pinnedByFolder(FileID)
 }

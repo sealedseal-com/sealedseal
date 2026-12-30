@@ -38,7 +38,7 @@ private struct Devices {
     /// Holds the loads of the device until the gate opens, and returns once one of them waits.
     private func pinAndHoldLoads(of id: FileID, on phone: Device, _ gate: Gate) async throws {
         await cloud.setBeforeCall { call in if call.operation == .loadChunk { await gate.wait() } }
-        try await phone.vault.pin(id)
+        try await phone.vault.setMode(.alwaysOffline, of: id)
         await phone.engine.syncNow()
         while await !cloud.calls.contains(where: { $0.operation == .loadChunk }) { await Task.yield() }
     }
@@ -111,7 +111,7 @@ private struct Devices {
         }
         var reader: Task<Void, any Error>?
         if isPinned {
-            try await phone.vault.pin(file)
+            try await phone.vault.setMode(.alwaysOffline, of: file)
             await phone.engine.syncNow()
         } else {
             reader = Task { try await phone.engine.requestChunks([0], of: file, priority: .opened) }
@@ -203,7 +203,7 @@ private struct Devices {
         #expect(try await state(of: file, on: phone) == .inCloudOnly)
         let phoneGate = Gate()
         await cloud.setAfterCall { call in if call.operation == .loadChunk { await phoneGate.wait() } }
-        try await phone.vault.pin(file)
+        try await phone.vault.setMode(.alwaysOffline, of: file)
         await phone.engine.syncNow()
         while phone.engine.transfers[file] != 3 { await Task.yield() }
         #expect(try await state(of: file, on: phone) == .downloading(percent: 25))
