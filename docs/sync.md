@@ -50,6 +50,10 @@ Only then may the local copy be released, by the user or by the limit of the cac
 
 A device that downloaded the file has each chunk from iCloud, so it needs no confirmation of its own.
 
+Each answer of iCloud counts only when the account is still the one of the vault afterwards; when the device asks which chunks are there, also the zones must be the same. Otherwise nothing is stored and the next cycle finds out what changed. What was sent into another account in that moment is sent again after the return.
+
+When a chunk that is missing in iCloud is not on this device either, the device checks everything once more and marks the file as incomplete. Another device that has the file then completes it.
+
 The confirmation belongs to the account and the zones in which it arose:
 
 | What happened | What it does |
@@ -57,7 +61,9 @@ The confirmation belongs to the account and the zones in which it arose:
 | Offline | Nothing, confirmations stay valid |
 | Signed out, or another account | Nothing can be released until the files are checked again |
 | Another device marked a file with `content` = 0 | That file cannot be released here until it is checked again |
-| A zone disappeared or was made again | What was confirmed in it is no longer confirmed. Nothing is sent again without the user |
+| A zone disappeared | What was confirmed in it is no longer confirmed. Nothing is sent again without the user |
+| The zones were made again, because the user chose it on another device | The same, but nobody is asked: the device asks iCloud what it has and sends the rest |
+| The user moved the vault to another account | Nothing is confirmed there, everything on the device is sent |
 
 ## Conflicts
 
@@ -107,7 +113,7 @@ Not the names, types, folders, dates, thumbnails, content or the password. Entri
 
 Somebody who controls the data in iCloud can withhold or damage them, or return an older version. They cannot read them, exchange chunks or forge a deletion.
 
-When the account changes in the middle of an upload, a few sealed chunks may stay in the iCloud of the other account. Without the key they are worthless.
+When the account changes in the middle of an upload, a few sealed chunks and entries, or the header, may stay in the iCloud of the other account. Without the key they are worthless.
 
 ## How it is tested
 

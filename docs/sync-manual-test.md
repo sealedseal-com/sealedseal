@@ -1,6 +1,6 @@
 # Manual test of the sync
 
-For the owner: one Mac and one iPhone with real iCloud. It takes about an hour and a half of work, plus waiting for transfers. The automatic tests use an imitation of iCloud, so only this test shows that the real one behaves in the same way. Phase 3 is finished when all steps pass.
+For the owner: one Mac and one iPhone with real iCloud. It takes about two hours of work, plus waiting for transfers. The automatic tests use an imitation of iCloud, so only this test shows that the real one behaves in the same way. Phase 3 is finished when all steps pass.
 
 **Use only made-up files.** Nothing you would miss may be in the vault, and the originals stay outside it during the whole test.
 
@@ -47,9 +47,21 @@ Only with a test account, because it fills its storage.
 | 20 | While it is full: rename a photo on the Mac. Then delete permanently another photo | Note whether each of the two reaches the iPhone. The answer decides how the app treats a full storage |
 | 21 | Delete the large file from iCloud Drive, also from its Recently Deleted, and choose **Try Again** (Zkusit znovu) | The upload continues. Note how long after freeing the space it began |
 
+## Vault removed from iCloud and another account
+
+Only with a test account. Step 22 deletes the vault from iCloud, so start only after all the other steps, when both videos and the PDF are whole on the Mac.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| 22 | In the system settings of the Mac delete the data of SealedSeal from iCloud. Wait a minute with both apps open | Both say **Removed from iCloud** (Odstraněno z iCloudu). No file disappeared and nothing is uploaded |
+| 23 | **Mac:** in the settings of the sync choose **Upload Again** (Nahrát znovu) and confirm. Wait until it is **Synchronized**, then unlock the iPhone | The iPhone does not ask and synchronizes too. Files that were whole on neither device are listed as missing |
+| 24 | **iPhone:** open the PDF. **Mac:** remove one of the videos from the device and open it again | Both open |
+| 25 | With a second test account: sign the Mac in to it and start the app | **Another Apple Account** (Jiný účet Apple). Nothing is uploaded and no video can be removed from the device |
+| 26 | Choose **Use This Account Instead** (Použít tento účet), read the text and cancel. Sign in to the original account again | **Synchronized** again, without a new upload of the videos |
+
 ## At the end
 
 - Delete the made-up files permanently on one device and check that they are gone from the other one.
 - Send the notes and the version of the app. Before you share a screenshot, check that it shows no e-mail address and no recovery key.
 
-**Not tested here:** removing the vault from iCloud in the system settings and using another account, because their screens are not finished (#157), and the trash that empties itself after 30 days.
+**Not tested here:** a real move of the vault to another account and the trash that empties itself after 30 days.
