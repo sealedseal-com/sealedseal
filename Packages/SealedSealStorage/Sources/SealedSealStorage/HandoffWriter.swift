@@ -15,6 +15,7 @@ public final class HandoffWriter: Sendable {
     private let folder: HandoffFolder
     private let environment: StorageEnvironment
     private let availableMemory: @Sendable () -> Int?
+    /// Held also while a finished file is being shown to the app, so `close` cannot come between.
     private let key: Mutex<VaultKey?>
     private let session = Session(handleLock: nil)
 
@@ -36,8 +37,8 @@ public final class HandoffWriter: Sendable {
         key = Mutex(vaultKey)
     }
 
-    /// Drops the key and stops a running `write`, which then leaves nothing behind. Every later one throws
-    /// `StorageError.closed`.
+    /// Drops the key and stops a running `write`, which then leaves nothing behind. Only a file already being
+    /// shown to the app is finished, and `close` returns after that. Every later `write` throws `StorageError.closed`.
     public func close() {
         session.close()
         key.withLock { $0 = nil }
@@ -111,16 +112,19 @@ public final class HandoffWriter: Sendable {
         try fileSystem.flush(HandoffFolder.chunks(in: staging.directory))
         try fileSystem.flush(staging.directory)
         try Task.checkCancellation()
-        try session.check()
         let target = folder.ready.appending(path: recordName, directoryHint: .isDirectory)
-        try fileSystem.move(staging.directory, to: target)
-        do {
-            try fileSystem.flush(folder.ready)
-        } catch {
-            try? fileSystem.remove(target)
-            throw error
+        try key.withLock { key in
+            guard key != nil else { throw StorageError.closed }
+            try session.check()
+            try fileSystem.move(staging.directory, to: target)
+            do {
+                try fileSystem.flush(folder.ready)
+            } catch {
+                try? fileSystem.remove(target)
+                throw error
+            }
+            staging.unlock()
         }
-        staging.unlock()
     }
 
     /// Every new name is made durable, because the only copy of a file may soon be there.
