@@ -35,9 +35,7 @@ import Testing
 
     /// An unlocked vault that nobody has touched since. The timers never end during a test.
     private func withPhone(delay: Int = 0, _ body: @MainActor (Phone) async throws -> Void) async throws {
-        let name = "SealedSealTests-\(UUID().uuidString)"
-        defer { UserDefaults.standard.removePersistentDomain(forName: name) }
-        let defaults = try #require(UserDefaults(suiteName: name))
+        let defaults = MemoryDefaults()
         let service = InMemoryVaultService(password: Self.password)
         let model = AppModel(service: service)
         let clock = Clock()

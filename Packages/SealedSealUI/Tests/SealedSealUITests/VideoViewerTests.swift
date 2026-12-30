@@ -361,11 +361,9 @@ import VideoToolbox
         let video = try player(viewer)
 
         // The way from the player to the lock on the Mac, with made-up notifications and a made-up clock.
-        let name = "SealedSealTests-\(UUID().uuidString)"
-        defer { UserDefaults.standard.removePersistentDomain(forName: name) }
         let clock = Clock()
         let autoLock = AutoLock(
-            defaults: try #require(UserDefaults(suiteName: name)), minute: .seconds(60), now: { clock.read() },
+            defaults: MemoryDefaults(), minute: .seconds(60), now: { clock.read() },
             onExpire: { model.beginLocking() })
         model.autoLock = autoLock
         let center = NotificationCenter()

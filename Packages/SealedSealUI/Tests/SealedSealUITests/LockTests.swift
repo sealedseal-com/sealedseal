@@ -194,9 +194,7 @@ import AppKit
     }
 
     private func withDefaults(_ body: @MainActor (UserDefaults) async throws -> Void) async throws {
-        let name = "SealedSealTests-\(UUID().uuidString)"
-        defer { UserDefaults.standard.removePersistentDomain(forName: name) }
-        try await body(try #require(UserDefaults(suiteName: name)))
+        try await body(MemoryDefaults())
     }
 
     private func autoLock(_ defaults: UserDefaults, _ clock: Clock) -> AutoLock {

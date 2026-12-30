@@ -11,9 +11,10 @@ PROJECT := SealedSeal.xcodeproj
 
 .PHONY: test lint format generate build-macos build-ios package-macos clean
 
+# The build system is given because the default one of Xcode 26 does not compile asset catalogs, so pictures are missing.
 test:
 	@set -e; for p in $(TEST_PACKAGES); do \
-		echo "== $$p"; scripts/safetest.sh swift test --package-path $$p -j $(JOBS); \
+		echo "== $$p"; scripts/safetest.sh swift test --build-system swiftbuild --package-path $$p -j $(JOBS); \
 	done
 
 lint:

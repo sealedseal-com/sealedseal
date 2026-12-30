@@ -70,9 +70,7 @@ struct TouchRenderings {
         unlock.password = "made up password"
         await unlock.submit()
         await model.keys.checkRecoveryKey()
-        let name = "SealedSealTests-\(UUID().uuidString)"
-        defer { UserDefaults.standard.removePersistentDomain(forName: name) }
-        let defaults = try #require(UserDefaults(suiteName: name))
+        let defaults = MemoryDefaults()
         let lock = BackgroundLock(model: model, defaults: defaults)
         model.autoLock = AutoLock(defaults: defaults, onExpire: {})
         let view = RootView(model: model).environment(lock)
