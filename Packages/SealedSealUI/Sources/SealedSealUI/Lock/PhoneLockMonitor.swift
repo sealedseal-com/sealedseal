@@ -107,7 +107,7 @@ public final class PhoneLockMonitor: NSObject {
         window.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.alert.rawValue + 1)
         window.overrideUserInterfaceStyle = .dark
         window.backgroundColor = UIColor(Theme.Colors.background)
-        window.rootViewController = UIHostingController(rootView: CoverView())
+        window.rootViewController = UIHostingController(rootView: CoverView(model: model))
         window.isHidden = false
         cover = window
     }

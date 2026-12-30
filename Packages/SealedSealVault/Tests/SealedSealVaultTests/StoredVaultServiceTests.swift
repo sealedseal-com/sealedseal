@@ -40,10 +40,9 @@ struct FastHasher: PasswordHashing {
     private let place = TemporaryPlace()
 
     @Test func keepingEverythingIsRemembered() async throws {
-        nonisolated(unsafe) let defaults = MemoryDefaults()
+        let defaults = MemoryDefaults()
         func service() -> StoredVaultService {
-            StoredVaultService(
-                root: place.root, hasher: FastHasher(), defaults: defaults)
+            StoredVaultService(root: place.root, hasher: FastHasher(), defaults: defaults)
         }
         // Each one goes away before the next one, because it holds the folder.
         do {

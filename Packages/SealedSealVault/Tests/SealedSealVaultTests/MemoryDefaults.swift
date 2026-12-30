@@ -2,7 +2,7 @@ import Foundation
 
 /// Settings of one test, only in memory. Every real suite leaves a file in the Preferences folder, even after
 /// `removePersistentDomain`. The typed methods of `UserDefaults` that the app uses are all here.
-final class MemoryDefaults: UserDefaults {
+final class MemoryDefaults: UserDefaults, @unchecked Sendable {
     private let lock = NSLock()
     private nonisolated(unsafe) var values: [String: Any] = [:]
 

@@ -15,10 +15,9 @@ struct TestDevice: Sendable {
     let isMac: Bool
     private(set) var service: StoredVaultService
 
-    // It has a lock of its own, but `UserDefaults` must not be declared as `Sendable`.
-    private nonisolated(unsafe) let defaults: MemoryDefaults
+    private let defaults: MemoryDefaults
 
-    /// `defaults` are the settings, for a test that changes them before.
+    /// `defaults` is for a test that changes the settings.
     init(
         _ cloud: FakeCloud, account: String? = FakeCloud.defaultAccount, isMac: Bool = true,
         defaults: MemoryDefaults = MemoryDefaults()
@@ -32,8 +31,7 @@ struct TestDevice: Sendable {
     private static func service(
         at place: TemporaryPlace, _ cloud: FakeDevice, isMac: Bool, defaults: MemoryDefaults
     ) -> StoredVaultService {
-        nonisolated(unsafe) let defaults = defaults
-        return StoredVaultService(
+        StoredVaultService(
             root: place.root, hasher: FastHasher(), configuration: nil, cloud: cloud, isMac: isMac,
             defaults: defaults)
     }

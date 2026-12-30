@@ -10,7 +10,7 @@ enum FormPicture {
 /// A screen with one centered column: setup, recovery key and unlocking.
 struct FormScreen<Content: View>: View {
     let picture: FormPicture
-    let title: LocalizedStringResource
+    let title: Text
     let text: LocalizedStringResource?
     @ViewBuilder let content: Content
     @Environment(\.isTouch) private var isTouch
@@ -20,8 +20,15 @@ struct FormScreen<Content: View>: View {
         @ViewBuilder content: () -> Content
     ) {
         self.picture = picture
-        self.title = title
+        self.title = Text(title)
         self.text = text
+        self.content = content()
+    }
+
+    init(picture: FormPicture, title: Text, @ViewBuilder content: () -> Content) {
+        self.picture = picture
+        self.title = title
+        text = nil
         self.content = content()
     }
 
@@ -85,7 +92,7 @@ struct FormScreen<Content: View>: View {
     private var form: some View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 6) {
-                Text(title).font(Theme.Fonts.title).accessibilityAddTraits(.isHeader)
+                title.font(Theme.Fonts.title).accessibilityAddTraits(.isHeader)
                 if let text { Text(text).foregroundStyle(Theme.Colors.textSecondary) }
             }
             content
@@ -186,6 +193,7 @@ struct SubmitButton: View {
     var icon: String?
     let isWorking: Bool
     let isEnabled: Bool
+    var isDefault = true
     let action: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -205,7 +213,7 @@ struct SubmitButton: View {
             .frame(maxWidth: .infinity)
         }
         .buttonStyle(.themePrimary)
-        .keyboardShortcut(.defaultAction)
+        .keyboardShortcut(isDefault ? .defaultAction : nil)
         .disabled(!isEnabled)
     }
 }
