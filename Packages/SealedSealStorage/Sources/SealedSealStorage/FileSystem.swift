@@ -13,6 +13,11 @@ protocol FileSystem: Sendable {
     func flush(_ directory: URL) throws
     /// Moves an item in one step. An existing target is an error and stays unchanged.
     func move(_ source: URL, to target: URL) throws
+    /// Makes a copy of a file that shares its data on the drive. Returns `false` and creates nothing when the two places
+    /// cannot share data. An existing target is an error.
+    func clone(_ file: URL, to target: URL) throws -> Bool
+    /// Copies the bytes of a file, durable as those of `write`. An existing target is an error.
+    func copy(_ file: URL, to target: URL) throws
     /// Removes an item with everything in it; a missing item is not an error.
     func remove(_ url: URL) throws
     func read(_ url: URL) throws -> Data
@@ -66,6 +71,24 @@ struct PosixFileSystem: FileSystem {
     func move(_ source: URL, to target: URL) throws {
         // Plain `rename` would replace an existing file or empty directory.
         _ = try Self.check { renamex_np(source.path, target.path, UInt32(RENAME_EXCL)) }
+    }
+
+    func clone(_ file: URL, to target: URL) throws -> Bool {
+        guard clonefile(file.path, target.path, UInt32(CLONE_NOFOLLOW)) != 0 else { return true }
+        let code = errno
+        guard code == ENOTSUP || code == EXDEV else { throw StorageError(errno: code) }
+        return false
+    }
+
+    func copy(_ file: URL, to target: URL) throws {
+        let flags = copyfile_flags_t(COPYFILE_DATA | COPYFILE_EXCL | COPYFILE_NOFOLLOW)
+        guard copyfile(file.path, target.path, nil, flags) == 0 else {
+            let code = errno
+            // A file that was there before must stay.
+            if code != EEXIST { unlink(target.path) }
+            throw StorageError(errno: code)
+        }
+        try sync(target)
     }
 
     func remove(_ url: URL) throws {

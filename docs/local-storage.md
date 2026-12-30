@@ -21,7 +21,7 @@ The directory is excluded from device backups. Files and directories the storage
 
 ## Handoff from the share extension
 
-The share extension never opens the vault. `HandoffWriter` seals a file under the same formats and with the key of the vault, and leaves it in a directory shared by the app and the extension, from which the app will take it over. So far only the writing exists; neither the extension nor the app uses it yet.
+The share extension never opens the vault. `HandoffWriter` seals a file under the same formats and with the key of the vault, and leaves it in a directory shared by the app and the extension, from which `VaultStore.takeOverHandoff` takes it over. Neither the extension nor the app uses it yet.
 
 | Path | Content |
 | --- | --- |
@@ -33,6 +33,16 @@ The name of the directory is the record name of the sealed entry, which has no p
 `HandoffWriter.write` reads and checks the source in the same way as an import, steps 1 to 7 below, with the same code (`SourceSealer`). Then it flushes the chunks and the entry, moves the directory from `staging` to `ready` in one step and flushes that too. Only then does it report success. After an error, a cancellation or `close` nothing stays; after a killed process there is only a directory in `staging` that nobody locks. If the process is killed right after the move, the file is whole and ready although nobody was told.
 
 An extension may use much less memory than an app. When the free memory is lower than an estimate for the thumbnail and 48 MB for the rest, the file is stored without a thumbnail. The estimate is 1 byte for each pixel of a HEIC photo, 4 bytes for a JPEG and 64 MB for a video or a PDF.
+
+`VaultStore.takeOverHandoff` looks only into the directory of its own vault and does this for each file in `ready`:
+
+1. The entry is opened. A directory without one is what was left of a file taken over earlier, and is removed. So is a file that the vault already has or has deleted permanently.
+2. The entry must be a file in the root with a valid name and a kind that matches it, and exactly the chunks of its layout must be there with exactly their sizes. The content itself is not decrypted; a damaged chunk is found when it is read, as in any other file. A thumbnail that cannot be opened is left out.
+3. The chunks are cloned into a locked staging directory of the vault, which takes no space. Where the drive cannot share data, they are copied after a check of the free space. They are never moved: until the commit the handoff may be the only copy.
+4. The rest is the end of an import, steps 8 and 9 below, with the same rows: a new record name, a free name in the root and the changes to send. The date of import is the time of taking over.
+5. After the commit the entry of the handoff is removed first, then the rest. When this is interrupted, the next call finishes it.
+
+A file that is damaged, comes from a newer version of the app or does not fit stays where it is and is reported; the others are taken over. At the start, directories in `staging` that nobody locks and that were last changed more than an hour ago are removed. The hour protects a directory that the extension has just created and not locked yet.
 
 ## Database
 

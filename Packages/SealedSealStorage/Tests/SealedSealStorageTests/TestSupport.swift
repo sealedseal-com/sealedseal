@@ -11,7 +11,7 @@ final class TemporaryDirectory: Sendable {
     let url: URL
 
     init() throws {
-        url = FileManager.default.temporaryDirectory.appending(path: "SealedSealStorageTests-\(UUID().uuidString)")
+        url = FileManager.default.testDirectory.appending(path: "SealedSealStorageTests-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     }
 

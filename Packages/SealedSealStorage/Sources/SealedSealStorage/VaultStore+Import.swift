@@ -81,7 +81,7 @@ extension VaultStore {
 
     /// Makes the sealed file part of the vault in one transaction. The files are in place before the rows that refer
     /// to them are committed.
-    private func store(_ prepared: PreparedImport, into parent: FileID?) throws -> CatalogEntry {
+    func store(_ prepared: PreparedImport, into parent: FileID?) throws -> CatalogEntry {
         try Task.checkCancellation()
         // The folder may have been moved to the trash while the source was being read.
         try checkParent(parent)

@@ -13,7 +13,7 @@ private func pattern(_ range: Range<Int>) -> Data {
 }
 
 private func withTemporaryFile<T>(_ content: Data, _ body: (URL) throws -> T) throws -> T {
-    let url = FileManager.default.temporaryDirectory.appending(path: "sealedseal-test-\(UUID().uuidString)")
+    let url = FileManager.default.testDirectory.appending(path: "sealedseal-test-\(UUID().uuidString)")
     try content.write(to: url)
     defer { try? FileManager.default.removeItem(at: url) }
     return try body(url)

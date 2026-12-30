@@ -221,7 +221,7 @@ import Testing
 
     @Test func exportWritesFileAndReportsFailure() async throws {
         let fixture = try await makeFixture()
-        let target = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).pdf")
+        let target = FileManager.default.testDirectory.appending(path: "\(UUID().uuidString).pdf")
         defer { try? FileManager.default.removeItem(at: target) }
         await fixture.browser.export(fixture.lease, to: target)
         #expect(try Data(contentsOf: target) == Data(count: 10))
