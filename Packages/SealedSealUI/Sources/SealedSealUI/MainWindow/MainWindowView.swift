@@ -83,7 +83,22 @@ struct MainWindowView: View {
         .alert(
             Text(.mainWindow("Something went wrong")),
             isPresented: Binding(
-                get: { prompt == nil && model.importOutcome == nil && model.problem != nil },
+                get: { prompt == nil && model.importOutcome == nil && model.notImportedCount > 0 },
+                set: { if !$0 { model.notImportedCount = 0 } }),
+            presenting: model.notImportedCount
+        ) { _ in
+            Button(.common("OK")) { model.notImportedCount = 0 }
+        } message: { count in
+            Text(
+                .mainWindow(
+                    "The import stopped in the background. \(count) files were not imported. Import them again."))
+        }
+        .alert(
+            Text(.mainWindow("Something went wrong")),
+            isPresented: Binding(
+                get: {
+                    prompt == nil && model.importOutcome == nil && model.notImportedCount == 0 && model.problem != nil
+                },
                 set: { if !$0 { model.problem = nil } }),
             presenting: model.problem
         ) { _ in

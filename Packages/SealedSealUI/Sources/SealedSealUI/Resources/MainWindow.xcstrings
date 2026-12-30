@@ -1,6 +1,52 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "The import stopped in the background. %lld files were not imported. Import them again." : {
+      "localizations" : {
+        "cs" : {
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Vkládání se na pozadí zastavilo. Nevložily se %lld soubory. Vložte je znovu."
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Vkládání se na pozadí zastavilo. Nevložil se %lld soubor. Vložte ho znovu."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Vkládání se na pozadí zastavilo. Nevložilo se %lld souborů. Vložte je znovu."
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "The import stopped in the background. %lld file was not imported. Import it again."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "The import stopped in the background. %lld files were not imported. Import them again."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%@ of %@" : {
       "localizations" : {
         "cs" : {

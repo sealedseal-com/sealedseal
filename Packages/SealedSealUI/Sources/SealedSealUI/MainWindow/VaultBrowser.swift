@@ -52,6 +52,9 @@ public final class VaultBrowser {
     public private(set) var cursor: FileID?
     public private(set) var isLocked = false
     public var problem: BrowserProblem?
+    /// Files of an import that stopped in the background before a lock hid their list. Not a `problem`, which another
+    /// error may replace before the user has read it; only the user's confirmation sets it to zero.
+    var notImportedCount = 0
 
     public internal(set) var importProgress: ImportProgress?
     /// The finished import waiting for the user's decision about the originals.
@@ -69,6 +72,9 @@ public final class VaultBrowser {
     /// The app ran out of time in the background, so the rest of the running import is only reported.
     @ObservationIgnored var isImportInterrupted = false
     @ObservationIgnored var backgroundImport: BackgroundImport?
+    /// Gets, after a lock, the number of files that were not imported and that the user has not been told about. It may
+    /// be called more than once.
+    @ObservationIgnored var onUnreportedFiles: (Int) -> Void = { _ in }
     /// Empty while the import uses no file.
     @ObservationIgnored let filesInUse = DispatchGroup()
 
@@ -295,12 +301,14 @@ public final class VaultBrowser {
     /// Drops everything readable for good.
     func close() {
         isLocked = true
+        onUnreportedFiles(unreportedFileCount)
         loadNumber += 1
         currentImport?.cancel()
         importQueue = []
         importProgress = nil
         importOutcome = nil
         problem = nil
+        notImportedCount = 0
         folders = []
         items = []
         usage = nil
