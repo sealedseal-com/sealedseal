@@ -17,12 +17,16 @@ struct TouchRenderings {
         let name: String
         let size: CGSize
         let isNarrow: Bool
+        var isLow = false
     }
 
     private static let screens = [
         Screen(name: "iphone", size: CGSize(width: 300, height: 640), isNarrow: true),
         Screen(name: "large-text", size: CGSize(width: 130, height: 640), isNarrow: true),
         Screen(name: "ipad", size: CGSize(width: 820, height: 1000), isNarrow: false),
+        // The smallest iPhone, 667 × 375, once with the lower height and once with the real size.
+        Screen(name: "landscape-small", size: CGSize(width: 520, height: 300), isNarrow: true, isLow: true),
+        Screen(name: "landscape", size: CGSize(width: 667, height: 375), isNarrow: true, isLow: true),
     ]
 
     private func render(_ view: some View, named name: String) async throws {
@@ -30,6 +34,7 @@ struct TouchRenderings {
             try await OffscreenRenderer.render(
                 view.environment(\.isTouch, true).environment(\.isNarrow, screen.isNarrow)
                     .environment(\.horizontalSizeClass, screen.isNarrow ? .compact : .regular)
+                    .environment(\.verticalSizeClass, screen.isLow ? .compact : .regular)
                     .environment(\.dynamicTypeSize, screen.name == "large-text" ? .accessibility5 : .large),
                 named: "\(screen.name)-\(name)", size: screen.size, languages: ["cs"])
         }
@@ -164,7 +169,8 @@ struct TouchRenderings {
                     service: service, entry: entry, folderItems: browser.items, folderName: "Dokumenty", onClose: {},
                     onLocked: {})
                 try await OffscreenRenderer.render(
-                    ViewerView(model: viewer).environment(\.isTouch, true).environment(\.isNarrow, screen.isNarrow),
+                    ViewerView(model: viewer).environment(\.isTouch, true).environment(\.isNarrow, screen.isNarrow)
+                        .environment(\.verticalSizeClass, screen.isLow ? .compact : .regular),
                     named: "\(screen.name)-viewer-\(entry.kind)", size: screen.size, languages: ["cs"]
                 ) {
                     switch viewer.content {

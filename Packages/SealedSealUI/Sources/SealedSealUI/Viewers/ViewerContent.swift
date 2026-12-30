@@ -26,9 +26,18 @@ public enum ViewerProblem: Error, Equatable, Sendable {
     var canTryAgain: Bool { self == .notPlayable }
 }
 
+/// A decoded photo, possibly with fewer pixels than the file has.
+struct DecodedPhoto {
+    let image: CGImage
+    /// The pixels of the photo at its best, so that a better image can replace a smaller one without a jump.
+    let size: CGSize
+
+    var isAtItsBest: Bool { CGFloat(image.width) >= size.width }
+}
+
 /// Content decoded in memory. Unchecked, because the document is made outside the main actor and only handed over.
 enum DecodedContent: @unchecked Sendable {
-    case photo(CGImage)
+    case photo(DecodedPhoto)
     case pdf(PDFDocument)
     case text(String)
     /// Decrypted only during playback.
@@ -37,11 +46,21 @@ enum DecodedContent: @unchecked Sendable {
     /// Everything except a video is in memory at once, so a file that would exhaust it is refused.
     static let maximumSize: Int64 = 1 << 30
     static let maximumTextSize: Int64 = 64 << 20
+    /// Limits of a photo decoded ahead: about the pixels of a display, so that a phone has memory for all of them.
+    static let maximumNeighborSize: Int64 = 64 << 20
+    static let maximumNeighborSide = 3000.0
+
+    /// A photo next to the open one.
+    static func neighbor(_ id: FileID, from service: any VaultService) async throws -> DecodedContent {
+        let data = try await service.openContent(id).readAll(limit: maximumNeighborSize)
+        try Task.checkCancellation()
+        return .photo(try PhotoDecoder.photo(data, maximumSide: maximumNeighborSide))
+    }
 
     static func load(_ entry: CatalogEntry, from service: any VaultService) async throws -> DecodedContent {
         let reader = try await service.openContent(entry.id)
         switch entry.kind {
-        case .photo: return .photo(try PhotoDecoder.decode(await reader.readAll(limit: maximumSize)))
+        case .photo: return .photo(try PhotoDecoder.photo(await reader.readAll(limit: maximumSize)))
         case .pdf:
             guard let document = ProtectedPDFDocument(data: try await reader.readAll(limit: maximumSize)) else {
                 throw ViewerProblem.unreadable
@@ -83,8 +102,12 @@ enum PhotoDecoder {
     static let maximumPixels = 100_000_000.0
     static let maximumSide = 16_384.0
 
+    static func decode(_ data: Data, maximumSide: Double) throws -> CGImage {
+        try photo(data, maximumSide: maximumSide).image
+    }
+
     /// Decodes the whole photo right away, upright according to its metadata.
-    static func decode(_ data: Data, maximumSide: Double = Self.maximumSide) throws -> CGImage {
+    static func photo(_ data: Data, maximumSide: Double = Self.maximumSide) throws -> DecodedPhoto {
         let options = [kCGImageSourceShouldCache: false] as CFDictionary
         guard let source = CGImageSourceCreateWithData(data as CFData, options) else { throw ViewerProblem.unreadable }
         // Not the first image for every HEIC file.
@@ -94,17 +117,20 @@ enum PhotoDecoder {
             let height = properties[kCGImagePropertyPixelHeight] as? Double, width > 0, height > 0
         else { throw ViewerProblem.unreadable }
         let side = max(width, height)
-        let scale = min(1, (maximumPixels / (width * height)).squareRoot(), maximumSide / side)
+        let best = side * min(1, (maximumPixels / (width * height)).squareRoot(), Self.maximumSide / side)
         let decoding: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceShouldCacheImmediately: true,
-            kCGImageSourceThumbnailMaxPixelSize: Int((side * scale).rounded(.down)),
+            kCGImageSourceThumbnailMaxPixelSize: Int(min(best, maximumSide).rounded(.down)),
         ]
         guard let image = CGImageSourceCreateThumbnailAtIndex(source, index, decoding as CFDictionary) else {
             throw ViewerProblem.unreadable
         }
-        return image
+        let factor = max(1, best.rounded(.down) / Double(max(image.width, image.height)))
+        let size = CGSize(
+            width: (Double(image.width) * factor).rounded(), height: (Double(image.height) * factor).rounded())
+        return DecodedPhoto(image: image, size: size)
     }
 }
 

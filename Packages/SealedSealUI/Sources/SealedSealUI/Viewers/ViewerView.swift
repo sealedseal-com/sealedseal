@@ -14,17 +14,30 @@ public struct ViewerView: View {
     }
 
     public var body: some View {
-        VStack(spacing: 0) {
-            if !model.isFullScreen {
-                header
-                Theme.Colors.rowSeparator.frame(height: 1)
+        Group {
+            if isTouch, model.entry.kind == .photo {
+                TouchPhotoView(model: model) { header }
+            } else {
+                VStack(spacing: 0) {
+                    if !model.isFullScreen {
+                        header
+                        Theme.Colors.rowSeparator.frame(height: 1)
+                    }
+                    content.frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             }
-            content.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .font(Theme.Fonts.body)
         .foregroundStyle(Theme.Colors.textPrimary)
         .background(Theme.Colors.player)
-        .task { await model.load() }
+        #if !os(macOS)
+        .statusBarHidden(model.isFullScreen)
+        .persistentSystemOverlays(model.isFullScreen ? .hidden : .automatic)
+        #endif
+        .task {
+            model.preparesNeighbors = isTouch
+            await model.load()
+        }
         .alert(
             Text(.mainWindow("Something went wrong")),
             isPresented: Binding(get: { model.refusal != nil }, set: { if !$0 { model.refusal = nil } }),
@@ -117,20 +130,18 @@ public struct ViewerView: View {
         case .closed: Color.clear
         case .failed(let problem):
             VStack(spacing: 12) {
-                Image(systemName: "exclamationmark.triangle").font(.system(size: 28))
-                Text(problem.message).multilineTextAlignment(.center)
+                ProblemMessage(problem: problem)
                 if problem.canTryAgain {
                     Button(.common("Try Again")) { Task { await model.load() } }.buttonStyle(.themeSecondary)
                 }
             }
-            .foregroundStyle(Theme.Colors.textSecondary)
             .padding(40)
             // Paging has to work past a damaged photo.
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if model.photoCount > 1 { ControlBar(entry: model.entry) { PhotoPaging(model: model) } }
             }
-        case .photo(let image): PhotoView(model: model, image: image)
+        case .photo(let photo): PhotoView(model: model, photo: photo)
         case .pdf(let pdf):
             VStack(spacing: 0) {
                 PDFDocumentView(model: pdf)
@@ -145,6 +156,18 @@ public struct ViewerView: View {
                 ControlBar(entry: model.entry) { EmptyView() }
             }
         }
+    }
+}
+
+struct ProblemMessage: View {
+    let problem: ViewerProblem
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "exclamationmark.triangle").font(.system(size: 28))
+            Text(problem.message).multilineTextAlignment(.center)
+        }
+        .foregroundStyle(Theme.Colors.textSecondary)
     }
 }
 
@@ -168,10 +191,16 @@ private struct FileInfo: View {
 }
 
 /// The part below the content.
-private struct ControlBar<Controls: View>: View {
+struct ControlBar<Controls: View>: View {
     let entry: CatalogEntry
     @ViewBuilder let controls: Controls
-    @Environment(\.isNarrow) private var isNarrow
+    @Environment(\.isNarrow) private var isNarrowWindow
+    @Environment(\.isTouch) private var isTouch
+    @Environment(\.verticalSizeClass) private var heightClass
+
+    /// iPhone in landscape: there is width for one row, and more rows would take the height of the content.
+    private var isLow: Bool { isTouch && heightClass == .compact }
+    private var isNarrow: Bool { isNarrowWindow && !isLow }
 
     var body: some View {
         Group {
@@ -183,7 +212,15 @@ private struct ControlBar<Controls: View>: View {
                 .padding(.vertical, 8)
             } else {
                 HStack(spacing: 12) {
-                    FileInfo(entry: entry)
+                    if isTouch {
+                        // The controls of a document leave no room for it on iPhone in landscape.
+                        ViewThatFits(in: .horizontal) {
+                            FileInfo(entry: entry).fixedSize()
+                            Color.clear.frame(width: 0, height: 0)
+                        }
+                    } else {
+                        FileInfo(entry: entry)
+                    }
                     Spacer(minLength: 0)
                     controls
                 }
@@ -192,6 +229,8 @@ private struct ControlBar<Controls: View>: View {
         .padding(.horizontal, isNarrow ? 12 : 20)
         .frame(maxWidth: .infinity, minHeight: 60)
         .background(Theme.Colors.player)
+        .environment(\.isNarrow, isNarrow)
+        .dynamicTypeSize(...(isLow ? DynamicTypeSize.xxLarge : .accessibility5))
     }
 }
 
@@ -248,58 +287,87 @@ private struct PositionText: View {
 
 private struct PhotoView: View {
     let model: ViewerModel
-    let image: CGImage
+    let photo: DecodedPhoto
     @State private var window = CGSize(width: 1, height: 1)
-    @State private var pinchStart: CGFloat?
     @Environment(\.displayScale) private var displayScale
 
-    private var size: CGSize { CGSize(width: image.width, height: image.height) }
-    private var fit: CGFloat { PhotoZoom.fit(size, in: window) }
-
     var body: some View {
-        let scale = model.zoom.scale(fit: fit)
         VStack(spacing: 0) {
-            ScrollView([.horizontal, .vertical]) {
-                Image(decorative: image, scale: 1)
-                    .resizable()
-                    .interpolation(.high)
-                    .frame(width: size.width * scale, height: size.height * scale)
-                    .frame(minWidth: window.width, minHeight: window.height)
-                    .accessibilityElement()
-                    .accessibilityLabel(Text(verbatim: model.entry.name))
-                    .accessibilityAddTraits(.isImage)
-            }
-            .defaultScrollAnchor(.center)
-            .scrollBounceBehavior(.basedOnSize, axes: [.horizontal, .vertical])
-            .onGeometryChange(for: CGSize.self) {
-                $0.size
-            } action: {
-                window = $0
-            }
-            .gesture(
-                MagnifyGesture()
-                    .onChanged { value in
-                        let start = pinchStart ?? scale
-                        pinchStart = start
-                        model.zoom.set(start * value.magnification, fit: fit, displayScale: displayScale)
-                    }
-                    .onEnded { _ in pinchStart = nil }
-            )
-            .onTapGesture(count: 2) {
-                model.zoom.toggleActualPixels(displayScale: displayScale)
-            }
+            PhotoCanvas(model: model, photo: photo, window: window)
+                .onGeometryChange(for: CGSize.self) {
+                    $0.size
+                } action: {
+                    window = $0
+                }
+                .onTapGesture(count: 2) {
+                    model.zoom.toggleActualPixels(displayScale: displayScale)
+                }
             ControlBar(entry: model.entry) {
-                ZoomButtons(
-                    zoomOut: { model.zoom.change(by: 1 / PhotoZoom.step, fit: fit, displayScale: displayScale) },
-                    fit: { model.zoom.reset() },
-                    zoomIn: { model.zoom.change(by: PhotoZoom.step, fit: fit, displayScale: displayScale) })
+                PhotoZoomButtons(
+                    model: model, fit: PhotoZoom.fit(photo.size, in: window), displayScale: displayScale)
                 if model.photoCount > 1 { PhotoPaging(model: model) }
             }
         }
     }
 }
 
-private struct PhotoPaging: View {
+/// The photo itself, which can be zoomed and moved.
+struct PhotoCanvas: View {
+    let model: ViewerModel
+    let photo: DecodedPhoto
+    let window: CGSize
+    var onPinch: (Bool) -> Void = { _ in }
+    @State private var pinchStart: CGFloat?
+    /// Resets also when the system takes the touches away.
+    @GestureState private var isPinching = false
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        let fit = PhotoZoom.fit(photo.size, in: window)
+        let scale = model.zoom.scale(fit: fit)
+        ScrollView([.horizontal, .vertical]) {
+            Image(decorative: photo.image, scale: 1)
+                .resizable()
+                .interpolation(.high)
+                .frame(width: photo.size.width * scale, height: photo.size.height * scale)
+                .frame(minWidth: window.width, minHeight: window.height)
+                .accessibilityElement()
+                .accessibilityLabel(Text(verbatim: model.entry.name))
+                .accessibilityAddTraits(.isImage)
+                .modifier(PhotoActions(model: model))
+        }
+        .defaultScrollAnchor(.center)
+        .scrollBounceBehavior(.basedOnSize, axes: [.horizontal, .vertical])
+        .gesture(
+            MagnifyGesture()
+                .updating($isPinching) { _, isPinching, _ in isPinching = true }
+                .onChanged { value in
+                    let start = pinchStart ?? scale
+                    pinchStart = start
+                    model.zoom.set(start * value.magnification, fit: fit, displayScale: displayScale)
+                }
+        )
+        .onChange(of: isPinching) {
+            if !isPinching { pinchStart = nil }
+            onPinch(isPinching)
+        }
+    }
+}
+
+struct PhotoZoomButtons: View {
+    let model: ViewerModel
+    let fit: CGFloat
+    let displayScale: CGFloat
+
+    var body: some View {
+        ZoomButtons(
+            zoomOut: { model.zoom.change(by: 1 / PhotoZoom.step, fit: fit, displayScale: displayScale) },
+            fit: { model.zoom.reset() },
+            zoomIn: { model.zoom.change(by: PhotoZoom.step, fit: fit, displayScale: displayScale) })
+    }
+}
+
+struct PhotoPaging: View {
     let model: ViewerModel
 
     var body: some View {
@@ -340,7 +408,8 @@ private struct PDFControls: View {
         } else {
             search
             zoom
-            pages
+            // On iPhone in landscape the field gives way first.
+            pages.layoutPriority(1)
         }
     }
 
@@ -361,7 +430,8 @@ private struct PDFControls: View {
             text: $model.query, prompt: .viewers("Search in Document"), focus: searchFocus
         ) { model.search() }
         .padding(.horizontal, 10)
-        .frame(width: isNarrow ? nil : 200, height: isTouch ? Theme.Metrics.controlHeight : 32)
+        .frame(minWidth: isTouch || isNarrow ? nil : 200, maxWidth: isNarrow ? nil : 200)
+        .frame(height: isTouch ? Theme.Metrics.controlHeight : 32)
         .background(Theme.Colors.control, in: RoundedRectangle(cornerRadius: Theme.Metrics.controlRadius))
         .background {
             Button("") { searchFocus.take() }.keyboardShortcut("f").opacity(0).accessibilityHidden(true)

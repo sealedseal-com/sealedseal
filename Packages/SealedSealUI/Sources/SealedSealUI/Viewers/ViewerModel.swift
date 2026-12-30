@@ -8,7 +8,7 @@ import SealedSealCore
 public final class ViewerModel {
     enum Content {
         case loading
-        case photo(CGImage)
+        case photo(DecodedPhoto)
         case pdf(PDFViewerModel)
         case text(String)
         case video(VideoPlayerModel)
@@ -28,6 +28,15 @@ public final class ViewerModel {
     private(set) var modeChoice: ModeChoice?
     /// Why the content could not be removed from this device.
     var refusal: VaultError?
+
+    var photo: DecodedPhoto? {
+        if case .photo(let photo) = content { photo } else { nil }
+    }
+    /// Photos decoded ahead for swiping: at most one on each side, and the open one if it was a neighbour before.
+    private(set) var prepared: [FileID: DecodedPhoto] = [:]
+    /// Only iPhone and iPad have swiping.
+    @ObservationIgnored var preparesNeighbors = false
+    @ObservationIgnored private(set) var preparing: Task<Void, Never>?
 
     let folderName: String?
     @ObservationIgnored private let photos: [CatalogEntry]
@@ -67,20 +76,34 @@ public final class ViewerModel {
 
     /// Reads and decodes the current file. A newer load or `close()` replaces a running one.
     public func load() async {
-        if case .closed = content { return }
+        if isClosed { return }
         loading?.cancel()
+        preparing?.cancel()
         loadNumber += 1
         let number = loadNumber
-        content = .loading
+        let kept = [entry.id] + neighbors
+        prepared = prepared.filter { kept.contains($0.key) }
+        let ready = prepared[entry.id]
+        content = ready.map { .photo($0) } ?? .loading
         (status, modeChoice, refusal) = (nil, nil, nil)
         zoom = PhotoZoom()
+        if ready?.isAtItsBest != true {
+            guard await read(number) else { return }
+        }
+        // An error closes the viewer, except for a photo.
+        if preparesNeighbors, number == loadNumber { preparing = Task { await prepareNeighbors(number) } }
+        await refresh()
+    }
+
+    /// Returns `false` when something newer replaced it.
+    private func read(_ number: Int) async -> Bool {
         let task = Task { [entry, service] in try await DecodedContent.load(entry, from: service) }
         loading = task
         let result = await task.result
-        guard number == loadNumber else { return }
+        guard number == loadNumber else { return false }
         loading = nil
         switch result {
-        case .success(.photo(let image)): content = .photo(image)
+        case .success(.photo(let photo)): content = .photo(photo)
         case .success(.pdf(let document)): content = .pdf(PDFViewerModel(document: document))
         case .success(.text(let text)): content = .text(text)
         case .success(.video(let reader)):
@@ -91,7 +114,19 @@ public final class ViewerModel {
                 })
         case .failure(let error): fail(error)
         }
-        await refresh()
+        return true
+    }
+
+    /// Only photos that are on this device: nothing is downloaded for a swipe that may never come.
+    private func prepareNeighbors(_ number: Int) async {
+        for id in neighbors where prepared[id] == nil {
+            guard let status = try? await service.status(of: id), status.state.isWholeOnDevice else { continue }
+            guard number == loadNumber else { return }
+            // A photo that cannot be prepared says why when it is opened.
+            let result = try? await DecodedContent.neighbor(id, from: service)
+            guard number == loadNumber else { return }
+            if case .photo(let photo) = result { prepared[id] = photo }
+        }
     }
 
     /// Asks whether the file still exists and where its content is. Called also after a change from another device.
@@ -117,9 +152,11 @@ public final class ViewerModel {
         }
     }
 
-    private func isShowing(_ id: FileID) -> Bool {
-        if case .closed = content { false } else { entry.id == id }
+    private var isClosed: Bool {
+        if case .closed = content { true } else { false }
     }
+
+    private func isShowing(_ id: FileID) -> Bool { !isClosed && entry.id == id }
 
     func setMode(_ mode: StorageMode) async {
         await change { [service] id in try await service.setMode(mode, of: id) }
@@ -141,9 +178,11 @@ public final class ViewerModel {
     }
 
     private func fail(_ error: any Error) {
-        // Reports only the first error of a video: the player fails again because of it.
-        close()
-        if error as? VaultError == .locked { return onLocked() }
+        let isLocked = error as? VaultError == .locked
+        // Reports only the first error of a video: the player fails again because of it. A photo has nothing to stop,
+        // and its neighbours and the full screen stay for the swipe past it.
+        if isLocked || entry.kind != .photo { close() }
+        if isLocked { return onLocked() }
         // An unknown error must not show its own text, which could contain a name.
         let vaultError = error as? VaultError ?? .storage(code: 0)
         content = .failed(error as? ViewerProblem ?? .vault(vaultError))
@@ -166,6 +205,8 @@ public final class ViewerModel {
         loadNumber += 1
         loading?.cancel()
         loading = nil
+        preparing?.cancel()
+        prepared = [:]
         switch content {
         case .pdf(let pdf): pdf.close()
         case .video(let video): video.close()
@@ -189,14 +230,18 @@ public final class ViewerModel {
     var photoIndex: Int? { photos.firstIndex { $0.id == entry.id } }
     var photoCount: Int { photos.count }
 
-    func canShowPhoto(by offset: Int) -> Bool {
-        photoIndex.map { photos.indices.contains($0 + offset) } ?? false
+    private var neighbors: [FileID] { [1, -1].compactMap { photo(by: $0)?.id } }
+
+    func photo(by offset: Int) -> CatalogEntry? {
+        guard let index = photoIndex, photos.indices.contains(index + offset) else { return nil }
+        return photos[index + offset]
     }
 
+    func canShowPhoto(by offset: Int) -> Bool { photo(by: offset) != nil }
+
     func showPhoto(by offset: Int) async {
-        guard let index = photoIndex, canShowPhoto(by: offset) else { return }
-        if case .closed = content { return }
-        entry = photos[index + offset]
+        guard let photo = photo(by: offset), !isClosed else { return }
+        entry = photo
         await load()
     }
 }
@@ -232,5 +277,44 @@ struct PhotoZoom: Equatable {
         chosen = chosen == nil ? 1 / displayScale : nil
     }
 
+    /// The double tap. Always larger than in the window, which the actual pixels of a small photo are not.
+    mutating func toggleCloseUp(fit: CGFloat, displayScale: CGFloat) {
+        chosen = chosen == nil ? min(max(1 / displayScale, 2 * fit), Self.maximum) : nil
+    }
+
+    /// Larger than in the window, so that dragging moves the photo.
+    func isCloseUp(fit: CGFloat) -> Bool { scale(fit: fit) > fit }
+
     mutating func reset() { chosen = nil }
+}
+
+/// What a finger that moves sideways over a photo does.
+struct PhotoSwipe {
+    let width: CGFloat
+    let hasPrevious: Bool
+    let hasNext: Bool
+    let isCloseUp: Bool
+
+    /// How far the photo moves with the finger; at the ends only partly.
+    func offset(_ translation: CGFloat) -> CGFloat {
+        guard !isCloseUp else { return 0 }
+        return (translation > 0 ? hasPrevious : hasNext) ? translation : translation / 3
+    }
+
+    /// Which photo comes when the finger leaves: -1, 0 or 1. `predicted` is where its speed would take it.
+    func step(translation: CGFloat, predicted: CGFloat) -> Int {
+        // A finger that turned back leaves the photo where it was.
+        guard !isCloseUp, translation * predicted > 0, abs(predicted) > width / 2 else { return 0 }
+        return translation > 0 ? (hasPrevious ? -1 : 0) : (hasNext ? 1 : 0)
+    }
+}
+
+extension ItemState {
+    /// Reading such a file downloads nothing.
+    fileprivate var isWholeOnDevice: Bool {
+        switch self {
+        case .uploading, .waitingForUpload, .onlyOnThisDevice, .onDevice: true
+        case .missing, .notUploadedYet, .downloading, .partial, .inCloudOnly: false
+        }
+    }
 }
