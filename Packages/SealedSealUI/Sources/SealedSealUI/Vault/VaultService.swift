@@ -56,9 +56,11 @@ public protocol VaultService: Sendable {
     /// On any error nothing is left in the vault. A name already used in the folder gets a number.
     ///
     /// The caller holds the access to a security-scoped `source` for the whole call.
-    /// `progress` gets the finished part from 0 to 1, never falling, on any thread.
+    /// A `source` that is only in the cloud is downloaded first by the service it belongs to.
+    /// `progress` is called on any thread. It gets `.encrypting(0)` once the file is on the device; a successful import
+    /// stored the file exactly as it is during this call.
     func importFile(
-        at source: URL, into parent: FileID?, progress: @escaping @Sendable (Double) -> Void
+        at source: URL, into parent: FileID?, progress: @escaping @Sendable (ImportStep) -> Void
     ) async throws -> CatalogEntry
     /// Writes the readable content of one file to `target`, which it replaces. A folder is `.itemNotFound`.
     func export(_ id: FileID, to target: URL) async throws
@@ -77,6 +79,14 @@ public protocol VaultService: Sendable {
 
     /// Opens a file for reading. A folder is `.itemNotFound`.
     func openContent(_ id: FileID) async throws -> any ContentReader
+}
+
+/// What an import of a file is doing.
+public enum ImportStep: Sendable, Equatable {
+    /// The file is only in the cloud and is being downloaded. The finished part is from 0 to 1, `nil` if not known.
+    case downloading(Double?)
+    /// The finished part from 0 to 1, never falling.
+    case encrypting(Double)
 }
 
 /// Random access to the content of one file, decrypted only into memory. Release it when the viewer closes.

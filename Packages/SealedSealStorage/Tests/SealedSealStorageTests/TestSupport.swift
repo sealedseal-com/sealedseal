@@ -55,10 +55,13 @@ struct TestVault {
             environment: StorageEnvironment(chunkSize: chunkSize))
     }
 
-    func open(fileSystem: any FileSystem = PosixFileSystem()) throws -> VaultStore {
+    func open(
+        fileSystem: any FileSystem = PosixFileSystem(), sourceAccess: any SourceAccess = CoordinatedAccess()
+    ) throws -> VaultStore {
         try VaultStore.open(
             at: root, vaultKey: vaultKey, configuration: Self.configuration,
-            environment: StorageEnvironment(fileSystem: fileSystem, chunkSize: Self.chunkSize))
+            environment: StorageEnvironment(
+                fileSystem: fileSystem, chunkSize: Self.chunkSize, sourceAccess: sourceAccess))
     }
 
     /// Creates a source file with random content.

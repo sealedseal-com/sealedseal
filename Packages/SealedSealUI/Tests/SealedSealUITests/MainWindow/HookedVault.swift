@@ -18,7 +18,7 @@ actor HookedVault: VaultService {
     }
 
     func importFile(
-        at source: URL, into parent: FileID?, progress: @escaping @Sendable (Double) -> Void
+        at source: URL, into parent: FileID?, progress: @escaping @Sendable (ImportStep) -> Void
     ) async throws -> CatalogEntry {
         importCount += 1
         await beforeImport?(importCount)

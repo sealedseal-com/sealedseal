@@ -1,5 +1,6 @@
 import Foundation
 import SealedSealCore
+import Synchronization
 
 public struct ImportProgress: Equatable, Sendable {
     public internal(set) var fileName: String
@@ -8,8 +9,43 @@ public struct ImportProgress: Equatable, Sendable {
     /// The finished part of the current file, from 0 to 1.
     public internal(set) var fraction: Double
 
+    /// What is happening to the current file.
+    var stage = Stage.waiting
+
+    enum Stage: Equatable {
+        case waiting
+        /// The finished part from 0 to 1, `nil` if the system does not tell it.
+        case downloading(Double?)
+        case encrypting
+    }
+
     /// The finished part of the whole import, from 0 to 1. Every file counts the same.
     public var overall: Double { (Double(finishedFiles) + fraction) / Double(max(totalFiles, 1)) }
+
+    public var isDownloading: Bool { if case .downloading = stage { true } else { false } }
+
+    /// What the progress bar shows: the download of the current file while it runs, otherwise the whole import.
+    /// It is `nil` when it is not known.
+    var shown: Double? { if case .downloading(let fraction) = stage { fraction } else { overall } }
+
+    /// The steps may arrive late or out of order.
+    mutating func advance(to step: ImportStep) {
+        switch (step, stage) {
+        case (.encrypting(let part), _):
+            stage = .encrypting
+            fraction = min(max(fraction, part), 1)
+        case (.downloading, .encrypting): break
+        case (.downloading(let part), .downloading(let earlier)):
+            stage = .downloading([part, earlier].compactMap(\.self).max().map { min($0, 1) })
+        case (.downloading(let part), .waiting): stage = .downloading(part)
+        }
+    }
+
+    mutating func finishFile() {
+        finishedFiles += 1
+        fraction = 0
+        stage = .waiting
+    }
 }
 
 public struct ImportFailure: Identifiable, Equatable, Sendable {
@@ -33,7 +69,7 @@ struct ImportJob {
 public final class ImportedOriginal: Sendable {
     public let url: URL
     private let hasAccess: Bool
-    private let state: State?
+    private let state = Mutex<State?>(nil)
 
     private struct State: Equatable {
         let size: UInt64
@@ -41,11 +77,16 @@ public final class ImportedOriginal: Sendable {
         let fileNumber: UInt64
     }
 
-    /// Create it before the import, so that a later change of the file is noticed.
+    /// Create it before the import, which needs the access.
     init(url: URL) {
         self.url = url
         hasAccess = url.startAccessingSecurityScopedResource()
-        state = Self.state(of: url)
+    }
+
+    /// Call it when the import starts to read the file, so that a later change is noticed. Not sooner, because the
+    /// download of a file from the cloud changes it too.
+    func rememberState() {
+        state.withLock { $0 = $0 ?? Self.state(of: url) }
     }
 
     deinit {
@@ -53,7 +94,10 @@ public final class ImportedOriginal: Sendable {
     }
 
     /// The file on disk is still the one that was imported.
-    var isUnchanged: Bool { state != nil && Self.state(of: url) == state }
+    var isUnchanged: Bool {
+        guard let state = state.withLock({ $0 }) else { return false }
+        return Self.state(of: url) == state
+    }
 
     private static func state(of url: URL) -> State? {
         // Not `URL.resourceValues`, which may return cached values.
@@ -82,8 +126,7 @@ extension VaultBrowser {
         while !importQueue.isEmpty {
             let job = importQueue.removeFirst()
             await run(job, outcome: &outcome)
-            importProgress?.finishedFiles += 1
-            importProgress?.fraction = 0
+            importProgress?.finishFile()
         }
         // After a lock nobody can be asked, so the originals stay.
         guard !isLocked else { return }
@@ -122,8 +165,9 @@ extension VaultBrowser {
         let original = ImportedOriginal(url: job.source)
         let number = importProgress?.finishedFiles
         let task = Task { [service, weak self] in
-            try await service.importFile(at: job.source, into: job.parent) { fraction in
-                Task { @MainActor in self?.advanceImport(ofFile: number, to: fraction) }
+            try await service.importFile(at: job.source, into: job.parent) { step in
+                if case .encrypting = step { original.rememberState() }
+                Task { @MainActor in self?.advanceImport(ofFile: number, to: step) }
             }
         }
         currentImport = task
@@ -141,9 +185,9 @@ extension VaultBrowser {
     }
 
     /// Reports come from any thread and may arrive late or out of order.
-    private func advanceImport(ofFile number: Int?, to fraction: Double) {
-        guard let progress = importProgress, progress.finishedFiles == number else { return }
-        importProgress?.fraction = min(max(progress.fraction, fraction), 1)
+    private func advanceImport(ofFile number: Int?, to step: ImportStep) {
+        guard importProgress?.finishedFiles == number else { return }
+        importProgress?.advance(to: step)
     }
 
     /// Runs outside the main actor. Returns how many files stayed.
