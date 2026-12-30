@@ -266,13 +266,13 @@ import Testing
         let changed = stored
         await #expect(throws: TestError.self) {
             try await store.save([changed]) { database in
-                try database.run("INSERT INTO pins VALUES ('x')")
+                try database.run("INSERT INTO modes VALUES ('x', 1)")
                 throw TestError()
             }
         }
         #expect(try await store.children(of: nil) == [folder])
         #expect(try query("SELECT * FROM outbox") == queued)
-        #expect(try query("SELECT * FROM pins").isEmpty)
+        #expect(try query("SELECT * FROM modes").isEmpty)
         await store.close()
         #expect(try await open().children(of: nil) == [folder])
     }

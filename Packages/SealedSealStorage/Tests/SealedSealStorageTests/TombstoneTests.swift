@@ -27,8 +27,8 @@ import Testing
         let file = try await sharedFile()
         try await download(file, to: phone)
         let other = try await sharedFile("b.pdf")
-        try await phone.store.pin(file.id)
-        try await phone.store.pin(other.id)
+        try await phone.store.setMode(.alwaysOffline, of: file.id)
+        try await phone.store.setMode(.alwaysOffline, of: other.id)
         try await phone.sync.receive(
             ReceivedPage(changes: .thumbnails([file.id: Data([1]), other.id: Data([1])]), token: Data([1])))
         #expect(try await phone.store.status(of: file.id).state == .onDevice)
@@ -37,7 +37,7 @@ import Testing
         for id in [file.id, other.id] { try await delete(id, on: mac) }
         try await cloud.fetch(phone)
         #expect(try await phone.store.applyInbox().deleted == [file.id, other.id])
-        for table in ["contents", "chunks", "pins", "thumbnails", "downloads", "outbox"] {
+        for table in ["contents", "chunks", "modes", "thumbnails", "downloads", "outbox"] {
             #expect(try phone.rows("SELECT 1 FROM \(table)").isEmpty, "\(table)")
         }
         #expect(!FileManager.default.fileExists(atPath: phone.root.appending(path: "chunks/\(file.id.hex)").path))
@@ -389,7 +389,7 @@ import Testing
             }
         }
         let records = Set(try mac.rows("SELECT record_name FROM entries").map(\.[0]))
-        for table in ["entries", "outbox", "contents", "chunks", "thumbnails", "pins", "downloads", "inbox"] {
+        for table in ["entries", "outbox", "contents", "chunks", "thumbnails", "modes", "downloads", "inbox"] {
             for row in try mac.rows("SELECT * FROM \(table)") where !records.isDisjoint(with: row) {
                 let texts = row.filter { if case .text(let text) = $0 { FileID(hex: text) != nil } else { false } }
                 #expect(texts.isEmpty, "\(table)")

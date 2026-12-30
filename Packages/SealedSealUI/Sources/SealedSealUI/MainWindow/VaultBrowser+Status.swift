@@ -63,7 +63,7 @@ extension VaultBrowser {
         try await query.value
     }
 
-    /// Only for the switch in the menu of the item, so not when it is known already or when there is no switch.
+    /// Only for the modes in the menu of the item, so not when it is known already or when there are no modes.
     func loadStatusForMenu(of id: FileID) async {
         guard isSynchronized, !currentStatuses.contains(id), !Task.isCancelled else { return }
         await loadStatus(of: id)
@@ -76,18 +76,22 @@ extension VaultBrowser {
 
     /// `nil` when the vault does not synchronize, because then nothing could be removed or downloaded, and until the
     /// status of all the items is known.
-    func keepSwitch(for entries: [CatalogEntry]) -> KeepSwitch? {
+    func modeChoice(for entries: [CatalogEntry]) -> ModeChoice? {
         guard isSynchronized else { return nil }
         let items = entries.compactMap { entry in statuses[entry.id].map { (kind: entry.kind, status: $0) } }
         guard items.count == entries.count else { return nil }
-        return KeepSwitch(items) { folder($0)?.entry.name }
+        return ModeChoice(items) { folder($0)?.entry.name }
     }
 
-    /// Turns the switch Keep on This Device of all the items on or off. Off also removes files that are not kept.
-    func setKeptOnDevice(_ isKept: Bool, _ ids: [FileID]) async {
+    func setMode(_ mode: StorageMode, of ids: [FileID]) async {
+        await changeEach(ids) { id in try await service.setMode(mode, of: id) }
+    }
+
+    /// Only this once; the modes of the items stay.
+    func removeFromDevice(_ ids: [FileID]) async {
         var (staying, refused) = (0, 0)
         await changeEach(ids) { id in
-            do { staying += try await service.setKeptOnDevice(isKept, id) } catch VaultError.notInCloudYet(let files) {
+            do { staying += try await service.removeFromDevice(id) } catch VaultError.notInCloudYet(let files) {
                 refused += files
             }
         }

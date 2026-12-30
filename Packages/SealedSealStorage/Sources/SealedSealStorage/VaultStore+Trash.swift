@@ -10,10 +10,10 @@ extension VaultStore {
         let stored = try storedEntry(id)
         guard try !catalog().isInTrash(id) else { return }
         let time = now()
-        _ = try update(stored) { $0.trashedAt = time }
-        // Pins do not count in the trash.
+        _ = try renewingUse { try update(stored) { $0.trashedAt = time } }
+        // Nothing is kept offline in the trash.
         applyCacheLimit()
-        refreshPinnedDownloads()
+        refreshDownloadsOfModes()
     }
 
     /// The items that were moved to the trash themselves, the newest first. The content of a folder is not listed.
@@ -34,9 +34,9 @@ extension VaultStore {
             $0.trashedAt = nil
             $0.parentID = parent
         }
-        // In a pinned folder it is kept again, so it no longer waits for its release.
+        // Always offline it is kept again, so it no longer waits for its release.
         applyCacheLimit()
-        refreshPinnedDownloads()
+        refreshDownloadsOfModes()
         return restored
     }
 
@@ -210,7 +210,7 @@ extension VaultStore {
         }
         // The rows in `chunks` go with it.
         try database.run("DELETE FROM contents WHERE file_id = ?", [id])
-        try database.run("DELETE FROM pins WHERE file_id = ?", [id])
+        try database.run("DELETE FROM modes WHERE file_id = ?", [id])
         try database.run("DELETE FROM downloads WHERE file_id = ?", [id])
     }
 }

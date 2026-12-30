@@ -34,7 +34,7 @@ import Testing
         try await phone.service.startSync()
         let whole = try await importFile("whole.mov", on: phone)
         let released = try await importFile("released.mov", on: phone)
-        #expect(try await phone.service.setKeptOnDevice(false, released.id) == 0)
+        #expect(try await phone.service.removeFromDevice(released.id) == 0)
         #expect(try await phone.service.itemsWithMissingContent().isEmpty)
         return Phone(device: phone, whole: whole, released: released)
     }
@@ -90,7 +90,7 @@ import Testing
             // It stays listed until the user deletes it.
             #expect(try await phone.service.itemsWithMissingContent().map(\.id) == [released.id])
             await #expect(throws: VaultError.notInCloudYet(files: 1)) {
-                try await phone.service.setKeptOnDevice(false, whole.id)
+                try await phone.service.removeFromDevice(whole.id)
             }
             await phone.restart()
             try await phone.service.unlock(password: password)

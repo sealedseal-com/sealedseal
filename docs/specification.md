@@ -98,9 +98,9 @@ CloudKit serves only as storage for opaque blocks; all logic and encryption live
 | Layer                          | iPhone and iPad                                                       | Mac             |
 |--------------------------------|-----------------------------------------------------------------------|-----------------|
 | Catalog and thumbnails         | always complete                                                       | always complete |
-| Pinned files and folders       | permanently                                                           | permanently     |
-| Recently opened                | a cache up to a configured limit; the oldest items are released first | same            |
-| "Keep everything local" option | no                                                                    | yes, optional   |
+| Always offline                 | permanently                                                           | permanently     |
+| Automatic                      | a cache up to a configured limit, less when the device has little free space; the least recently opened files are released first | same, or everything with the option "Keep everything on this Mac" |
+| Always online                  | only while the file is open or not yet safely in iCloud               | same            |
 
 Local copies are stored in the same encrypted form as in CloudKit and are decrypted only into memory.
 
@@ -117,8 +117,10 @@ Local copies are stored in the same encrypted form as in CloudKit and are decryp
 
 ### On the device or only in iCloud
 
-- Every file and folder has a switch: kept on this device, or only in iCloud. It applies to one device.
-- The local copy can be removed while the file stays in iCloud, but only after the server has confirmed the whole file. Until then the app refuses and says why. In a folder with mixed content only the confirmed files are removed.
+- Every file and folder has one of three modes: automatic, always offline or always online. It applies to one device. The mode of the item itself wins, then the one of the nearest folder with a mode; otherwise the item is automatic.
+- A change of the mode to automatic deletes nothing. An automatic file, or the automatic files in a folder, can also be removed from the device once, without a change of the mode.
+- The menu says which folder a mode comes from. For several items with different modes it shows a mixed state.
+- The local copy can be removed while the file stays in iCloud, but only after the server has confirmed the whole file. Until then the app refuses to remove it and says why; a file that should be always online stays until then. In a folder with mixed content only the confirmed files are removed.
 - It is visible on every file whether it is already in iCloud, with the progress of the transfer.
 
 ### Offline
@@ -139,8 +141,8 @@ The vault is a tree of folders holding files of four types; each type opens in a
 
 - Folders as in a file system, nested to any depth.
 - A folder is shown as a list or as a grid of thumbnails.
-- Actions on an item: open, pin to the device or release, rename, move, export, delete.
-- Status on every item: on device, on device in part with a percentage of the size, pinned, in iCloud only, waiting for upload, transfer in progress with a percentage.
+- Actions on an item: open, choose the mode of its content or remove it from the device, rename, move, export, delete.
+- Status on every item: on device, on device in part with a percentage of the size, pinned, in iCloud only, waiting for upload, transfer in progress with a percentage. Icons tell always offline and always online apart in every state.
 - Vault trash: deleted items are removed permanently after 30 days. On a device that is loading the vault from iCloud for the first time, folders cannot be deleted permanently until everything has arrived.
 
 ### Viewers
@@ -148,7 +150,7 @@ The vault is a tree of folders holding files of four types; each type opens in a
 | Type               | Behavior                                                                                                                                 |
 |--------------------|------------------------------------------------------------------------------------------------------------------------------------------|
 | Photos (JPG, HEIC) | Zooming, paging through the photos in a folder                                                                                           |
-| Video (MP4, MOV)   | Playback with seeking; an unpinned video is downloaded and decrypted chunk by chunk according to the playback position; full-screen mode |
+| Video (MP4, MOV)   | Playback with seeking; a video that is not whole on the device is downloaded and decrypted chunk by chunk according to the playback position; full-screen mode |
 | PDF                | Paging, zooming, search within the document                                                                                              |
 | TXT                | Reading the text                                                                                                                         |
 

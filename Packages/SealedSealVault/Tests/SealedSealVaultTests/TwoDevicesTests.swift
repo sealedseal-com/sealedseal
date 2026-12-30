@@ -99,15 +99,16 @@ import Testing
         #expect(try await phone.service.status(of: video.id).state == .partial(percent: 7))
 
         // Kept on the phone, released there and loaded again.
-        _ = try await phone.service.setKeptOnDevice(true, video.id)
+        try await phone.service.setMode(.alwaysOffline, of: video.id)
         await phone.sync()
         #expect(try await phone.service.status(of: video.id).state == .onDevice)
-        _ = try await phone.service.setKeptOnDevice(false, video.id)
+        try await phone.service.setMode(.automatic, of: video.id)
+        #expect(try await phone.service.removeFromDevice(video.id) == 0)
         #expect(try await hash(of: video.id, on: phone) == video.hash)
 
         // The device that imported the file lets its copy go too, and then iCloud has the only one.
         try await mac.service.setKeepsEverythingOnDevice(false)
-        #expect(try await mac.service.setKeptOnDevice(false, video.id) == 0)
+        #expect(try await mac.service.removeFromDevice(video.id) == 0)
         #expect(localChunks(of: video.id, on: mac) == 0)
         #expect(try await mac.service.status(of: video.id).state == .inCloudOnly)
         #expect(try await hash(of: video.id, on: mac) == video.hash)
@@ -141,11 +142,11 @@ import Testing
                     await Task.yield()
                 }
             }
-            _ = try await phone.service.setKeptOnDevice(true, file)
+            try await phone.service.setMode(.alwaysOffline, of: file)
             await phone.service.engine?.syncNow()
             while await loadCount() == 0 { await Task.yield() }
         } else {
-            _ = try await phone.service.setKeptOnDevice(true, file)
+            try await phone.service.setMode(.alwaysOffline, of: file)
             await phone.sync()
             #expect(localChunks(of: file, on: phone) == 4)
             phone.cloud.setOffline(true)
@@ -220,14 +221,14 @@ import Testing
         await mac.waitForState { $0.pause == .otherAccount }
         #expect(await cloud.records(in: .catalog, account: "other") == foreign)
         try await mac.service.setKeepsEverythingOnDevice(false)
-        await #expect(throws: VaultError.self) { try await mac.service.setKeptOnDevice(false, file.id) }
+        await #expect(throws: VaultError.self) { try await mac.service.removeFromDevice(file.id) }
 
         mac.cloud.signIn(to: FakeCloud.defaultAccount)
         for _ in 0..<2 { await mac.sync() }
         #expect(await chunkCount(of: file.id) == 9)
         let phone = try await makePhone()
         #expect(try await hash(of: file.id, on: phone) == file.hash)
-        #expect(try await mac.service.setKeptOnDevice(false, file.id) == 0)
+        #expect(try await mac.service.removeFromDevice(file.id) == 0)
         #expect(try await hash(of: file.id, on: mac) == file.hash)
         await stranger.sync()
         #expect(try await tree(stranger).isEmpty)
@@ -255,7 +256,7 @@ import Testing
         await cloud.setAfterCall(nil)
         await mac.sync()
         await mac.waitForState { $0.pause == .otherAccount }
-        await #expect(throws: VaultError.self) { try await mac.service.setKeptOnDevice(false, macFile.id) }
+        await #expect(throws: VaultError.self) { try await mac.service.removeFromDevice(macFile.id) }
 
         mac.cloud.signIn(to: FakeCloud.defaultAccount)
         for device in [mac, mac, phone, mac, phone] { await device.sync() }
@@ -263,7 +264,7 @@ import Testing
         #expect(await chunkCount(of: phoneFile.id) == 4)
         for (device, own, foreign) in [(mac, macFile, phoneFile), (phone, phoneFile, macFile)] {
             #expect(try await device.service.itemsWithMissingContent().isEmpty)
-            #expect(try await device.service.setKeptOnDevice(false, own.id) == 0)
+            #expect(try await device.service.removeFromDevice(own.id) == 0)
             #expect(localChunks(of: own.id, on: device) == 0)
             #expect(try await hash(of: foreign.id, on: device) == foreign.hash)
         }
@@ -327,7 +328,7 @@ import Testing
         await mac.sync()
         let phone = try await makePhone()
         _ = try await phone.service.rename(ids[1], to: names[3])
-        _ = try await phone.service.setKeptOnDevice(true, folder.id)
+        try await phone.service.setMode(.alwaysOffline, of: folder.id)
         for device in [phone, mac] { await device.sync() }
         try await mac.service.changePassword(from: password, to: newPassword)
 

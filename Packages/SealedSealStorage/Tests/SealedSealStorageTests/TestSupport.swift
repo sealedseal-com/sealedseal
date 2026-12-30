@@ -29,6 +29,13 @@ extension Database {
     }
 }
 
+extension ItemStatus {
+    /// Always offline by the mode of the item itself, or of the folder.
+    static func offline(_ state: ItemState, by folder: FileID? = nil) -> ItemStatus {
+        ItemStatus(state: state, mode: .alwaysOffline, source: folder.map { .folder($0) } ?? .own, isKept: true)
+    }
+}
+
 extension VaultStore {
     /// As if all chunks and then the entry had been sent and confirmed.
     func markUploaded(_ id: FileID) async throws {

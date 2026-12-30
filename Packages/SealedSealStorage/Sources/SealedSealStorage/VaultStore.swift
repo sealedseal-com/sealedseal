@@ -2,14 +2,17 @@ import Foundation
 import SealedSealCore
 
 public struct StorageConfiguration: Sendable, Equatable {
-    /// How much content that is not pinned may stay on the device.
+    /// How much content of automatic files may stay on the device.
     public var cacheLimitBytes: Int64
-    /// The option of the Mac app; the iOS app always passes `false`.
+    /// Automatic files are all downloaded and stay. The option of the Mac app, and of any vault that does not synchronize.
     public var keepEverythingLocal: Bool
+    /// With less free space on the device the cache is reduced also below its limit.
+    public var minimumFreeBytes: Int64
 
-    public init(cacheLimitBytes: Int64, keepEverythingLocal: Bool) {
+    public init(cacheLimitBytes: Int64, keepEverythingLocal: Bool, minimumFreeBytes: Int64 = 0) {
         self.cacheLimitBytes = cacheLimitBytes
         self.keepEverythingLocal = keepEverythingLocal
+        self.minimumFreeBytes = minimumFreeBytes
     }
 }
 

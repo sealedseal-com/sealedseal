@@ -33,10 +33,12 @@ struct ItemMenu: View {
                 Button(.mainWindow("Share…")) { shareOut.ask(entries, from: anchor) }
             }
             Button(.mainWindow("Move to…")) { onPrompt(.move(ids)) }
-            if let keepSwitch = model.keepSwitch(for: entries) {
+            if let choice = model.modeChoice(for: entries) {
                 Divider()
-                KeepSwitchItems(keepSwitch: keepSwitch) { isKept in
-                    Task { await model.setKeptOnDevice(isKept, ids) }
+                ModeChoiceItems(choice: choice) { mode in
+                    Task { await model.setMode(mode, of: ids) }
+                } onRemove: {
+                    Task { await model.removeFromDevice(ids) }
                 }
             }
             Divider()

@@ -134,6 +134,7 @@ import Testing
         let synchronized = StoredVaultService.defaultConfiguration(isSynchronized: true, isMac: isMac)
         #expect(synchronized.keepEverythingLocal == isMac)
         #expect(synchronized.cacheLimitBytes == (isMac ? 20_000_000_000 : 5_000_000_000))
+        #expect(synchronized.minimumFreeBytes == 2_000_000_000)
         // The option of the Mac, which never applies to a vault that is only on this device.
         for isSynchronized in [true, false] {
             let limited = StoredVaultService.defaultConfiguration(

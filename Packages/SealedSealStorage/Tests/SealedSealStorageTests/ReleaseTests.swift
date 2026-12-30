@@ -34,15 +34,14 @@ import Testing
 
     @Test func fileNotInCloudCannotBeReleased() async throws {
         let file = try await importFiles(["a.jpg"])[0]
-        try await store.pin(file)
         // Sent chunks are not enough without the entry that says so.
         for index in 0..<3 { try await sync.confirmChunk(index, of: file) }
         await #expect(throws: StorageError.notInCloudYet(files: 1)) { try await store.release(file) }
-        #expect(try await store.status(of: file) == ItemStatus(state: .onlyOnThisDevice, pin: .own))
+        #expect(try await store.status(of: file) == ItemStatus(state: .onlyOnThisDevice))
         #expect(try await store.openContent(file).read(0..<Int64(Self.length)).count == Self.length)
         // The refused release does not wait for the confirmation.
         try await store.markUploaded(file)
-        #expect(try await store.status(of: file) == ItemStatus(state: .onDevice, pin: .own))
+        #expect(try await store.status(of: file) == ItemStatus(state: .onDevice))
     }
 
     /// Refusing would say that the file stays on this device, and the pin could never be removed from lost content.
@@ -50,18 +49,16 @@ import Testing
         let device = try StatusDevice()
         let folder = try await device.store.createFolder(named: "A", in: nil)
         let received = try await device.receiveFile(content: 0, into: folder.id)
-        try await device.store.pin(received)
         #expect(try await device.store.release(received) == 0)
-        #expect(try await device.store.status(of: received) == ItemStatus(state: .notUploadedYet, pin: .none))
+        #expect(try await device.store.status(of: received) == ItemStatus(state: .notUploadedYet))
 
         let lost = try await device.importFile("a.jpg", into: folder.id)
-        try await device.store.pin(lost)
         for index in 0..<4 { try await device.loseChunk(index, of: lost) }
         await #expect(throws: StorageError.notInCloudYet(files: 1)) { try await device.store.release(lost) }
-        #expect(try await device.store.status(of: lost) == ItemStatus(state: .missing, pin: .own))
+        #expect(try await device.store.status(of: lost) == ItemStatus(state: .missing))
         try await device.loseChunk(4, of: lost)
         #expect(try await device.store.release(lost) == 0)
-        #expect(try await device.store.status(of: lost) == ItemStatus(state: .missing, pin: .none))
+        #expect(try await device.store.status(of: lost) == ItemStatus(state: .missing))
     }
 
     @Test func mixedFolderReleasesConfirmedFiles() async throws {
@@ -72,10 +69,8 @@ import Testing
         let trashed = try await importFiles(["f.jpg"], into: folder.id)[0]
         try await store.moveToTrash(trashed)
         for file in confirmed { try await store.markUploaded(file) }
-        try await store.pin(folder.id)
 
         #expect(try await store.release(folder.id) == 2)
-        #expect(try await !store.status(of: folder.id).isPinned)
         #expect(try await states(of: confirmed, in: store) == [.inCloudOnly, .inCloudOnly, .inCloudOnly])
         #expect(try await states(of: waiting, in: store) == [.onlyOnThisDevice, .onlyOnThisDevice])
 
@@ -99,16 +94,16 @@ import Testing
         let other = try await store.createFolder(named: "B", in: nil)
         let files = try await importFiles(["a.jpg", "b.jpg", "c.jpg"], into: folder.id)
         #expect(try await store.release(folder.id) == 3)
-        try await store.pin(files[0])
+        try await store.setMode(.alwaysOffline, of: files[0])
         // Kept since by a folder that was pinned before.
-        try await store.pin(other.id)
+        try await store.setMode(.alwaysOffline, of: other.id)
         _ = try await store.move(files[1], into: other.id)
         for file in files { try await store.markUploaded(file) }
         #expect(try await states(of: files, in: store) == [.onDevice, .onDevice, .inCloudOnly])
 
         let more = try await importFiles(["d.jpg"], into: folder.id)
         #expect(try await store.release(folder.id) == 1)
-        try await store.pin(folder.id)
+        try await store.setMode(.alwaysOffline, of: folder.id)
         try await store.markUploaded(more[0])
         #expect(try await states(of: more, in: store) == [.onDevice])
         #expect(try vault.query("SELECT 1 FROM contents WHERE release_when_uploaded = 1").isEmpty)
@@ -120,11 +115,11 @@ import Testing
         let pinned = try await store.createFolder(named: "B", in: nil)
         let files = try await importFiles(["a.jpg", "b.jpg", "c.jpg"], into: folder.id)
         #expect(try await store.release(folder.id) == 3)
-        try await store.pin(pinned.id)
+        try await store.setMode(.alwaysOffline, of: pinned.id)
         _ = try await store.move(files[0], into: pinned.id)
         _ = try await store.move(files[0], into: folder.id)
 
-        // The same through the trash, where pins do not count.
+        // The same through the trash, where nothing is kept offline.
         try await store.moveToTrash(files[1])
         _ = try await store.move(files[1], into: pinned.id)
         _ = try await store.restore(files[1])
@@ -176,18 +171,5 @@ import Testing
             try await Task.sleep(for: .milliseconds(10))
         }
         #expect(try await store.status(of: file).state == .inCloudOnly)
-    }
-
-    @Test func switchInsidePinnedFolderNamesFolder() async throws {
-        let folder = try await store.createFolder(named: "A", in: nil)
-        let file = try await importFiles(["a.jpg"], into: folder.id)[0]
-        try await store.pin(folder.id)
-        #expect(try await store.status(of: folder.id).pin == .own)
-        await #expect(throws: StorageError.pinnedByFolder(folder.id)) { try await store.release(file) }
-        // Its own pin does not make the switch of the file work.
-        try await store.pin(file)
-        #expect(try await store.status(of: file).pin == .byFolder(folder.id))
-        try await store.moveToTrash(folder.id)
-        #expect(try await store.status(of: file).pin == .none)
     }
 }

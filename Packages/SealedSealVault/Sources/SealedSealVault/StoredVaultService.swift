@@ -352,15 +352,6 @@ public actor StoredVaultService: VaultService {
         return try await mappingErrors { try await store.isSynchronized() }
     }
 
-    public func setKeptOnDevice(_ isKept: Bool, _ id: FileID) async throws -> Int {
-        let store = try openStore()
-        guard isKept else { return try await release(id, in: store) }
-        try await mappingErrors { try await store.pin(id) }
-        // What is only in iCloud now waits to be downloaded.
-        await engine?.vaultChanged()
-        return 0
-    }
-
     public func usage() async throws -> SealedSealUI.StorageUsage {
         let store = try openStore()
         return try await mappingErrors {

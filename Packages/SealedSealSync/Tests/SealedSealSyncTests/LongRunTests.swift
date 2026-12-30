@@ -69,7 +69,7 @@ extension Device {
         // iCloud has the entry and a part of the content, but the phone does not learn it.
         var phone = try await Device("Phone", vaults, cloud, failsOnce: true, clock: clock, vaultClock: clock)
         await phone.sync()
-        try await phone.vault.pin(pinned.id)
+        try await phone.vault.setMode(.alwaysOffline, of: pinned.id)
         await phone.sync()
         let lost = try await phone.importFile("lost.jpg", chunks: 9, vaults)
         await cloud.setAfterCall { [link = phone.cloud] call in
@@ -242,7 +242,10 @@ private struct RandomLife {
             releases += 1
             return "release \(file.hex)"
         case 18..<22: _ = try await device.content(of: file, chunks: chunks)
-        case 22..<24: try await device.vault.pin(file)
+        case 22..<24:
+            let mode = try #require(
+                [StorageMode.automatic, .alwaysOffline, .alwaysOnline].randomElement(using: &random))
+            try await device.vault.setMode(mode, of: file)
         case 24..<27: _ = try await device.vault.rename(file, to: name)
         case 27..<30: _ = try await device.vault.move(file, into: folders.randomElement(using: &random))
         case 30..<31: folders.append(try await device.vault.createFolder(named: name, in: folders.last).id)

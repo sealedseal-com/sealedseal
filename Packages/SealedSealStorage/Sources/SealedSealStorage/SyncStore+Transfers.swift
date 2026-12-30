@@ -3,7 +3,7 @@ import SealedSealCore
 
 /// Why a file is downloaded; the higher ones go first. The raw values are stored in the database.
 public enum TransferPriority: Int, Sendable {
-    /// Kept on this device by a pin or by the configuration. Leaves the queue by itself when that ends.
+    /// Kept on this device by its mode or by the configuration. Leaves the queue by itself when that ends.
     case pinned
     case opened
     case playback

@@ -25,7 +25,7 @@ public final class ViewerModel {
     }
     /// `nil` until it is known and in a vault that does not synchronize.
     private(set) var status: ItemStatus?
-    private(set) var keepSwitch: KeepSwitch?
+    private(set) var modeChoice: ModeChoice?
     /// Why the content could not be removed from this device.
     var refusal: VaultError?
 
@@ -85,7 +85,7 @@ public final class ViewerModel {
         prepared = prepared.filter { kept.contains($0.key) }
         let ready = prepared[entry.id]
         content = ready.map { .photo($0) } ?? .loading
-        (status, keepSwitch, refusal) = (nil, nil, nil)
+        (status, modeChoice, refusal) = (nil, nil, nil)
         zoom = PhotoZoom()
         if ready?.isAtItsBest != true {
             guard await read(number) else { return }
@@ -139,11 +139,11 @@ public final class ViewerModel {
             var folderName: String?
             if try await service.isSynchronized() {
                 newStatus = try await service.status(of: id)
-                if case .byFolder(let folder) = newStatus?.pin { folderName = try? await service.item(folder).name }
+                if case .folder(let folder) = newStatus?.source { folderName = try? await service.item(folder).name }
             }
             guard isShowing(id) else { return }
             status = newStatus
-            keepSwitch = newStatus.flatMap { KeepSwitch([(entry.kind, $0)]) { _ in folderName } }
+            modeChoice = newStatus.flatMap { ModeChoice([(entry.kind, $0)]) { _ in folderName } }
         } catch {
             guard isShowing(id), let error = error as? VaultError else { return }
             guard [.itemNotFound, .locked].contains(error) else { return }
@@ -158,10 +158,18 @@ public final class ViewerModel {
 
     private func isShowing(_ id: FileID) -> Bool { !isClosed && entry.id == id }
 
-    /// The switch Keep on This Device. When the content cannot be removed, the switch stays on and `refusal` says why.
-    func setKeptOnDevice(_ isKept: Bool) async {
+    func setMode(_ mode: StorageMode) async {
+        await change { [service] id in try await service.setMode(mode, of: id) }
+    }
+
+    /// Only this once. The content goes when the viewer closes; when it cannot, `refusal` says why.
+    func removeFromDevice() async {
+        await change { [service] id in _ = try await service.removeFromDevice(id) }
+    }
+
+    private func change(_ action: (FileID) async throws -> Void) async {
         let id = entry.id
-        do { _ = try await service.setKeptOnDevice(isKept, id) } catch {
+        do { try await action(id) } catch {
             let error = VaultError(error)
             // `refresh` deals with these two.
             if isShowing(id), ![.itemNotFound, .locked].contains(error) { refusal = error }
@@ -205,7 +213,7 @@ public final class ViewerModel {
         default: break
         }
         content = .closed
-        (status, keepSwitch, refusal) = (nil, nil, nil)
+        (status, modeChoice, refusal) = (nil, nil, nil)
         // The way back must be visible again, for example above an error message.
         isFullScreen = false
     }

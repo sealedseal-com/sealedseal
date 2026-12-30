@@ -87,13 +87,13 @@ import Testing
         #expect(try await store.children(of: nil).map(\.name) == ["B", "C", "D"])
     }
 
-    @Test func trashedPinDoesNotCount() async throws {
+    @Test func nothingIsKeptOfflineInTrash() async throws {
         let store = try open()
         let folder = try await store.createFolder(named: "A", in: nil)
         let file = try await store.importFile(at: vault.makeSource("a.jpg", length: 3000), into: folder.id)
         let nested = try await store.importFile(at: vault.makeSource("b.jpg", length: 3000), into: folder.id)
-        try await store.pin(file.id)
-        try await store.pin(folder.id)
+        try await store.setMode(.alwaysOffline, of: file.id)
+        try await store.setMode(.alwaysOffline, of: folder.id)
         for id in [file.id, nested.id] { try await store.markUploaded(id) }
         try await store.setConfiguration(StorageConfiguration(cacheLimitBytes: 0, keepEverythingLocal: false))
         #expect(try await store.status(of: folder.id).state == .onDevice)
@@ -101,11 +101,11 @@ import Testing
         try await store.moveToTrash(file.id)
         #expect(
             try await store.status(of: file.id)
-                == ItemStatus(state: .inCloudOnly, pin: .none))
+                == ItemStatus(state: .inCloudOnly))
         #expect(try await store.status(of: nested.id).state == .onDevice)
         #expect(try await store.contentToDownload().isEmpty)
         _ = try await store.restore(file.id)
-        #expect(try await store.status(of: file.id).isPinned)
+        #expect(try await store.status(of: file.id).isKept)
         #expect(try await store.contentToDownload() == [file.id])
 
         try await store.moveToTrash(folder.id)
@@ -153,7 +153,7 @@ import Testing
         let store = try open()
         let kept = try await store.importFile(at: vault.makeSource("kept.jpg", length: 10))
         let folder = try await makeFolderWithFiles(in: store)
-        try addThumbnailsAndPins()
+        try addThumbnailsAndModes()
         clock.advance(by: 30 * Self.day)
         #expect(try await store.removeExpiredTrash() == 4)
 
@@ -165,7 +165,7 @@ import Testing
             deletes == [
                 [.text("entry"), .int(4)]
             ])
-        for table in ["contents", "chunks", "thumbnails", "pins"] {
+        for table in ["contents", "chunks", "thumbnails", "modes"] {
             #expect(try vault.query("SELECT DISTINCT file_id FROM \(table)") == [[.text(kept.id.hex)]])
         }
         // The tombstones stay.
@@ -301,9 +301,9 @@ extension TrashTests {
     }
 
     /// For every file; the sources are noise, of which the import makes no thumbnails.
-    private func addThumbnailsAndPins() throws {
+    private func addThumbnailsAndModes() throws {
         _ = try vault.query("INSERT INTO thumbnails SELECT file_id, x'00' FROM contents")
-        _ = try vault.query("INSERT INTO pins SELECT file_id FROM contents")
+        _ = try vault.query("INSERT INTO modes SELECT file_id, 1 FROM contents")
     }
 
     private func expectNoContent(sourceLocation: SourceLocation = #_sourceLocation) throws {

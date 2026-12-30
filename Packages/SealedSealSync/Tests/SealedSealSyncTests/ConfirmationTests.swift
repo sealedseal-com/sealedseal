@@ -67,7 +67,7 @@ import Testing
     }
 
     private func download(_ file: CatalogEntry, on device: Device) async throws {
-        try await device.vault.pin(file.id)
+        try await device.vault.setMode(.alwaysOffline, of: file.id)
         await device.sync()
         #expect(try await isWhole(file, on: device))
     }

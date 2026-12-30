@@ -51,7 +51,7 @@ The extension reads the key only through the target `SealedSealKeychain`, which 
 
 ## Database
 
-SQLite from the system, in the write-ahead log mode. Every commit is flushed to the drive, deleted values are overwritten, and temporary data stay in memory. The version of the schema is in `user_version`, now 4. A vault of an older version is migrated in one transaction when it is opened, with or without the key. A database of a newer version is refused and left unchanged.
+SQLite from the system, in the write-ahead log mode. Every commit is flushed to the drive, deleted values are overwritten, and temporary data stay in memory. The version of the schema is in `user_version`, now 5. A vault of an older version is migrated in one transaction when it is opened, with or without the key. A database of a newer version is refused and left unchanged.
 
 | Table | One row is | Columns |
 | --- | --- | --- |
@@ -60,7 +60,7 @@ SQLite from the system, in the write-ahead log mode. Every commit is flushed to 
 | `thumbnails` | One sealed thumbnail; a file from which none can be made has no row | `file_id`, `sealed` |
 | `contents` | A file whose content this device has or had | `file_id`, `chunk_count` (of the whole file), `uploaded` (safely in iCloud), `last_use` (a growing counter, not a time), `checked` (whether the confirmation in `uploaded` holds now; with `uploaded` = 0 it says that iCloud has all chunks except those here with `uploaded` = 0), `release_when_uploaded` (the user has released it, but it could not be removed yet) |
 | `chunks` | A chunk present on this device; goes with its row in `contents` | `file_id`, `idx`, `size` (sealed), `uploaded` (confirmed by iCloud), `verified` (0 for a chunk downloaded without the key, until it is checked) |
-| `pins` | A pinned file or folder, on this device only | `file_id` |
+| `modes` | A file or folder with a mode of its own, on this device only. Until version 4 these were `pins`, which became always offline | `file_id`, `mode` (0 automatic, 1 always offline, 2 always online) |
 | `outbox` | A change to send to iCloud. Content to upload is not here: it is what `contents` has with `uploaded` = 0 | `sequence` (random), `kind` (`header`, `entry`, `thumbnail`, `content`), `key`, `operation` (`save`, `delete`), `chunk_count` (of a file whose content is to be deleted from iCloud; 0 for a waiting tombstone of an item that expired by itself) |
 | `sent` | A version of an entry sent to iCloud since the last confirmed one, with no answer yet | `record_name`, `sealed` |
 | `inbox` | A sealed entry received from iCloud, waiting for the open vault | `record_name`, `system_fields` (null when the zone it came from was lost), `sealed`, `content` (as `cloud_content`) |
@@ -108,14 +108,30 @@ It is made by ImageIO, AVFoundation and PDFKit from the source in place and exis
 
 The interface asks for a thumbnail only when its row or tile is on the screen, at most four at a time, and decodes it outside the main thread. It keeps the pictures used last, at most 64 MB, only in memory, and a lock wipes them. A file without a thumbnail shows the icon of its type. The picture that follows the pointer while items are dragged has neither names nor thumbnails, because it can leave the window.
 
-### Release and the cache limit
+### Modes, release and the cache limit
 
-1. In one transaction the pin is removed (only by a release) and so are the rows in `chunks` of the released files. The row in `contents` stays, so the content is known to be in iCloud.
+Every file and folder can have one of three modes, on this device only. The mode of the item itself wins, then the one of the nearest folder with a mode, otherwise the item is automatic.
+
+| Mode | Content |
+| --- | --- |
+| Automatic | What is here stays while there is room. With "keep everything local" all of it is downloaded and stays |
+| Always offline | All of it is downloaded and stays. In the trash it is automatic |
+| Always online | Removed as soon as it is safely in iCloud and nobody reads it, also with "keep everything local" and in the trash |
+
+Automatic is stored only for an item inside a folder with another mode, against which it is a choice of its own. Content that was always offline and now is automatic, because of a change of a mode, a move here or on another device or the trash, stays and counts as opened just now; its running download stops and the downloaded part stays.
+
+Removing content from this device:
+
+1. In one transaction the rows in `chunks` of the files are removed. The row in `contents` stays, so the content is known to be in iCloud.
 2. After the commit the files are removed. Another transaction holds the write lock meanwhile, so that a chunk stored again by another process is not lost.
 
-Content is removed only when it is safely in iCloud: `uploaded` and `checked` are both 1, read in the same transaction as the removal. A single file that is not is refused and keeps its pin; with none of its chunks on this device there is nothing to lose and only the pin is removed. In a folder such files stay and get `release_when_uploaded`, and so does an open file. The release is finished after the confirmation, after the last reader is gone, or at the next opening, only while no other handle of the vault is open. Pinning the file or a folder with it cancels the wait, and so do moving it into a pinned folder, even for a while and before the confirmation, and "keep everything local".
+Content is removed only when it is safely in iCloud: `uploaded` and `checked` are both 1, read in the same transaction as the removal. This holds for all three ways:
 
-The cache limit counts only content safely in iCloud that is not pinned and releases whole files from the least recently used one; open files are skipped. With "keep everything local" nothing is released.
+- **Always online.** Content that is not safe or is being read stays and is removed after the confirmation, after the last reader is gone, or at the next opening.
+- **A release**, once and by the user, which does not change the mode. A single file that is not safe is refused. In a folder such files stay and get `release_when_uploaded`, and so does an open file; they are then removed in the same way. Setting the file or a folder with it to always offline cancels the wait, and so do moving it into such a folder, even for a while and before the confirmation, and "keep everything local". Content that is always offline is not released.
+- **The cache limit** counts only safe content of automatic files and releases whole files from the least recently used one; open files are skipped. When less space is free on the device than `minimumFreeBytes` (2 GB), it releases also below the limit, only as much as is missing. With "keep everything local" it releases nothing, whatever space is free.
+
+The cache limit, always online and a release that waited do nothing while another handle of the vault is open, because its readers cannot be seen. Content whose mode cannot be told, because the entry of the file or of a folder above it cannot be opened, stays.
 
 ### Status
 
@@ -135,7 +151,7 @@ A vault that does not synchronize keeps everything on every device. Once it sync
 
 Moving to the trash only changes the entry; the content stays. After 30 days, or on request, the item is deleted permanently with everything in it:
 
-1. In one transaction the entries are replaced by tombstones, their rows in `contents`, `chunks`, `pins`, `downloads` and `thumbnails` are removed, and the deletions of the entries are written to `outbox`. In a synchronized vault the sealed thumbnail stays until iCloud confirms the deletion, which may still be cancelled.
+1. In one transaction the entries are replaced by tombstones, their rows in `contents`, `chunks`, `modes`, `downloads` and `thumbnails` are removed, and the deletions of the entries are written to `outbox`. In a synchronized vault the sealed thumbnail stays until iCloud confirms the deletion, which may still be cancelled.
 2. After the commit the entries disappear from memory and the chunk files are removed.
 
 A tombstone is a sealed entry with `deletedAt` and without the name. It stays for good. An item that was changed after its folder was moved to the trash, for example on another device, does not expire with the folder and moves to the root.
@@ -179,7 +195,7 @@ The vault itself does not move to the container shared with the extension, so th
 Somebody with access to the disk, but without the key, can see:
 
 - the number of entries, files and thumbnails, and the sizes of files, sealed entries and sealed thumbnails;
-- which random identifiers are pinned, uploaded or present on the device, and the order of their last use;
+- which random identifiers have which mode, are uploaded or present on the device, and the order of their last use;
 - after the sync is set up, the identifier of the iCloud account, the zones, and which entries were sent or received;
 - which changes wait to be sent, which entries are waiting tombstones (in random order, so not what was deleted together) and which of them expired by themselves, which files wait to be downloaded and how urgently, the size of their chunks, and the times the system keeps for the files;
 - the header of the vault: its random identifier, the parameters and salt of the password derivation, and the vault key wrapped with the password and with the recovery key.
@@ -196,7 +212,7 @@ Names, the folder structure, types, dates in the catalog, content and keys are n
 - **Upload.** Chunks are separate files because CloudKit uploads assets from files. `nextUpload` returns the oldest import with unconfirmed chunks, `confirmChunk` stores each confirmation. When all are confirmed, `SyncEngine` asks iCloud once more whether it has them (`chunksNotFound` takes back the confirmation of those it does not have), the entry is sent with `content = 1`, and only its confirmation by `confirmContent` allows releasing the local content. Both the preparation of that entry and the confirmation are refused while a chunk is missing. Which entry belongs to the file is known only to the open vault, so after a restart with a locked vault the chunks go on and the entry waits; `contentsToComplete` lists such files.
 - **Checked confirmations.** `suspendConfirmations` keeps `uploaded` and clears `checked`. `VaultStore.contentsToCheck` then lists the files to ask iCloud about, those the user wants to release first, and `SyncStore.finishCheck` stores the answers, unless the confirmations were suspended again meanwhile. A chunk missing in iCloud is uploaded from here, also when this device does not have the other ones. A chunk that is nowhere here makes the content missing: both marks are 0, what is here stays, and the entry goes with `content = 0`, so that another device can complete it.
 - **Lost zones.** `zoneLost` drops what was confirmed in the zone and notes the loss, `adoptZones` stores the new identifiers and `leaveCloud` forgets the zones and the account. After a loss every file that is not confirmed is checked before its content is uploaded, because another device may have sent it already; `finishAllChecks` ends that.
-- **Download queue.** `VaultStore` keeps `downloads` in line with what should be on the device, is complete in iCloud and is not complete here: after a change of a pin, folder, trash or configuration, after `applyInbox` and when the vault is opened. `requestDownload` adds a file that is being opened or played, which goes first. A file deleted on any device leaves the queue whatever its priority.
+- **Download queue.** `VaultStore` keeps `downloads` in line with what should be on the device, is complete in iCloud and is not complete here: after a change of a mode, folder, trash or configuration, after `applyInbox` and when the vault is opened. `requestDownload` adds a file that is being opened or played, which goes first. A file deleted on any device leaves the queue whatever its priority.
 - **Downloaded chunks.** `storeDownloaded` works without the key. It checks the index and size, moves the file through staging as an import does, and marks the chunk as confirmed but not verified. `verifyDownloaded`, or the first read, decrypts it. A wrong chunk is dropped and downloaded once more; if it is wrong again before the vault is closed, it stays and the file is reported as damaged. A file can be read as soon as the needed chunks are there, and a reader can tell which are missing.
 - **Changes from other devices.** `applyInbox` of the open vault merges the inbox in batches of 500, each in one transaction, and returns what was changed, added and deleted. An entry without an unsent change takes the received version. Otherwise the two are merged by fields against `base_sealed`, as described in "Conflicts" of the [plan](superpowers/plans/2026-12-30-sync.md), and a result that differs from the received version stays in the `outbox`. The versions in `sent`, stored by `willSend` before each request, count as known too: when the server stored a change, the answer was lost and the user has returned the entry to its former state since, the return is a change and is sent. What was added, moved or restored here into a folder that another device moved to the trash goes to the root, unless the other device had the item in that folder too.
 - **Unreadable records.** A received entry that is damaged or written by a newer version of the app stays in the `inbox` and is counted as unreadable. The entry on this device stays as it is, with its unsent change, and is not sent until the record can be opened or a newer one replaces it.

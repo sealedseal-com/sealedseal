@@ -294,7 +294,7 @@ private actor FakeTarget: SyncTarget {
         await mac.close()
         let phone = try await Device("Phone", vaults, cloud)
         await phone.sync()
-        try await phone.vault.pin(file.id)
+        try await phone.vault.setMode(.alwaysOffline, of: file.id)
         let started = AsyncStream<Void>.makeStream()
         await cloud.setBeforeCall { call in
             guard call.operation == .loadChunk else { return }
@@ -336,7 +336,7 @@ private actor FakeTarget: SyncTarget {
         }
         let request = Task { try await phone.engine.requestChunks([0], of: opened.id, priority: .opened) }
         for await _ in started.stream { break }
-        try await phone.vault.pin(pinned.id)
+        try await phone.vault.setMode(.alwaysOffline, of: pinned.id)
         await phone.engine.syncNow()
         await phone.engine.pauseTransfers()
         gate.continuation.finish()

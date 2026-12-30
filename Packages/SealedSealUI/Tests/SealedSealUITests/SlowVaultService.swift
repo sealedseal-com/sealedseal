@@ -117,7 +117,8 @@ actor SlowVaultService: VaultService {
     func path(to id: FileID) throws -> [CatalogEntry] { throw VaultError.locked }
     func status(of id: FileID) throws -> ItemStatus { throw VaultError.locked }
     func isSynchronized() throws -> Bool { throw VaultError.locked }
-    func setKeptOnDevice(_ isKept: Bool, _ id: FileID) throws -> Int { throw VaultError.locked }
+    func setMode(_ mode: StorageMode, of id: FileID) throws { throw VaultError.locked }
+    func removeFromDevice(_ id: FileID) throws -> Int { throw VaultError.locked }
     func usage() throws -> StorageUsage { throw VaultError.locked }
     func thumbnail(of id: FileID) throws -> Data? { throw VaultError.locked }
     func createFolder(named name: String, in parent: FileID?) throws -> CatalogEntry { throw VaultError.locked }

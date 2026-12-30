@@ -91,7 +91,7 @@ public struct ViewerView: View {
             // At their full width, so that a long name is shortened first.
             if !isNarrow || isLow { statusLabel.fixedSize().padding(.trailing, isNarrow ? 8 : 0) }
             ShareButton(entry: model.entry) { model.pause() }
-            if let keepSwitch = model.keepSwitch { keepMenu(keepSwitch) }
+            if let choice = model.modeChoice { modeMenu(choice) }
         }
     }
 
@@ -101,20 +101,24 @@ public struct ViewerView: View {
         }
     }
 
-    /// A menu, because it also has room for the reason why the switch cannot be changed.
-    private func keepMenu(_ keepSwitch: KeepSwitch) -> some View {
-        Menu {
-            KeepSwitchItems(keepSwitch: keepSwitch) { isKept in Task { await model.setKeptOnDevice(isKept) } }
+    private func modeMenu(_ choice: ModeChoice) -> some View {
+        let mode = choice.mode ?? .automatic
+        return Menu {
+            ModeChoiceItems(choice: choice) { mode in
+                Task { await model.setMode(mode) }
+            } onRemove: {
+                Task { await model.removeFromDevice() }
+            }
         } label: {
-            HeaderIcon(name: keepSwitch.isOn ? "pin.fill" : "pin")
+            HeaderIcon(name: mode.icon)
         }
         .menuStyle(.button)
         .menuIndicator(.hidden)
         .buttonStyle(.themeSecondary)
         .fixedSize()
-        .accessibilityLabel(Text(.mainWindow("Keep on This Device")))
-        .accessibilityValue(Text(keepSwitch.isOn ? .mainWindow("On") : .mainWindow("Off")))
-        .help(Text(.mainWindow("Keep on This Device")))
+        .accessibilityLabel(Text(.mainWindow("Content on This Device")))
+        .accessibilityValue(Text(mode.title))
+        .help(Text(.mainWindow("Content on This Device")))
     }
 
     private var backTitle: Text {

@@ -86,7 +86,8 @@ import Testing
         for (id, content) in contents {
             #expect(try await readAll(id, from: service) == content)
             #expect(
-                try await service.status(of: id) == SealedSealUI.ItemStatus(state: .onlyOnThisDevice, pin: .everything))
+                try await service.status(of: id)
+                    == SealedSealUI.ItemStatus(state: .onlyOnThisDevice, isKeptBySettings: true))
         }
         await service.lock()
 
@@ -146,7 +147,7 @@ import Testing
                 #expect(
                     try await service.status(of: id)
                         == SealedSealUI.ItemStatus(
-                            state: .onlyOnThisDevice, pin: keepEverythingLocal ? .everything : .none))
+                            state: .onlyOnThisDevice, isKeptBySettings: keepEverythingLocal))
             }
             try await service.moveToTrash(folder.id)
             _ = try await service.restore(folder.id)
@@ -234,7 +235,8 @@ import Testing
         try FileManager.default.removeItem(at: place.root.appending(path: "chunks"))
         #expect(try await reader.read(100..<200) == content[100..<200])
         await #expect(throws: VaultError.contentNotLocal) { try await reader.read((4 << 20)..<(4 << 20) + 1) }
-        #expect(try await service.status(of: entry.id) == SealedSealUI.ItemStatus(state: .missing, pin: .everything))
+        #expect(
+            try await service.status(of: entry.id) == SealedSealUI.ItemStatus(state: .missing, isKeptBySettings: true))
 
         await service.lock()
         await #expect(throws: VaultError.locked) { try await reader.read(100..<200) }
@@ -289,7 +291,7 @@ import Testing
         #expect(try Data(contentsOf: target) == original)
         #expect(
             try await service.status(of: entry.id)
-                == SealedSealUI.ItemStatus(state: .missing, pin: .everything))
+                == SealedSealUI.ItemStatus(state: .missing, isKeptBySettings: true))
         let missing = place.directory.appending(path: "missing/export.mov")
         await #expect(throws: (any Error).self) { try await service.export(entry.id, to: missing) }
     }

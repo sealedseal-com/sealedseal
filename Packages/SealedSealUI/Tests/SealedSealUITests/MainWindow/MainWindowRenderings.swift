@@ -104,7 +104,7 @@ struct MainWindowRenderings {
             try await OffscreenRenderer.render(
                 ViewerView(model: viewer), named: "main-9-viewer", size: CGSize(width: 860, height: 300),
                 languages: [language]
-            ) { viewer.keepSwitch != nil }
+            ) { viewer.modeChoice != nil }
         }
     }
 
@@ -119,7 +119,10 @@ struct MainWindowRenderings {
         for (number, state) in states {
             let file = try await service.addFile(named: "\(number)-smlouva.txt", content: Data("made up".utf8))
             await service.setState(state, of: file.id)
-            if number == 7 { _ = try await service.setKeptOnDevice(true, file.id) }
+            // The mode is also next to the text of another state.
+            if [6, 7].contains(number) { try await service.setMode(.alwaysOffline, of: file.id) }
+            if number == 3 { try await service.setMode(.alwaysOnline, of: file.id) }
+            await service.setState(state, of: file.id)
         }
     }
 

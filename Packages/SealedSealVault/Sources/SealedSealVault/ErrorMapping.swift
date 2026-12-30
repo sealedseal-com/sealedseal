@@ -58,7 +58,6 @@ extension VaultError {
         case .contentDamaged(let chunk): .contentDamaged(chunk: chunk)
         case .notInCloudYet(let files): .notInCloudYet(files: files)
         case .cloudNotChecked: .cloudNotChecked
-        case .pinnedByFolder(let folder): .pinnedByFolder(folder)
         // Only the sync confirms chunks, and the service knows a header in iCloud.
         case .chunksNotConfirmed, .headerIsSynchronized: .storage(code: -1)
         }
@@ -98,13 +97,19 @@ extension SealedSealUI.ItemStatus {
             case .partial(let percent): .partial(percent: percent)
             case .inCloudOnly: .inCloudOnly
             }
-        let pin: SealedSealUI.PinState =
-            switch status.pin {
-            case .none: .none
-            case .own: .own
-            case .byFolder(let folder): .byFolder(folder)
-            case .everything: .everything
+        let mode: SealedSealUI.StorageMode =
+            switch status.mode {
+            case .automatic: .automatic
+            case .alwaysOffline: .alwaysOffline
+            case .alwaysOnline: .alwaysOnline
             }
-        self.init(state: state, pin: pin)
+        let source: SealedSealUI.ModeSource =
+            switch status.source {
+            case .device: .device
+            case .own: .own
+            case .folder(let folder): .folder(folder)
+            }
+        self.init(
+            state: state, mode: mode, source: source, isKeptBySettings: status.isKept && status.mode == .automatic)
     }
 }

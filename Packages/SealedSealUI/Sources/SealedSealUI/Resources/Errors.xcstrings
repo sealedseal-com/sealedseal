@@ -400,16 +400,6 @@
           }
         }
       }
-    },
-    "The item is kept on this device by a folder it is in." : {
-      "localizations" : {
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Položku ponechává v tomto zařízení složka, ve které je."
-          }
-        }
-      }
     }
   },
   "version" : "1.0"

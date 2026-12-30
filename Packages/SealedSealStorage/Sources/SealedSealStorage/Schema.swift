@@ -3,7 +3,7 @@ enum Schema {
     static var version: Int { steps.count }
 
     /// The statements leading from each version to the next one. A released step never changes.
-    static let steps = [version1, version2, version3, version4]
+    static let steps = [version1, version2, version3, version4, version5]
 
     /// Brings the database to the current version. A database of a newer version of the app stays unchanged.
     static func migrate(_ database: Database) throws {
@@ -188,5 +188,19 @@ enum Schema {
             PRIMARY KEY (record_name, sealed)
         ) STRICT, WITHOUT ROWID
         """,
+    ]
+
+    /// A mode instead of a pin, see `StorageMode`.
+    private static let version5 = [
+        """
+        CREATE TABLE modes (
+            file_id TEXT NOT NULL PRIMARY KEY,
+            mode INTEGER NOT NULL CHECK (mode IN (0, 1, 2))
+        ) STRICT, WITHOUT ROWID
+        """,
+        "INSERT INTO modes (file_id, mode) SELECT file_id, 1 FROM pins",
+        "DROP TABLE pins",
+        // Turning off a pin used to remove the content. What still waited for that is automatic now, so it stays.
+        "UPDATE contents SET release_when_uploaded = 0 WHERE release_when_uploaded = 1",
     ]
 }

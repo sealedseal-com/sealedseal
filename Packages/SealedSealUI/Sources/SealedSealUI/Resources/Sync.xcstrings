@@ -133,6 +133,16 @@
         }
       }
     },
+    "When this is off and automatic items exceed %@, those used longest ago stay only in iCloud." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Když je volba vypnutá a položky v režimu Automaticky zaberou víc než %@, zůstanou ty nejdéle nepoužité jen v iCloudu."
+          }
+        }
+      }
+    },
     "iCloud has not confirmed the change. Keep the old password and recovery key until you are online and this message is gone." : {
       "localizations" : {
         "cs" : {
@@ -611,16 +621,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Čeká se na připojení"
-          }
-        }
-      }
-    },
-    "When this is off and the files take more than %@, those used longest ago stay only in iCloud." : {
-      "localizations" : {
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Když je volba vypnutá a soubory zaberou víc než %@, zůstanou ty nejdéle nepoužité jen v iCloudu."
           }
         }
       }

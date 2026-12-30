@@ -112,6 +112,26 @@ import Testing
         #expect(try await phone.service.status(of: video).state == .inCloudOnly)
     }
 
+    /// The report of issue #196: turning the switch off removed the video from the Mac at once.
+    @Test func videoNoLongerKeptStaysOnDevice() async throws {
+        let defaults = MemoryDefaults()
+        defaults.set(false, forKey: StoredVaultService.keepsEverythingKey)
+        let mac = await TestDevice(cloud, defaults: defaults)
+        _ = try await mac.service.createVault(password: password)
+        try await mac.service.startSync()
+        let video = try await importFile(named: "video.mov", on: mac)
+        try await mac.service.setMode(.alwaysOffline, of: video)
+        #expect(try await mac.service.status(of: video) == .init(state: .onDevice, mode: .alwaysOffline, source: .own))
+
+        try await mac.service.setMode(.automatic, of: video)
+        #expect(try await mac.service.status(of: video) == .init(state: .onDevice))
+        #expect(try await read(video, 0..<Self.content.count, on: mac) == Self.content)
+        #expect(await loadCount() == 0)
+        // The other action of the menu still removes it.
+        #expect(try await mac.service.removeFromDevice(video) == 0)
+        #expect(try await mac.service.status(of: video) == .init(state: .inCloudOnly))
+    }
+
     /// The total follows a file that is read and then removed by the user, also from the viewer, which loads no list.
     @Test func totalFollowsReaderAndRelease() async throws {
         let mac = await TestDevice(cloud)
@@ -127,8 +147,17 @@ import Testing
         _ = try await read(video, 0..<10, on: phone)
         await phone.waitForState { $0.contentVersion == 1 }
         #expect(try await phone.service.usage() == StorageUsage(vaultBytes: size, localBytes: 4 << 20))
-        #expect(try await phone.service.setKeptOnDevice(false, video) == 0)
+        #expect(try await phone.service.removeFromDevice(video) == 0)
         await phone.waitForState { $0.cacheVersion == 1 }
+        #expect(try await phone.service.usage() == StorageUsage(vaultBytes: size, localBytes: 0))
+
+        // An always online file leaves by itself, when the mode is chosen and when its reader is gone.
+        _ = try await read(video, 0..<10, on: phone)
+        #expect(try await phone.service.usage().localBytes > 0)
+        try await phone.service.setMode(.alwaysOnline, of: video)
+        await phone.waitForState { $0.cacheVersion == 2 }
+        _ = try await read(video, 0..<10, on: phone)
+        await phone.waitForState { $0.cacheVersion == 3 }
         #expect(try await phone.service.usage() == StorageUsage(vaultBytes: size, localBytes: 0))
     }
 

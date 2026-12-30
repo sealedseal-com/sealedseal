@@ -109,13 +109,16 @@ public protocol VaultService: Sendable {
     func status(of id: FileID) async throws -> ItemStatus
     /// Whether the vault belongs to an iCloud account. Without it nothing can be downloaded or removed from this device.
     func isSynchronized() async throws -> Bool
-    /// The switch Keep on This Device. On: the content is downloaded and stays, of a folder also everything added later.
-    /// Off: it is removed from this device at once, unless a pinned folder or the settings keep it.
+    /// How the content of the item is kept on this device; for a folder also of everything that is or will be in it and has
+    /// no mode of its own or of a nearer folder. Never refused: content that is not safely in iCloud stays until it is.
+    func setMode(_ mode: StorageMode, of id: FileID) async throws
+    /// Removes the content of an automatic item from this device once and does not change its mode. An open file goes when
+    /// it is closed. What is always offline stays, and so does everything when the settings keep it.
     ///
-    /// Returns how many files in a folder stay until they are uploaded; each is then removed by itself, unless the
-    /// switch is turned on again. For a single file that is not safely in iCloud it throws `.notInCloudYet` or
-    /// `.cloudNotChecked` and the switch stays on, unless nothing of the file is on this device. `.pinnedByFolder` when only a folder above keeps the item.
-    func setKeptOnDevice(_ isKept: Bool, _ id: FileID) async throws -> Int
+    /// Returns how many files in a folder stay until they are uploaded; each is then removed by itself. For a single file
+    /// that is not safely in iCloud it throws `.notInCloudYet` or `.cloudNotChecked`, unless nothing of it is on this
+    /// device.
+    func removeFromDevice(_ id: FileID) async throws -> Int
     func usage() async throws -> StorageUsage
     /// A small picture of a file as JPEG, at most 512 pixels wide and high, decrypted only into memory. Also when the
     /// content is not on this device or the file is in the trash. `nil` when there is none or it is damaged.
@@ -226,23 +229,38 @@ public enum ItemState: Sendable, Equatable {
     case inCloudOnly
 }
 
-/// Why an item is kept on this device.
-public enum PinState: Sendable, Equatable {
-    case none
+/// How the content of an item is kept on this device. Every device has its own modes.
+public enum StorageMode: Sendable, CaseIterable {
+    /// What has been downloaded stays while there is room.
+    case automatic
+    case alwaysOffline
+    /// Here only while it is open or not safely in iCloud yet.
+    case alwaysOnline
+}
+
+/// Where the mode of an item comes from.
+public enum ModeSource: Sendable, Equatable {
+    /// Nobody has set any, so it is automatic.
+    case device
     case own
-    /// By this folder above it, so the switch of the item cannot be turned off.
-    case byFolder(FileID)
-    /// By the setting that keeps everything.
-    case everything
+    /// The nearest folder above it with a mode.
+    case folder(FileID)
 }
 
 public struct ItemStatus: Sendable, Equatable {
     public let state: ItemState
-    public let pin: PinState
+    public let mode: StorageMode
+    public let source: ModeSource
+    /// The item is automatic and the settings keep everything that is.
+    public let isKeptBySettings: Bool
 
-    public init(state: ItemState, pin: PinState = .none) {
+    public init(
+        state: ItemState, mode: StorageMode = .automatic, source: ModeSource = .device, isKeptBySettings: Bool = false
+    ) {
         self.state = state
-        self.pin = pin
+        self.mode = mode
+        self.source = source
+        self.isKeptBySettings = isKeptBySettings
     }
 }
 

@@ -132,7 +132,7 @@ struct TouchRenderings {
         try await OffscreenRenderer.render(
             ViewerView(model: viewer).environment(\.isTouch, true).environment(\.isNarrow, true),
             named: "iphone-9-viewer", size: Self.screens[0].size, languages: ["cs"]
-        ) { viewer.keepSwitch != nil }
+        ) { viewer.modeChoice != nil }
     }
 
     @Test func sharingOut() async throws {

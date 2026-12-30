@@ -145,12 +145,12 @@ import Testing
         let device = try StatusDevice()
         let folder = try await device.store.createFolder(named: "A", in: nil)
         try await device.store.addDownloadedFiles(count: 10_000, chunksEach: 5, chunkBytes: 1000, into: folder.id)
-        try await device.store.pin(folder.id)
+        try await device.store.setMode(.alwaysOffline, of: folder.id)
         let clock = ContinuousClock()
         var times: [Duration] = []
         for _ in 0..<5 {
             let start = clock.now
-            #expect(try await device.store.usage().pinnedBytes == 50_000_000)
+            #expect(try await device.store.usage().offlineBytes == 50_000_000)
             times.append(clock.now - start)
         }
         let best = try #require(times.min())
@@ -174,59 +174,59 @@ struct StatusRow: Sendable, CustomTestStringConvertible {
 
     /// The files have 5 chunks: 4 with 1053 sealed bytes and one with 933, together 5145.
     static let all = [
-        StatusRow(testDescription: "1 missing", status: .init(state: .missing, pin: .none), running: 0.5) {
+        StatusRow(testDescription: "1 missing", status: .init(state: .missing), running: 0.5) {
             let file = try await $0.importFile("a.jpg", into: $1)
             for index in 0..<3 { try await $0.sync.confirmChunk(index, of: file) }
             try await $0.loseChunk(4, of: file)
             return file
         },
         StatusRow(
-            testDescription: "2 uploading", status: .init(state: .uploading(percent: 45), pin: .none), running: 0.2
+            testDescription: "2 uploading", status: .init(state: .uploading(percent: 45)), running: 0.2
         ) {
             let file = try await $0.importFile("a.jpg", into: $1)
             for index in 0..<2 { try await $0.sync.confirmChunk(index, of: file) }
             return file
         },
-        StatusRow(testDescription: "3 waiting", status: .init(state: .waitingForUpload, pin: .none)) {
+        StatusRow(testDescription: "3 waiting", status: .init(state: .waitingForUpload)) {
             try await $0.importFile("a.jpg", into: $1)
         },
         StatusRow(
-            testDescription: "4 only here", isSynchronized: false, status: .init(state: .onlyOnThisDevice, pin: .none)
+            testDescription: "4 only here", isSynchronized: false, status: .init(state: .onlyOnThisDevice)
         ) { try await $0.importFile("a.jpg", into: $1) },
-        StatusRow(testDescription: "5 not uploaded yet", status: .init(state: .notUploadedYet, pin: .none)) {
+        StatusRow(testDescription: "5 not uploaded yet", status: .init(state: .notUploadedYet)) {
             try await $0.receiveFile(content: 0, into: $1)
         },
         StatusRow(
             testDescription: "5 without sync", isSynchronized: false,
-            status: .init(state: .notUploadedYet, pin: .none)
+            status: .init(state: .notUploadedYet)
         ) { try await $0.receiveFile(content: 0, into: $1) },
         StatusRow(
-            testDescription: "6 downloading", status: .init(state: .downloading(percent: 51), pin: .none), running: 0.5
+            testDescription: "6 downloading", status: .init(state: .downloading(percent: 51)), running: 0.5
         ) {
             let file = try await $0.receiveFile(content: 1, into: $1)
             try await $0.download(0..<2, of: file)
             return file
         },
         StatusRow(
-            testDescription: "6 waiting for download", status: .init(state: .downloading(percent: 0), pin: .own)
+            testDescription: "6 waiting for download", status: .offline(.downloading(percent: 0))
         ) {
             let file = try await $0.receiveFile(content: 1, into: $1)
-            try await $0.store.pin(file)
+            try await $0.store.setMode(.alwaysOffline, of: file)
             return file
         },
-        StatusRow(testDescription: "7 pinned", status: .init(state: .onDevice, pin: .own), isShownByFolder: false) {
+        StatusRow(testDescription: "7 pinned", status: .offline(.onDevice), isShownByFolder: false) {
             let file = try await $0.importFile("a.jpg", into: $1)
             try await $0.store.markUploaded(file)
-            try await $0.store.pin(file)
+            try await $0.store.setMode(.alwaysOffline, of: file)
             return file
         },
-        StatusRow(testDescription: "8 on device", status: .init(state: .onDevice, pin: .none), isShownByFolder: false) {
+        StatusRow(testDescription: "8 on device", status: .init(state: .onDevice), isShownByFolder: false) {
             let file = try await $0.receiveFile(content: 1, into: $1)
             try await $0.download(0..<5, of: file)
             return file
         },
         StatusRow(
-            testDescription: "9 partial", status: .init(state: .partial(percent: 79), pin: .none),
+            testDescription: "9 partial", status: .init(state: .partial(percent: 79)),
             folderState: .partial(percent: 89)
         ) {
             let file = try await $0.importFile("a.jpg", into: $1)
@@ -235,7 +235,7 @@ struct StatusRow: Sendable, CustomTestStringConvertible {
             return file
         },
         StatusRow(
-            testDescription: "10 in iCloud only", status: .init(state: .inCloudOnly, pin: .none), isShownByFolder: false
+            testDescription: "10 in iCloud only", status: .init(state: .inCloudOnly), isShownByFolder: false
         ) { try await $0.receiveFile(content: 1, into: $1) },
     ]
 }

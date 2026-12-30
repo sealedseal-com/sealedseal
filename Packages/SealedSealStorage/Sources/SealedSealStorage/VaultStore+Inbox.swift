@@ -66,6 +66,13 @@ extension VaultStore {
     /// Works in batches, each in one transaction. After an error the finished ones stay applied, and the next successful
     /// call reports also their changes.
     public func applyInbox() throws -> CatalogChanges {
+        let changes = try renewingUse { try mergeInbox() }
+        // An item may have left a folder that kept it.
+        if !changes.isEmpty { applyCacheLimit() }
+        return changes
+    }
+
+    private func mergeInbox() throws -> CatalogChanges {
         let database = try openDatabase()
         let cipher = CatalogCipher(vaultKey: try vaultKey())
         var last: Int64 = 0
@@ -95,8 +102,6 @@ extension VaultStore {
         // Not only after a reported change: a record may say just that the content is complete in iCloud now. What a failed
         // call has applied is covered by the next one, which finds the rest of the inbox.
         if last > 0 { refreshDownloads() }
-        // An item may have left a pinned folder.
-        if !unreportedChanges.isEmpty { applyCacheLimit() }
         defer { unreportedChanges = CatalogChanges() }
         return unreportedChanges
     }
