@@ -32,7 +32,7 @@ struct VideoView<Info: View>: View {
                     pointerRests = false
                     pointerMoves += 1
                 }
-                .overlay { if !model.isReady { ProgressView() } }
+                .overlay { if !model.isReady, !model.isStuck { ProgressView() } }
                 .contentShape(Rectangle())
                 .onTapGesture { tapPicture() }
             // Hidden, not removed, so that the keyboard shortcuts keep working.
@@ -136,7 +136,7 @@ struct VideoView<Info: View>: View {
             }
         }
         .tint(Theme.Colors.accent)
-        .disabled(!model.isReady)
+        .disabled(!model.isReady && !model.isStuck)
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
     }

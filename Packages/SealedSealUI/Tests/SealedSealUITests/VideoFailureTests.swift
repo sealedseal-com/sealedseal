@@ -17,6 +17,20 @@ import VideoToolbox
     private final class Failures { var all: [any Error] = [] }
     private let failures = Failures()
 
+    private final class Items {
+        var all: [FailingItem] = []
+        /// So many of the first items fail at once, before they are ready.
+        var failing = 0
+    }
+    private let items = Items()
+
+    private static func failure(_ cause: OSStatus) -> NSError {
+        let cause = NSError(domain: NSOSStatusErrorDomain, code: Int(cause))
+        return NSError(
+            domain: AVFoundationErrorDomain, code: AVError.unknown.rawValue, userInfo: [NSUnderlyingErrorKey: cause])
+    }
+    private static let noSound = failure(kAudioQueueErr_CannotStart)
+
     /// Some chunks come from iCloud only when the test says so; then they are on this device.
     private actor Download {
         private var isFinished = false
@@ -55,7 +69,14 @@ import VideoToolbox
 
     private func open(_ reader: any ContentReader) -> (video: VideoPlayerModel, player: RecordingPlayer) {
         let player = RecordingPlayer()
-        let video = VideoPlayerModel(reader: reader, player: player) { [failures] in failures.all.append($0) }
+        let video = VideoPlayerModel(
+            reader: reader, player: player,
+            makeItem: { [items] asset in
+                let item = FailingItem(asset: asset)
+                items.all.append(item)
+                if items.all.count <= items.failing { item.fail(Self.noSound) }
+                return item
+            }, onFailure: { [failures] in failures.all.append($0) })
         video.volume = 0
         return (video, player)
     }
@@ -159,6 +180,156 @@ import VideoToolbox
         #expect(abs(player.currentTime().seconds - 4) < 0.01)
         #expect(player.starts.count == (isPlaying ? 2 : 0))
         #expect(failures.all.isEmpty)
+        video.close()
+    }
+
+    // MARK: An item that failed for good
+
+    @Test(arguments: [true, false]) func failedItemIsReplacedAtItsPlace(isPlaying: Bool) async throws {
+        let (video, player) = open(try await reader())
+        try await wait { video.isReady }
+        video.seek(to: 4)
+        try await wait { !video.isSeeking }
+        player.hasNoSound = true
+        if isPlaying { video.togglePlayback() }
+        player.failItem(Self.noSound)
+        try await wait { video.isStuck && !video.isPlaying }
+        #expect(video.time == 4)
+        // The user can also choose another place meanwhile.
+        video.seek(to: 6)
+        #expect(video.time == 6 && !video.isSeeking)
+        // The next try fails too, now while it plays.
+        video.togglePlayback()
+        #expect(!video.isStuck)
+        try await wait { items.all.count == 2 && video.isPlaying }
+        player.failItem(Self.noSound)
+        try await wait { video.isStuck && !video.isPlaying }
+        #expect(video.time == 6)
+        player.hasNoSound = false
+        video.togglePlayback()
+        try await wait { video.time > 6.3 }
+        #expect(video.time < 8)
+        #expect(items.all.count == 3 && player.currentItem === items.all.last)
+        #expect(!video.isStuck)
+        #expect(failures.all.isEmpty)
+        video.close()
+    }
+
+    @Test func itemFailedBeforeStartIsReplaced() async throws {
+        items.failing = 2
+        let (video, player) = open(try await reader())
+        for count in 1...2 {
+            try await wait { video.isStuck }
+            #expect(!video.isReady && items.all.count == count)
+            #expect(player.starts.isEmpty)
+            video.togglePlayback()
+            #expect(!video.isStuck)
+        }
+        try await wait { video.time > 0.3 }
+        #expect(video.isReady && items.all.count == 3)
+        #expect(player.starts.count == 1)
+        #expect(failures.all.isEmpty)
+        video.close()
+    }
+
+    /// The player may first only report that it gave up, and the item fails later.
+    @Test func itemFailedAfterGivingUpIsReplaced() async throws {
+        let (video, player) = open(try await reader())
+        try await wait { video.isReady }
+        player.hasNoSound = true
+        video.togglePlayback()
+        player.giveUp()
+        try await wait { video.isStuck }
+        player.failItem(Self.noSound)
+        // Only another report of the same failure.
+        player.giveUp(cause: 0)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(video.isStuck)
+        player.hasNoSound = false
+        video.togglePlayback()
+        try await wait { video.time > 0.3 }
+        #expect(items.all.count == 2)
+        #expect(failures.all.isEmpty)
+        video.close()
+    }
+
+    @Test func pauseDuringRetryIsKept() async throws {
+        items.failing = 1
+        let (video, player) = open(try await reader())
+        try await wait { video.isStuck }
+        video.togglePlayback()
+        // As when the app is covered.
+        video.pause()
+        try await wait { video.isReady }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(player.starts.isEmpty && !video.isPlaying && !video.isStuck)
+        video.close()
+    }
+
+    @Test func lockDuringRetryIsFinal() async throws {
+        items.failing = 1
+        let (video, player) = open(try await reader())
+        try await wait { video.isStuck }
+        video.togglePlayback()
+        video.close()
+        video.togglePlayback()
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(items.all.count == 1 && player.currentItem == nil)
+        #expect(!video.isReady && !video.isStuck && player.starts.isEmpty)
+        #expect(failures.all.isEmpty)
+    }
+
+    @Test func failedItemWithAnotherReason() async throws {
+        let (video, player) = open(try await reader())
+        try await wait { video.isReady }
+        player.hasNoSound = true
+        video.togglePlayback()
+        // Late content: goes on by itself.
+        player.failItem(NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut))
+        try await wait { items.all.count == 2 && video.isPlaying }
+        #expect(!video.isStuck && failures.all.isEmpty)
+        player.failItem(Self.failure(0))
+        try await wait { !failures.all.isEmpty }
+        #expect(failures.all.first as? ViewerProblem == .notPlayable)
+        video.close()
+    }
+
+    // MARK: Seeks
+
+    @Test func givingUpAfterSeekIsNoticed() async throws {
+        let (video, player) = open(try await reader())
+        try await wait { video.isReady }
+        player.hasNoSound = true
+        video.togglePlayback()
+        video.seek(to: 4)
+        try await wait { !video.isSeeking }
+        player.giveUp(notifies: false)
+        try await wait { video.isStuck }
+        #expect(video.time == 4)
+        video.close()
+    }
+
+    @Test func seekOfStoppedVideoIsNotStuck() async throws {
+        let (video, player) = open(try await reader())
+        try await wait { video.isReady }
+        video.togglePlayback()
+        try await wait { video.time > 0.3 }
+        // As the system during a call.
+        player.rate = 0
+        try await wait { !video.isPlaying }
+        for target in [4, video.duration] {
+            video.seek(to: target)
+            try await wait { !video.isSeeking }
+            #expect(!video.isStuck)
+        }
+        // Playback that is moved to the end stops there.
+        video.seek(to: 5)
+        try await wait { !video.isSeeking }
+        video.togglePlayback()
+        try await wait { video.time > 5.2 }
+        video.seek(to: video.duration)
+        try await wait { !video.isSeeking && !video.isPlaying }
+        #expect(!video.isStuck)
         video.close()
     }
 
