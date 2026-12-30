@@ -41,6 +41,7 @@ public enum VaultError: Error, Equatable, Sendable {
     /// There is no answer from iCloud.
     case cloudUnavailable
     case cloudVaultNotFound
+    case cloudVaultExists
     /// Any other failure of iCloud, with its code for a bug report.
     case cloud(code: Int)
     /// Another device changed the password or the recovery key, and this one has not been unlocked with it yet.
@@ -101,6 +102,7 @@ public enum VaultError: Error, Equatable, Sendable {
         case .noCloudAccount: .error("Sign in to iCloud in the system settings and try again.")
         case .cloudUnavailable: .error("iCloud is not available now. Check your connection and try again.")
         case .cloudVaultNotFound: .error("There is no vault in iCloud.")
+        case .cloudVaultExists: .error("There already is another vault in iCloud.")
         case .cloud(let code): .error("Could not synchronize (code \(code)).")
         case .keysChangedElsewhere:
             .error("The password or the recovery key was changed on another device. Use the password set there.")

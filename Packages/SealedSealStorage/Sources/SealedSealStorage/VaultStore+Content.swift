@@ -118,6 +118,7 @@ extension VaultStore {
             for row in try database.rows("SELECT idx FROM chunks WHERE file_id = ?", [file]) {
                 guard case .int(let index) = row[0], !local.contains(Int(index)) else { continue }
                 try database.run("DELETE FROM chunks WHERE file_id = ? AND idx = ?", [file, .int(index)])
+                try SyncStore.forgetCheck(of: file, in: database)
                 isIncomplete = true
             }
             try database.run(

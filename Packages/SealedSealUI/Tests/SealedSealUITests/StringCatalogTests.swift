@@ -73,7 +73,8 @@ import Testing
                 .invalidRange,
                 .exportFailed, .storage(code: 13), .inUse, .sharing, .biometricsUnavailable, .biometricsCancelled,
                 .biometricsNotRecognized, .sourceDownloadFailed, .importInterrupted, .notAvailableOffline,
-                .noCloudAccount, .cloudUnavailable, .cloudVaultNotFound, .cloud(code: 1), .keysChangedElsewhere,
+                .noCloudAccount, .cloudUnavailable, .cloudVaultNotFound, .cloudVaultExists, .cloud(code: 1),
+                .keysChangedElsewhere,
                 .notInCloudYet(files: 1), .cloudNotChecked, .pinnedByFolder(FileID()),
             ] + BiometricLoss.allCases.map { .biometricKeyLost($0) }
         for error in errors { #expect(catalog.strings[error.message.key] != nil, "\(error)") }

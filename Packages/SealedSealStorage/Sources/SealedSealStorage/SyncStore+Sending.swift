@@ -97,7 +97,7 @@ extension SyncStore {
             """
             SELECT (SELECT COUNT(*) FROM outbox WHERE kind IN ('header', 'entry')),
                 (SELECT COALESCE(SUM(size), 0) FROM chunks JOIN contents USING (file_id)
-                WHERE contents.uploaded = 0 AND chunks.uploaded = 0)
+                WHERE contents.uploaded = 0 AND chunks.uploaded = 0 AND \(Self.canBeCompleted))
             """
         ).first
         guard case .int(let changes)? = row?[0], case .int(let bytes)? = row?[1] else { return (0, 0) }

@@ -280,10 +280,15 @@ import Testing
             #expect(tokens == [Data("token".utf8), Data([9])])
             #expect(marks == [[.int(0), .int(0)]])
             #expect(chunkMarks == [[.int(0)]])
-            changed = ["contents", "chunks"]
+            // Of the folder too, so that it does not tell which entries are files.
+            #expect(try vault.query("SELECT DISTINCT cloud_content FROM entries") == [[.null]])
+            changed = ["meta", "entries", "contents", "chunks"]
         }
         for table in changed { expected[table] = after[table] }
         #expect(after == expected)
+        // The user has yet to decide, unless only thumbnails were lost.
+        let loss = try vault.query("SELECT value FROM meta WHERE key = 'loss'")
+        #expect(loss == (zone == .thumbnails ? [] : [[.blob(Data([LossState.lost.rawValue]))]]))
         // Otherwise the zone would be created again without asking.
         #expect(try await sync.zoneIDs().count == 3)
         #expect(try await store.item(file.id) == file)

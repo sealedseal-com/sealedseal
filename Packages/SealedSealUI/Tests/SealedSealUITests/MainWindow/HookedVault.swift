@@ -65,6 +65,11 @@ actor HookedVault: VaultService {
         try await vault.joinVault(recoveryKey: recoveryKey, newPassword: newPassword)
     }
     func startSync() async throws { try await vault.startSync() }
+    func resolveRemovedVault(uploadAgain: Bool) async throws {
+        try await vault.resolveRemovedVault(uploadAgain: uploadAgain)
+    }
+    func useCurrentAccount() async throws { try await vault.useCurrentAccount() }
+    func itemsWithMissingContent() async throws -> [CatalogEntry] { try await vault.itemsWithMissingContent() }
     func syncNow() async throws { try await vault.syncNow() }
     func keepsEverythingOnDevice() async -> Bool { await vault.keepsEverythingOnDevice() }
     func setKeepsEverythingOnDevice(_ keeps: Bool) async throws { try await vault.setKeepsEverythingOnDevice(keeps) }

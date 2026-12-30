@@ -378,10 +378,8 @@ extension VaultStore {
     /// Whether iCloud has all chunks of content from this device and only the message about it is missing.
     private func isUploadComplete(of id: FileID, in database: Database) throws -> Bool {
         try !database.rows(
-            """
-            SELECT 1 FROM contents WHERE file_id = ? AND uploaded = 0 AND chunk_count =
-                (SELECT COUNT(*) FROM chunks WHERE chunks.file_id = contents.file_id AND chunks.uploaded = 1)
-            """, [.text(id.hex)]
+            "SELECT 1 FROM contents WHERE file_id = ? AND uploaded = 0 AND \(SyncStore.isCompleteInCloud)",
+            [.text(id.hex)]
         ).isEmpty
     }
 }

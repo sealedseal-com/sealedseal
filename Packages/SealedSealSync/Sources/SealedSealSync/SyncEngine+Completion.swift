@@ -39,7 +39,10 @@ extension SyncEngine {
         // In an order that does not tell the server which chunks were sent last.
         let names = counts.flatMap { id, count in (0..<count).map { Self.chunkName($0, of: id) } }.shuffled()
         let found: Set<String>
-        do { found = try await existingChunks(names) } catch let error as CloudError where !error.stopsSync {
+        do {
+            found = try await existing(names, in: .chunks)
+            try await checkAnswerCounts()
+        } catch let error as CloudError where !error.stopsSync {
             // Nothing is completed now, but the rest of the cycle goes on.
             publisher.update { $0.failure = .cloud(code: error.code) }
             return []
@@ -60,22 +63,4 @@ extension SyncEngine {
         }
         return complete
     }
-
-    private func existingChunks(_ names: [String]) async throws -> Set<String> {
-        let cloud = cloud
-        var found: Set<String> = []
-        var rest = names[...]
-        while !rest.isEmpty {
-            let batch = Array(rest.prefix(batchLimit(in: .chunks)))
-            do {
-                found.formUnion(try await request { try await cloud.existing(batch, in: .chunks) })
-                rest = rest.dropFirst(batch.count)
-            } catch CloudError.tooLarge where batch.count > 1 {
-                batchLimits[.chunks] = batch.count / 2
-            }
-        }
-        return found
-    }
-
-    static func chunkName(_ index: Int, of id: FileID) -> String { "\(id.hex)-\(index)" }
 }

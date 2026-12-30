@@ -261,6 +261,19 @@ extension SyncStore {
         }
     }
 
+    /// In the transaction that leaves iCloud by a decision of the user. A change made here is never lost: without iCloud
+    /// it is valid at once, in another account it still waits to be sent.
+    func leaveCloudHeader(for account: String?) throws {
+        if account == nil {
+            if let pending = try VaultStore.headers(in: database).pending {
+                try VaultStore.store(pending, in: database)
+            }
+            return try forgetCloudHeader()
+        }
+        // The other devices changed it only in the old account.
+        for key in [Key.received, Key.waits, Key.refused] { try database.setMeta(nil, key) }
+    }
+
     /// In the transaction that makes the vault local again.
     func forgetCloudHeader() throws {
         for key in [Key.pending, Key.replaceable, Key.received, Key.waits, Key.refused] {

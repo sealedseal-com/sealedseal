@@ -43,7 +43,9 @@ public actor SyncEngine {
     private(set) var recordNames: [FileID: String] = [:]
 
     private var cycle: Task<Void, Never>?
-    private var needsCycle = false
+    var needsCycle = false
+    /// The vault no longer belongs to iCloud, so no cycle may start.
+    var hasLeft = false
     private var timer: Task<Void, Never>?
     var uploads: Task<Void, Never>?
     var needsUploads = false
@@ -58,17 +60,17 @@ public actor SyncEngine {
     var downloadState = DownloadState()
     /// Set by `pauseTransfers`; the cycles go on.
     var isPaused = false
-    private var isSubscribed = false
+    var isSubscribed = false
 
     /// Of the confirmations in the store when this cycle began.
-    private var suspensions = 0
+    var suspensions = 0
     /// Records the server refused in this cycle.
     private(set) var refused: Set<String> = []
     /// Smaller batches the server asked for.
     var batchLimits: [CloudZone: Int] = [:]
     private var fullSince: Date?
     /// The user or the app asked for the cycle, so a full storage is tried too.
-    private var triesFullStorage = false
+    var triesFullStorage = false
     /// A full storage is tried with one record.
     var isProbing = false
 
@@ -135,6 +137,7 @@ public actor SyncEngine {
 
     /// Without waiting for it, and without trying a full storage before its time.
     public func startCycle() {
+        guard !hasLeft else { return }
         timer?.cancel()
         timer = nil
         needsCycle = true
@@ -224,8 +227,14 @@ public actor SyncEngine {
         try await checkNotSuspended()
         // The uploads are a task of their own, which a cancellation of this one would not end.
         try Task.checkCancellation()
+        // After a loss first, because iCloud may already have the content from another device.
+        let isCheckDue = vault == nil ? false : try await store.isCheckDue()
+        if isCheckDue, try await !checkConfirmations(ifSuspensionsAre: suspensions) { return }
         if mayUpload { startUploads() }
+        if !isCheckDue { _ = try await checkConfirmations(ifSuspensionsAre: suspensions) }
     }
+
+    func forgetRecordNames() { recordNames = [:] }
 
     /// An upload may find out during the cycle that the account or a zone is gone. The next cycle starts by checking them.
     private func checkNotSuspended() async throws {
@@ -276,48 +285,6 @@ public actor SyncEngine {
     func setStorageFull(_ isFull: Bool) {
         fullSince = isFull ? now() : nil
         publisher.setStorageFull(isFull)
-    }
-}
-
-// MARK: - Account and zones
-
-extension SyncEngine {
-    private func checkAccount() async throws -> Bool {
-        let cloud = cloud
-        let account = try await request { try await cloud.accountID() }
-        guard let known = try await store.account() else {
-            try await store.bindAccount(account)
-            return true
-        }
-        if known != account { await stopSync(.otherAccount) }
-        return known == account
-    }
-
-    private func checkZones() async throws -> Bool {
-        let cloud = cloud
-        var found = try await request { try await cloud.zoneIDs() }
-        let known = try await store.zoneIDs()
-        if known.isEmpty {
-            let missing = Set(CloudZone.allCases).subtracting(found.keys)
-            if !missing.isEmpty {
-                try await request { try await cloud.createZones(missing) }
-                found = try await request { try await cloud.zoneIDs() }
-            }
-            guard found.count == CloudZone.allCases.count else { throw CloudError.zoneMissing }
-            // Before anything of another vault is received.
-            let record = try await request { try await cloud.record(SyncStore.headerName, in: .catalog) }
-            if let record, try await CloudVault.decodedHeader(record).vaultID != store.vaultID() {
-                throw StorageError.wrongVaultKey
-            }
-            try await store.startSync(in: found, sendsHeader: record == nil)
-            return true
-        }
-        let lost = CloudZone.allCases.filter { found[$0] == nil || found[$0] != known[$0] }
-        guard !lost.isEmpty else { return true }
-        await stopSync(.removedFromCloud)
-        // Repeating it changes nothing.
-        for zone in lost { try await store.zoneLost(zone) }
-        return false
     }
 }
 
