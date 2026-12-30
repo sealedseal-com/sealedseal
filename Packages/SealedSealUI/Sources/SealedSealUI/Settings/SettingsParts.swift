@@ -9,10 +9,11 @@ struct KeySettingsScreen<Overview: View>: View {
 
     var body: some View {
         switch keys.screen {
-        case .overview: overview
+        case .overview: overview.task { await keys.refreshBiometrics() }
         case .passwordChange(let form): PasswordChangeView(model: form) { keys.cancel() }
         case .recoveryKeyRequest(let form): RecoveryKeyRequestView(model: form) { keys.cancel() }
         case .recoveryKey(let recoveryKey): RecoveryKeyView(model: recoveryKey)
+        case .biometricRequest(let form): BiometricRequestView(model: form) { keys.cancel() }
         }
     }
 }
@@ -113,7 +114,7 @@ private struct RecoveryKeyRequestView: View {
     }
 }
 
-private struct CancelButton: View {
+struct CancelButton: View {
     let action: () -> Void
 
     var body: some View {

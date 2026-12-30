@@ -15,7 +15,7 @@ public final class PhoneLockMonitor: NSObject {
     public init(model: AppModel, backgroundLock: BackgroundLock) {
         self.model = model
         self.backgroundLock = backgroundLock
-        activityMonitor = PhoneActivityMonitor { [weak model] in model?.autoLock?.registerActivity() }
+        activityMonitor = PhoneActivityMonitor { [weak model] in model?.registerActivity() }
         super.init()
         model.autoLock = AutoLock { [weak self] in self?.lockAfterInactivity() }
     }
@@ -23,6 +23,8 @@ public final class PhoneLockMonitor: NSObject {
     public func start() {
         guard !isStarted else { return }
         isStarted = true
+        // Until the first window is active; the system would refuse a prompt for Face ID before that.
+        model.isCovered = true
         activityMonitor.start()
         for (name, selector) in [
             (UIScene.willDeactivateNotification, #selector(deactivate)),

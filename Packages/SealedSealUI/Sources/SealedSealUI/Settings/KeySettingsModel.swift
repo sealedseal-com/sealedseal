@@ -9,12 +9,16 @@ public final class KeySettingsModel {
         case passwordChange(PasswordChangeModel)
         case recoveryKeyRequest(RecoveryKeyRequestModel)
         case recoveryKey(RecoveryKeyModel)
+        case biometricRequest(BiometricRequestModel)
     }
 
     private(set) var screen = Screen.overview
     private(set) var isUnlocked = false
     /// Whether to tell that the password was changed.
     private(set) var isPasswordChanged = false
+    private(set) var biometrics = BiometricStatus.unavailable
+    /// Why the unlocking with biometrics could not be turned off.
+    private(set) var biometricsError: VaultError?
 
     private var isDamageFound = false
     private let service: any VaultService
@@ -33,7 +37,10 @@ public final class KeySettingsModel {
     func vaultDidOpen() {
         isUnlocked = true
         isPasswordChanged = false
-        Task { await checkRecoveryKey() }
+        Task {
+            await checkRecoveryKey()
+            await refreshBiometrics()
+        }
     }
 
     /// Drops everything typed. Only a new recovery key stays until the user confirms it, because it cannot be shown
@@ -42,12 +49,40 @@ public final class KeySettingsModel {
         isUnlocked = false
         isDamageFound = false
         isPasswordChanged = false
+        biometricsError = nil
         if case .recoveryKey = screen { return }
         screen = .overview
     }
 
     func checkRecoveryKey() async {
         isDamageFound = (try? await service.needsNewRecoveryKey()) ?? false
+    }
+
+    /// The enrollment may change while the vault is open.
+    func refreshBiometrics() async {
+        biometrics = (try? await service.biometricStatus()) ?? .unavailable
+    }
+
+    /// The switch. Turning on asks for the password first.
+    @discardableResult func setBiometrics(_ isOn: Bool) -> Task<Void, Never>? {
+        guard isUnlocked, case .overview = screen, let method = biometrics.method else { return nil }
+        biometricsError = nil
+        isPasswordChanged = false
+        guard isOn else {
+            return Task {
+                do { try await service.turnOffBiometrics() } catch {
+                    // After a lock there is nobody to tell.
+                    if isUnlocked { biometricsError = VaultError(error) }
+                }
+                await refreshBiometrics()
+            }
+        }
+        screen = .biometricRequest(
+            BiometricRequestModel(method: method, service: service) { [weak self] finished in
+                if case .biometricRequest(let shown) = self?.screen, shown === finished { self?.screen = .overview }
+                Task { await self?.refreshBiometrics() }
+            })
+        return nil
     }
 
     // MARK: Screens
@@ -70,12 +105,12 @@ public final class KeySettingsModel {
             RecoveryKeyRequestModel(service: service) { [weak self] in self?.showRecoveryKey($0) })
     }
 
-    /// Leaves a form, also when the window is closed. A running password change goes on without its form, so that the
+    /// Leaves a form, also when the window is closed. A running change goes on without its form, so that the
     /// typed passwords do not stay when it fails. A running request for a recovery key stays; it drops its password
     /// itself. A new recovery key must be confirmed instead.
     public func cancel() {
         switch screen {
-        case .passwordChange: screen = .overview
+        case .passwordChange, .biometricRequest: screen = .overview
         case .recoveryKeyRequest(let form) where !form.isWorking: screen = .overview
         default: break
         }

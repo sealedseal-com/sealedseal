@@ -93,6 +93,24 @@ struct UnlockView: View {
 
     var body: some View {
         FormScreen(icon: "lock", title: .setup("The vault is locked"), text: nil) {
+            if case .lost(let loss) = model.biometrics.key {
+                WarningBox(text: VaultError.biometricKeyLost(loss).message)
+            }
+            if let method = model.biometrics.method, model.biometrics.canUnlock {
+                let name = method.name
+                Button {
+                    Task { await unlockWithBiometrics() }
+                } label: {
+                    Label {
+                        Text(.setup("Unlock with \(name)"))
+                    } icon: {
+                        Image(systemName: method.icon)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.themePrimary)
+                .disabled(model.isWorking)
+            }
             LabeledField(label: .setup("Password"), text: $model.password)
                 .focused($isFocused)
                 .disabled(model.isWorking)
@@ -114,6 +132,11 @@ struct UnlockView: View {
 
     private func submit() async {
         await model.submit()
+        isFocused = true
+    }
+
+    private func unlockWithBiometrics() async {
+        await model.unlockWithBiometrics()
         isFocused = true
     }
 }

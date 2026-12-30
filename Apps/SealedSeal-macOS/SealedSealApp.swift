@@ -9,7 +9,8 @@ struct SealedSealApp: App {
     @State private var lockMonitor: MacLockMonitor
 
     init() {
-        let model = AppModel(service: StoredVaultService(), sharingSource: MacSharingSource())
+        let service = StoredVaultService(biometrics: BiometricKeys(store: KeychainKeyStore()))
+        let model = AppModel(service: service, sharingSource: MacSharingSource())
         let autoLock = AutoLock { [weak model] in model?.beginLocking() }
         model.autoLock = autoLock
         _model = State(initialValue: model)

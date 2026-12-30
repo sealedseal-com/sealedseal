@@ -643,7 +643,7 @@ Rules:
 - Consumes: `VaultKey.thumbnailKey()`, `FileID`, `CoreError`
 - Produces: `public struct ThumbnailCipher: Sendable { public init(vaultKey: VaultKey); public func seal(_ image: Data, for id: FileID) throws -> Data; public func open(_ sealed: Data, for id: FileID) throws -> Data }`
 
-Phase 1 defines the thumbnail key but no format. The proposal follows the catalog entry: `version (1 byte = 1) ‖ nonce (12 random bytes) ‖ ciphertext ‖ tag (16 bytes)`, AES-256-GCM, AAD = ASCII `sealedseal/v1/thumbnail/` followed by the 16 bytes of the `FileID`. **Do not start this task before the owner approves the format (question 9).** The existing vectors in `format-v1.json` do not change.
+Phase 1 defines the thumbnail key but no format. The format, approved by the owner on 30 December 2026, follows the catalog entry: `version (1 byte = 1) ‖ nonce (12 random bytes) ‖ ciphertext ‖ tag (16 bytes)`, AES-256-GCM, AAD = ASCII `sealedseal/v1/thumbnail/` followed by the 16 bytes of the `FileID`. The file `thumbnail-v1.json` and the test that reads it wait until the format is frozen after the measurements with CloudKit (issue #27). The existing vectors in `format-v1.json` do not change.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -768,7 +768,7 @@ To settle in later phases: on iOS a process suspended while it holds a file lock
 
 ## Questions for the owner
 
-The specification does not determine these points. The tasks are written according to the recommendations so that work can be planned; only question 11 is decided. The last column says what a different answer changes.
+The specification does not determine these points. The tasks are written according to the recommendations so that work can be planned; only questions 9 and 11 are decided. The last column says what a different answer changes.
 
 | # | Question | Recommendation | Affects |
 | --- | --- | --- | --- |
@@ -780,7 +780,7 @@ The specification does not determine these points. The tasks are written accordi
 | 6 | What happens when a file with the same name is imported into the same folder? | Keep both and number the new one ("a 2.jpg"). Renaming to an existing name is allowed. | Tasks 3 and 5 |
 | 7 | What happens to a running import when the vault locks? On iPhone it locks by default as soon as the app goes to the background. | Cancel it, leave nothing behind and say so; the original is untouched. Continuing would keep the key in memory after locking. | Task 5, phase 4 |
 | 8 | Should the local vault be part of iCloud device backups and Time Machine? | No: iCloud already holds it, and a backup would count against the quota twice. A file not uploaded yet is then only on that device. | Task 4 (one setting) |
-| 9 | Is the thumbnail format in Task 9 approved? It adds a new format string. | Yes; it copies the scheme of catalog entries. | Task 9 |
+| 9 | Is the thumbnail format in Task 9 approved? It adds a new format string. | **Decided by the owner on 30 December 2026: yes.** It copies the scheme of catalog entries (issue #82). | Task 9 |
 | 10 | Is it acceptable that bookkeeping on the disk is not encrypted (sizes, counts, pins, order of last use, all under random identifiers)? | Yes; it is close to what Apple can see. Hiding it would need an encrypted database, a new dependency. | Task 1 |
 | 11 | Should the vault remember the original date of a photo or document? The entry of phase 1 has only the time of adding and of the last change. | **Decided by the owner on 30 December 2026: yes.** The entry has the optional `originalDate`, filled by the import (issue #70). | Issue #70, Task 5 |
 
