@@ -47,7 +47,7 @@ public final class VaultBrowser {
     public private(set) var usage: StorageUsage?
     /// Whether the vault synchronizes. Until then nothing in the window speaks of iCloud.
     public private(set) var isSynchronized = false
-    /// The status of the items that were on the screen or selected. After a load the old one stays until the new one is known.
+    /// The status of items and folders that were on the screen or selected. After a load the old one stays until the new one is known.
     var statuses: [FileID: ItemStatus] = [:]
     /// The items belong to `location`. Until then nothing is known about them, not even that there are none.
     public private(set) var isLoaded = false
@@ -199,7 +199,8 @@ public final class VaultBrowser {
             loadFailed = false
             revision += 1
             let ids = Set(newItems.map(\.id))
-            statuses = statuses.filter { ids.contains($0.key) }
+            let shown = ids.union(newFolders.map(\.id))
+            statuses = statuses.filter { shown.contains($0.key) }
             currentStatuses = []
             keepSelection(of: ids)
         } catch {

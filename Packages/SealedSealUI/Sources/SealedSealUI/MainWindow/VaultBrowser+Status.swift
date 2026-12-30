@@ -18,13 +18,15 @@ extension VaultBrowser {
         currentStatuses.insert(id)
     }
 
+    /// Only for the switch in the menu of the item, so not when it is known already or when there is no switch.
+    func loadStatusForMenu(of id: FileID) async {
+        guard isSynchronized, !currentStatuses.contains(id), !Task.isCancelled else { return }
+        await loadStatus(of: id)
+    }
+
     /// The menu needs the status of every selected item, but only the rows on the screen ask for theirs.
     func loadSelectedStatuses() async {
-        guard isSynchronized else { return }
-        for entry in selectedItems where !currentStatuses.contains(entry.id) {
-            guard !Task.isCancelled else { return }
-            await loadStatus(of: entry.id)
-        }
+        for entry in selectedItems { await loadStatusForMenu(of: entry.id) }
     }
 
     /// `nil` when the vault does not synchronize, because then nothing could be removed or downloaded, and until the

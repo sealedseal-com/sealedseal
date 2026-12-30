@@ -1,6 +1,7 @@
 import Foundation
 import SealedSealCore
 import SealedSealInMemoryVault
+import SwiftUI
 import Testing
 
 @testable import SealedSealUI
@@ -113,6 +114,25 @@ import Testing
         await fixture.browser.reload()
         #expect(await keepSwitch(for: [fixture.files[0]], in: fixture.browser) != nil)
     }
+
+    #if os(macOS)
+    /// The menu of a folder in the sidebar has the switch also while the folder is open and its own row is not shown.
+    @Test func sidebarKnowsStatusOfFolders() async throws {
+        let fixture = try await makeFixture()
+        let browser = fixture.browser
+        let host = NSHostingView(rootView: SidebarView(model: browser, onPrompt: { _ in }, onSettings: nil))
+        host.frame = CGRect(x: 0, y: 0, width: 240, height: 600)
+        for isOn in [false, true] {
+            host.layoutSubtreeIfNeeded()
+            let deadline = ContinuousClock.now + .seconds(5)
+            while browser.keepSwitch(for: [fixture.folder]) != KeepSwitch(isOn: isOn), ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            #expect(browser.keepSwitch(for: [fixture.folder]) == KeepSwitch(isOn: isOn))
+            await browser.setKeptOnDevice(true, [fixture.folder.id])
+        }
+    }
+    #endif
 
     @Test func statusesDoNotOutliveLock() async throws {
         let fixture = try await makeFixture()
