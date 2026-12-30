@@ -11,6 +11,8 @@ import SealedSealCore
 public protocol VaultService: Sendable {
     // MARK: Setup and lock
 
+    /// This one, `createVault` and both `unlock` methods throw `VaultError.inUse` while another instance of the app
+    /// works with the vault.
     func vaultExists() async throws -> Bool
     /// Creates a vault and leaves it unlocked. The returned recovery key cannot be obtained again.
     func createVault(password: String) async throws -> RecoveryKeyCode
