@@ -1,4 +1,5 @@
 import Foundation
+import SealedSealCore
 import Testing
 
 @testable import SealedSealStorage
@@ -19,12 +20,12 @@ import Testing
 
     @Test func migrationCreatesAllTables() throws {
         try Schema.migrate(database)
-        let expected = ["chunks", "contents", "entries", "meta", "outbox", "pins", "thumbnails"]
+        let expected = ["chunks", "contents", "downloads", "entries", "inbox", "meta", "outbox", "pins", "thumbnails"]
         #expect(try tableNames() == expected.map { [.text($0)] })
-        #expect(try database.value("PRAGMA user_version") == .int(1))
+        #expect(try database.value("PRAGMA user_version") == .int(2))
         let strict = try database.value(
             "SELECT count(*) FROM pragma_table_list WHERE strict = 1 AND schema = 'main'")
-        #expect(strict == .int(7))
+        #expect(strict == .int(9))
     }
 
     @Test func migrationIsRepeatable() throws {
@@ -35,9 +36,9 @@ import Testing
     }
 
     @Test func newerDatabaseIsRefused() throws {
-        try database.run("PRAGMA user_version = 2")
-        #expect(throws: StorageError.newerDatabase(version: 2)) { try Schema.migrate(database) }
-        #expect(try database.value("PRAGMA user_version") == .int(2))
+        try database.run("PRAGMA user_version = 3")
+        #expect(throws: StorageError.newerDatabase(version: 3)) { try Schema.migrate(database) }
+        #expect(try database.value("PRAGMA user_version") == .int(3))
         #expect(try tableNames().isEmpty)
     }
 
@@ -62,5 +63,126 @@ import Testing
         try database.run("DELETE FROM outbox")
         try database.run(sql, [.text("save")])
         #expect(try database.value("SELECT sequence FROM outbox") == .int(3))
+    }
+
+    // MARK: From version 1
+
+    /// A database of version 1 with 3 entries, 2 pins and 5 rows in the outbox, the last ones deletions.
+    private func makeVersionOne() throws {
+        for statement in Schema.steps[0] { try database.run(statement) }
+        try database.run("PRAGMA user_version = 1")
+        try database.run("INSERT INTO meta (key, value) VALUES ('header', x'01')")
+        for name in ["a", "b", "c"] {
+            try database.run("INSERT INTO entries (record_name, sealed) VALUES (?, x'02')", [.text(name)])
+        }
+        try database.run("INSERT INTO pins (file_id) VALUES ('f1'), ('f2')")
+        try database.run("INSERT INTO contents (file_id, chunk_count, uploaded, last_use) VALUES ('f1', 2, 0, 1)")
+        try database.run("INSERT INTO chunks (file_id, idx, size) VALUES ('f1', 0, 10), ('f1', 1, 5)")
+        for (kind, key, operation) in [
+            ("entry", "a", "save"), ("entry", "x", "save"), ("entry", "b", "save"), ("content", "f1", "save"),
+            ("entry", "c", "save"), ("entry", "x", "delete"),
+        ] {
+            try database.run(
+                "INSERT OR REPLACE INTO outbox (kind, key, operation) VALUES (?, ?, ?)",
+                [.text(kind), .text(key), .text(operation)])
+        }
+    }
+
+    private func dump(_ tables: [String]) throws -> [[[SQLValue]]] {
+        try tables.map { try database.rows("SELECT * FROM \($0) ORDER BY 1") }
+    }
+
+    @Test func versionOneIsMigrated() throws {
+        try makeVersionOne()
+        let before = try dump(["meta", "pins", "thumbnails"])
+        try Schema.migrate(database)
+
+        #expect(try dump(["meta", "pins", "thumbnails"]) == before)
+        // Nothing is in iCloud yet.
+        #expect(
+            try database.rows("SELECT * FROM entries")
+                == ["a", "b", "c"].map { [.text($0), .blob(Data([2])), .null, .null, .null] })
+        #expect(
+            try database.rows(
+                "SELECT file_id, chunk_count, uploaded, last_use, checked, release_when_uploaded FROM contents")
+                == [[.text("f1"), .int(2), .int(0), .int(1), .int(0), .int(0)]])
+        #expect(
+            try database.rows("SELECT idx, size, uploaded, verified FROM chunks")
+                == [[.int(0), .int(10), .int(0), .int(1)], [.int(1), .int(5), .int(0), .int(1)]])
+        #expect(
+            try database.rows("SELECT sequence, kind, key, operation FROM outbox")
+                == [
+                    [.int(1), .text("entry"), .text("a"), .text("save")],
+                    [.int(3), .text("entry"), .text("b"), .text("save")],
+                    [.int(4), .text("content"), .text("f1"), .text("save")],
+                    [.int(5), .text("entry"), .text("c"), .text("save")],
+                ])
+        // Higher also than the dropped deletion.
+        try database.run("INSERT INTO outbox (kind, key, operation) VALUES ('header', 'vault', 'save')")
+        #expect(try database.value("SELECT MAX(sequence) FROM outbox") == .int(7))
+        try database.run("DELETE FROM contents")
+        #expect(try database.value("SELECT count(*) FROM chunks") == .int(0))
+    }
+
+    @Test func interruptedMigrationLeavesVersionOne() throws {
+        try makeVersionOne()
+        // Makes the last statement fail.
+        try #require(Schema.steps[1].last?.contains("CREATE TABLE downloads") == true)
+        try database.run("CREATE TABLE downloads (x INTEGER)")
+        let tables = ["sqlite_schema", "sqlite_sequence", "meta", "entries", "pins", "contents", "chunks", "outbox"]
+        let before = try dump(tables)
+        #expect(throws: StorageError.self) { try Schema.migrate(database) }
+        #expect(try database.value("PRAGMA user_version") == .int(1))
+        #expect(try dump(tables) == before)
+
+        try database.run("DROP TABLE downloads")
+        try Schema.migrate(database)
+        #expect(try database.value("PRAGMA user_version") == .int(2))
+    }
+
+    /// The fixture was written by the app before version 2, with chunks of 1024 bytes and the password of `TestVault`.
+    /// If the sealed formats change before they are frozen, it has to be replaced.
+    @Test(arguments: [false, true]) func vaultOfVersionOneOpensWithNothingLost(syncOpensFirst: Bool) async throws {
+        let fixture = try #require(Bundle.module.url(forResource: "Fixtures/vault-schema-1", withExtension: nil))
+        let root = directory.url.appending(path: "Vault")
+        try FileManager.default.copyItem(at: fixture, to: root)
+        let sealedBefore = try rows("SELECT record_name, sealed FROM entries ORDER BY 1", at: root)
+        try #require(sealedBefore.count == 5)
+
+        let header = try #require(try VaultStore.storedHeader(at: root))
+        let sync = syncOpensFirst ? try SyncStore(root: root) : nil
+        let store = try VaultStore.open(
+            at: root, vaultKey: header.unlock(password: TestVault.password), configuration: TestVault.configuration)
+        #expect(await store.unreadableEntryCount == 0)
+        #expect(try await store.children(of: nil).map(\.name) == ["Photos", "renamed.txt", "Smlouvy"])
+        let contracts = try #require(try await store.children(of: nil).last)
+        let lease = try #require(try await store.children(of: contracts.id).first)
+        let note = try await store.children(of: nil)[1]
+        let trashed = try await store.trash()
+        #expect(trashed.map(\.name) == ["old.txt"])
+        #expect(try await store.status(of: contracts.id).isPinned)
+
+        // The content the fixture was made of.
+        for (entry, length, seed) in [(lease, 5000, 1), (note, 100, 2), (trashed[0], 300, 3)] {
+            let expected = Data((0..<length).map { UInt8(truncatingIfNeeded: $0 * 7 + $0 / 256 + seed) })
+            #expect(try await store.openContent(entry.id).read(0..<Int64(length)) == expected)
+        }
+
+        #expect(try rows("SELECT record_name, sealed FROM entries ORDER BY 1", at: root) == sealedBefore)
+        // All 5 entries wait to be sent, in the original order.
+        let waiting = try await (sync ?? SyncStore(root: root)).nextEntries(limit: 200, maxBytes: 1_000_000)
+        #expect(waiting.map(\.sequence) == [1, 2, 3, 11, 12])
+        #expect(Set(waiting.map(\.sealed)).count == 5)
+        #expect(try rows("SELECT 1 FROM outbox WHERE operation = 'delete'", at: root).isEmpty)
+        // The last sequence was 16, a deletion.
+        _ = try await store.rename(note.id, to: "again.txt")
+        #expect(try rows("SELECT MAX(sequence) FROM outbox", at: root) == [[.int(17)]])
+        await store.close()
+    }
+
+    private func rows(_ sql: String, at root: URL) throws -> [[SQLValue]] {
+        let database = try Database(url: root.appending(path: "catalog.sqlite"), create: false)
+        defer { database.close() }
+        return try database.rows(sql)
     }
 }

@@ -17,7 +17,8 @@ let package = Package(
         ),
         .testTarget(
             name: "SealedSealStorageTests",
-            dependencies: ["SealedSealStorage"]
+            dependencies: ["SealedSealStorage"],
+            resources: [.copy("Fixtures")]
         ),
     ]
 )

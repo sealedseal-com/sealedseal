@@ -29,7 +29,10 @@ import Testing
 
         let hex = SQLValue.text(entry.id.hex)
         let chunkCount = try #require(entry.layout).chunkCount
-        #expect(try vault.query("SELECT * FROM contents") == [[hex, .int(Int64(chunkCount)), .int(0), .int(1)]])
+        #expect(
+            try vault.query("SELECT file_id, chunk_count, uploaded, last_use FROM contents") == [
+                [hex, .int(Int64(chunkCount)), .int(0), .int(1)]
+            ])
         #expect(
             try vault.query("SELECT key, operation FROM outbox WHERE kind = 'content'") == [[hex, .text("save")]])
         // The folder and the file.

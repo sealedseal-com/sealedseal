@@ -23,17 +23,21 @@ The directory is excluded from device backups. Files and directories the storage
 
 ## Database
 
-SQLite from the system, in the write-ahead log mode. Every commit is flushed to the drive, deleted values are overwritten, and temporary data stay in memory. The version of the schema is in `user_version`, now 1. A database of a newer version is refused and left unchanged.
+SQLite from the system, in the write-ahead log mode. Every commit is flushed to the drive, deleted values are overwritten, and temporary data stay in memory. The version of the schema is in `user_version`, now 2. A vault of an older version is migrated in one transaction when it is opened, with or without the key. A database of a newer version is refused and left unchanged.
 
 | Table | One row is | Columns |
 | --- | --- | --- |
-| `meta` | A value of the whole vault, now only the header needed to unlock it with no network | `key`, `value` |
-| `entries` | One sealed catalog entry, a file or a folder | `record_name` (a random UUID), `sealed` |
+| `meta` | A value of the whole vault: the header needed to unlock it with no network, the identifier of the iCloud account, and for each zone in iCloud its identifier and the token of the last fetch | `key`, `value` |
+| `entries` | One sealed catalog entry, a file or a folder | `record_name` (a random UUID), `sealed`; the version iCloud confirmed last: `base_sealed`, `system_fields`, `cloud_content` (0 uploading, 1 complete, 2 removed), all null for an entry that is not there |
 | `thumbnails` | One sealed thumbnail; not used yet | `file_id`, `sealed` |
-| `contents` | A file whose content this device has or had | `file_id`, `chunk_count` (of the whole file), `uploaded`, `last_use` (a growing counter, not a time) |
-| `chunks` | A chunk present on this device; goes with its row in `contents` | `file_id`, `idx`, `size` (sealed) |
+| `contents` | A file whose content this device has or had | `file_id`, `chunk_count` (of the whole file), `uploaded`, `last_use` (a growing counter, not a time), `checked` (whether the confirmation in `uploaded` holds now), `release_when_uploaded`\* |
+| `chunks` | A chunk present on this device; goes with its row in `contents` | `file_id`, `idx`, `size` (sealed), `uploaded`\*, `verified`\* (0 for a chunk downloaded without the key) |
 | `pins` | A pinned file or folder, on this device only | `file_id` |
-| `outbox` | A change to send to iCloud | `sequence`, `kind` (`entry`, `thumbnail`, `content`), `key`, `operation` (`save`, `delete`) |
+| `outbox` | A change to send to iCloud | `sequence`, `kind` (`header`, `entry`, `thumbnail`, `content`), `key`, `operation` (`save`, `delete`), `chunk_count`\* |
+| `inbox` | A sealed entry received from iCloud, waiting for the open vault | `record_name`, `system_fields` (null when the zone it came from was lost), `sealed`, `content` (as `cloud_content`) |
+| `downloads`\* | A file whose content waits to be downloaded | `sequence`, `file_id`, `chunk_count`, `priority` |
+
+\* Prepared for the transfers of chunks, not used yet.
 
 The folder tree is not in the database. It is built in memory from the decrypted entries when the vault is opened. An entry that cannot be opened, because it is damaged or written by a newer version of the app, stays in the database, is only counted, and does not prevent opening the rest. If the key opens no entry and some refuse it, the vault is not opened.
 
@@ -110,15 +114,16 @@ Somebody with access to the disk, but without the key, can see:
 
 - the number of entries and files, and the sizes of files and of sealed entries;
 - which random identifiers are pinned, uploaded or present on the device, and the order of their last use;
+- after the sync is set up, the identifier of the iCloud account, the zones, and which entries were sent or received;
 - which changes wait to be sent, and the times the system keeps for the files;
 - the header of the vault: its random identifier, the parameters and salt of the password derivation, and the vault key wrapped with the password and with the recovery key.
 
-Names, the folder structure, types, dates in the catalog, content and keys are not among it. `AcceptanceTests` search every file of a vault for names, samples of content and the vault key after an import, rename, trash and release.
+Names, the folder structure, types, dates in the catalog, content and keys are not among it. No row connects an entry with its file identifier or says that it is a folder, but the order of `outbox` hints at which entry and content were added together. `AcceptanceTests` search every file of a vault for names, samples of content and the vault key after an import, rename, trash and release.
 
 ## Room for phase 3 (sync)
 
-- **Queue.** Each change writes its `outbox` row in the same transaction. A repeated change replaces the row and gets a new `sequence`, so the uploader can tell that a record changed while it was being sent. Sending, repeating and merging with remote changes are not designed here.
+- **Queue.** Each change writes its `outbox` row in the same transaction. A repeated change replaces the row and gets a new `sequence`, so the uploader can tell that a record changed while it was being sent. `SyncStore` reads the queue and confirms what was sent.
 - **Record names.** `record_name` is meant to be the name of the CloudKit record.
 - **Upload.** Chunks are separate files because CloudKit uploads assets from files. When all chunks of a file are in iCloud, `markUploaded` allows releasing its local content.
 - **Download.** `contentToDownload` lists what should be on the device and is not complete; `storeChunk` verifies and stores one chunk. A file can be read as soon as the needed chunks are there, and a reader can tell which are missing.
-- **Tables.** New ones are added by a migration that raises the version of the schema.
+- **State of the sync.** `SyncStore` has its own connection to the database and no key, so it works also while the vault is locked. A page of received changes and its token are stored in one transaction. When a zone in iCloud is lost, only what was confirmed in it is dropped. Merging the inbox, the transfers of chunks and the sync itself are not there yet.
