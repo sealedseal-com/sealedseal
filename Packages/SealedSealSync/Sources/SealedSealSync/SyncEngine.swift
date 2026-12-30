@@ -78,7 +78,7 @@ public actor SyncEngine {
     public init(
         store: SyncStore, cloud: any CloudDatabase, configuration: SyncConfiguration = SyncConfiguration(),
         retry: RetryPolicy = RetryPolicy(), now: @escaping @Sendable () -> Date = { Date() },
-        sleep: @escaping @Sendable (Double) async throws -> Void = { try await Task.sleep(for: .seconds($0)) },
+        sleep: (@Sendable (Double) async throws -> Void)? = nil,
         freeBytes: (@Sendable () -> Int64?)? = nil
     ) {
         self.store = store
@@ -86,7 +86,7 @@ public actor SyncEngine {
         self.configuration = configuration
         self.retry = retry
         self.now = now
-        self.sleep = sleep
+        self.sleep = sleep ?? { try await Task.sleep(for: .seconds($0)) }
         self.freeBytes = freeBytes
     }
 

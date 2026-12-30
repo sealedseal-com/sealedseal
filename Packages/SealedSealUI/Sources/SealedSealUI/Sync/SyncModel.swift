@@ -30,9 +30,10 @@ final class SyncModel {
 
     init(
         service: any VaultService,
-        sleep: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
+        sleep: (@Sendable (Duration) async -> Void)? = nil
     ) {
         self.service = service
+        let sleep = sleep ?? { try? await Task.sleep(for: $0) }
         // The stream keeps only the newest state, so nothing piles up during the sleep.
         Task { [weak self, states = service.syncStates] in
             for await state in states {

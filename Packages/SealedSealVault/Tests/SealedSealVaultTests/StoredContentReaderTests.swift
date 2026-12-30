@@ -111,8 +111,9 @@ import Testing
         let isForged = Mutex(true)
         await cloud.setAfterCall { call in
             guard call.operation == .loadChunk,
-                isForged.withLock({
-                    defer { $0 = false }; return $0
+                isForged.withLock({ isFirst in
+                    defer { isFirst = false }
+                    return isFirst
                 })
             else { return }
             try? await device.saveChunk(files[0], name: name) { _ in }
