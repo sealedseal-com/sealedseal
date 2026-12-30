@@ -181,6 +181,12 @@ struct TouchRenderings {
         for (name, layout) in [("6-list", MainWindowView.ItemLayout.list), ("7-grid", .grid)] {
             try await render(MainWindowView(model: browser, layout: .constant(layout), onSettings: {}), named: name)
         }
+        browser.startSelecting()
+        for entry in browser.items.prefix(3) { browser.select(entry.id, .toggle) }
+        for (name, layout) in [("10-selecting-list", MainWindowView.ItemLayout.list), ("10-selecting-grid", .grid)] {
+            try await render(MainWindowView(model: browser, layout: .constant(layout), onSettings: {}), named: name)
+        }
+        browser.endSelecting()
         for entry in browser.items where entry.kind != .folder {
             // The buttons do not grow with the text, so the narrowest picture would say nothing here.
             for screen in Self.screens where screen.name != "large-text" {

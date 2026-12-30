@@ -343,6 +343,16 @@
         }
       }
     },
+    "%lld selected" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vybráno: %lld"
+          }
+        }
+      }
+    },
     "Actions" : {
       "localizations" : {
         "cs" : {
@@ -505,6 +515,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Smazat originály? Přesunou se do koše tohoto Macu a zůstanou v něm čitelné, dokud ho nevysypete."
+          }
+        }
+      }
+    },
+    "Done" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hotovo"
           }
         }
       }
@@ -901,6 +921,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Obnovit"
+          }
+        }
+      }
+    },
+    "Select" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vybrat"
+          }
+        }
+      }
+    },
+    "Select All" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vybrat vše"
           }
         }
       }

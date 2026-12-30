@@ -19,10 +19,13 @@ struct ItemsView: View {
             .contentShape(Rectangle())
             .onTapGesture {
                 isFocused = true
-                model.clearSelection()
+                // A tap next to an item must not lose many selected ones.
+                if !model.isSelecting { model.clearSelection() }
             }
             .contextMenu {
-                if model.location != .trash { Button(.mainWindow("New Folder…")) { onPrompt(.newFolder) } }
+                if model.location != .trash, !model.isSelecting {
+                    Button(.mainWindow("New Folder…")) { onPrompt(.newFolder) }
+                }
             }
             .focusable()
             .focused($isFocused)
@@ -117,6 +120,8 @@ struct ItemsView: View {
     private func handle(_ press: KeyPress) -> KeyPress.Result {
         let hasCommand = press.modifiers.contains(.command)
         let extending = press.modifiers.contains(.shift)
+        // The arrows would replace the selection and Return would open a file.
+        if model.isSelecting, !hasCommand { return .ignored }
         switch press.key {
         case .upArrow where hasCommand:
             guard let folder = model.currentFolder else { return .ignored }
@@ -221,15 +226,21 @@ private struct ItemRow: View {
 
     /// The columns of the Mac do not fit iPhone, and with large text not even iPad.
     private var lines: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            name.lineLimit(2)
-            // One layout of the same views, because the label would lose its status in a new one.
-            detailsLayout {
-                ItemSize(model: model, entry: entry)
-                ItemStatusLabel(model: model, id: entry.id)
+        let layout =
+            typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
+            if model.isSelecting { SelectionMark(isSelected: isSelected) }
+            VStack(alignment: .leading, spacing: 4) {
+                name.lineLimit(2)
+                // One layout of the same views, because the label would lose its status in a new one.
+                detailsLayout {
+                    ItemSize(model: model, entry: entry)
+                    ItemStatusLabel(model: model, id: entry.id)
+                }
+                .font(Theme.Fonts.caption)
+                .padding(.leading, ItemPicture.rowSide(isTouch: true) + 10)
             }
-            .font(Theme.Fonts.caption)
-            .padding(.leading, ItemPicture.rowSide(isTouch: true) + 10)
         }
         .padding(.vertical, 10)
         .padding(.horizontal, 4)
@@ -288,7 +299,14 @@ struct ItemTile: View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: Theme.Metrics.controlRadius)
-                .strokeBorder(isSelected ? Theme.Colors.controlBorder : Theme.Colors.rowSeparator))
+                .strokeBorder(isSelected ? Theme.Colors.controlBorder : Theme.Colors.rowSeparator)
+        )
+        .overlay(alignment: .topTrailing) {
+            if model.isSelecting {
+                // The picture under it may have any color.
+                SelectionMark(isSelected: isSelected).background(Theme.Colors.background, in: Circle()).padding(8)
+            }
+        }
     }
 }
 

@@ -10,17 +10,23 @@ struct ItemMenu: View {
     let onPrompt: (Prompt) -> Void
     /// What the share sheet points to.
     var anchor: ShareAnchor?
+    /// Starts selecting by touch; `nil` where there is nothing to select or it already runs.
+    var onSelect: (() -> Void)?
     @Environment(\.isTouch) private var isTouch
     @Environment(ShareOut.self) private var shareOut: ShareOut?
 
     private var ids: [FileID] { entries.map(\.id) }
 
     var body: some View {
+        if let onSelect {
+            Button(.mainWindow("Select"), systemImage: "checkmark.circle", action: onSelect)
+            Divider()
+        }
         if isInTrash {
             Button(.mainWindow("Restore")) { Task { await model.restore(ids) } }
             Button(.mainWindow("Delete Permanently…"), role: .destructive) { onPrompt(.deletePermanently(ids)) }
         } else {
-            if entries.count == 1, let entry = entries.first {
+            if entries.count == 1, !model.isSelecting, let entry = entries.first {
                 if model.canOpen(entry) {
                     Button(.mainWindow("Open")) { Task { await model.open(entry.id) } }
                 }
@@ -29,8 +35,10 @@ struct ItemMenu: View {
                     Button(.mainWindow("Export…")) { onPrompt(.export(entry)) }.disabled(model.isExporting)
                 }
             }
-            if let shareOut, ShareOut.canShare(entries) {
+            // While selecting, the actions stay at their places.
+            if let shareOut, model.isSelecting || ShareOut.canShare(entries) {
                 Button(.mainWindow("Share…")) { shareOut.ask(entries, from: anchor) }
+                    .disabled(!ShareOut.canShare(entries))
             }
             Button(.mainWindow("Move to…")) { onPrompt(.move(ids)) }
             if let choice = model.modeChoice(for: entries) {
@@ -63,8 +71,6 @@ struct ItemInteractions: ViewModifier {
 
     func body(content: Content) -> some View {
         let isInTrash = model.location == .trash
-        // Items in the trash cannot be opened, so a tap selects them for the menu in the header.
-        let opensAtOnce = isTouch && !isInTrash
         let item =
             content
             .contentShape(Rectangle())
@@ -81,17 +87,18 @@ struct ItemInteractions: ViewModifier {
             #else
         .onTapGesture {
             onClick()
-            if opensAtOnce { open() } else { model.select(entry.id) }
+            tap()
         }
             #endif
             .contextMenu {
                 ItemMenu(
-                    model: model, entries: targets, isInTrash: isInTrash, onPrompt: onPrompt, anchor: anchor)
+                    model: model, entries: targets, isInTrash: isInTrash, onPrompt: onPrompt, anchor: anchor,
+                    onSelect: isTouch && !model.isSelecting ? { model.startSelecting(with: entry.id) } : nil)
             }
             .shareAnchor(anchor)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(model.selection.contains(entry.id) ? [.isButton, .isSelected] : .isButton)
-            .accessibilityAction { if opensAtOnce { open() } else { model.select(entry.id) } }
+            .accessibilityAction { if isTouch { tap() } else { model.select(entry.id) } }
             .accessibilityAction(named: Text(.mainWindow("Open"))) { open() }
         if isInTrash {
             item
@@ -114,6 +121,10 @@ struct ItemInteractions: ViewModifier {
             DragPicture(entries: targets)
         }
         #endif
+    }
+
+    private func tap() {
+        if !model.selectByTap(entry.id) { open() }
     }
 
     private func open() {
