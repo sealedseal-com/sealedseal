@@ -71,6 +71,69 @@ import Testing
         #expect(widths.count == 43)
         #expect(zip(widths, widths.dropFirst()).allSatisfy { $0 < $1 }, "\(widths)")
     }
+
+    /// The app may be suspended after that, so nothing may stay locked, coordinated or unfinished.
+    @Test(.timeLimit(.minutes(5))) func importInterruptedInBackgroundLeavesNothing() async throws {
+        let service = StoredVaultService(root: place.root, hasher: FastHasher())
+        _ = try await service.createVault(password: "made-up password")
+        let source = place.directory.appending(path: "a.mov")
+        #expect(FileManager.default.createFile(atPath: source.path, contents: nil))
+        let file = try FileHandle(forWritingTo: source)
+        try file.truncate(atOffset: 40_000_000)
+        try file.close()
+
+        let time = ExpiringTime()
+        let backgroundImport = BackgroundImport(time: time, expirationLimit: .seconds(60))
+        let vault = PacedVault(service)
+        let browser = VaultBrowser(service: vault, onLocked: {})
+        browser.backgroundImport = backgroundImport
+        let importing = Task { await browser.importFiles([source], into: nil) }
+        var steps = 0
+        for await _ in vault.steps {
+            steps += 1
+            if steps == 3 {
+                #expect(try stored().contains { $0.hasPrefix("staging/") })
+                backgroundImport.sceneChanged(to: .background)
+                // The handler holds this thread, so nobody can let the import go on later; two more steps of ten.
+                for _ in 0..<3 { vault.continueImport() }
+                time.expire()
+                // The app may be suspended now.
+                #expect(!time.isHeld)
+                #expect(try stored().allSatisfy { !$0.hasPrefix("staging/") })
+            }
+            vault.continueImport()
+        }
+        await importing.value
+        #expect(steps >= 3)
+        #expect(browser.importOutcome?.failures.map(\.error) == [.importInterrupted])
+        #expect(try await service.children(of: nil).isEmpty)
+        #expect(try stored().allSatisfy { !$0.hasPrefix("staging/") && !$0.hasPrefix("chunks/") })
+        // Would wait for ever if the import still held the coordinated read.
+        let isWritable = await withCheckedContinuation { continuation in
+            NSFileCoordinator().coordinate(with: [.writingIntent(with: source)], queue: OperationQueue()) {
+                continuation.resume(returning: $0 == nil)
+            }
+        }
+        #expect(isWritable)
+    }
+
+    private func stored() throws -> [String] {
+        try FileManager.default.subpathsOfDirectory(atPath: place.root.path)
+    }
+}
+
+/// Time in the background that ends when the test says so.
+@MainActor private final class ExpiringTime: BackgroundTime {
+    let remaining = Duration.seconds(30)
+    private(set) var isHeld = false
+    private(set) var expire: @MainActor () -> Void = {}
+
+    func begin(onExpiration: @escaping @MainActor () -> Void) {
+        isHeld = true
+        expire = onExpiration
+    }
+
+    func end() { isHeld = false }
 }
 
 private struct ShownImport: View {

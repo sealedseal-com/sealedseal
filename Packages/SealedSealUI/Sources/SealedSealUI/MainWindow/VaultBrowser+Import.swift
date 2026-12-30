@@ -122,12 +122,16 @@ extension VaultBrowser {
             return
         }
         importProgress = ImportProgress(fileName: "", finishedFiles: 0, totalFiles: sources.count, fraction: 0)
+        isImportInterrupted = false
+        // Strong on purpose: also after a lock the import must let go of its files before the app is suspended.
+        let backgroundID = backgroundImport?.importDidStart(filesInUse: filesInUse) { self.interruptImport() }
         var outcome = ImportOutcome()
         while !importQueue.isEmpty {
             let job = importQueue.removeFirst()
             await run(job, outcome: &outcome)
             importProgress?.finishFile()
         }
+        if let backgroundID { backgroundImport?.importDidEnd(backgroundID) }
         // After a lock nobody can be asked, so the originals stay.
         guard !isLocked else { return }
         importProgress = nil
@@ -146,6 +150,14 @@ extension VaultBrowser {
         currentImport?.cancel()
     }
 
+    /// Ends the import like `cancelImport`, but the files that are not in the vault yet are reported to the user.
+    func interruptImport() {
+        // Nothing to report when the user has cancelled it or the vault is locked.
+        guard importProgress != nil, currentImport?.isCancelled != true else { return }
+        isImportInterrupted = true
+        currentImport?.cancel()
+    }
+
     /// Ends the question after an import; the originals stay where they are.
     public func keepOriginals() {
         importOutcome = nil
@@ -161,11 +173,18 @@ extension VaultBrowser {
 
     private func run(_ job: ImportJob, outcome: inout ImportOutcome) async {
         let name = job.source.lastPathComponent
+        guard !isImportInterrupted else {
+            outcome.failures.append(ImportFailure(fileName: name, error: .importInterrupted))
+            return
+        }
         importProgress?.fileName = name
         let original = ImportedOriginal(url: job.source)
         let number = importProgress?.finishedFiles
-        let task = Task { [service, weak self] in
-            try await service.importFile(at: job.source, into: job.parent) { step in
+        filesInUse.enter()
+        // Not on the main actor, whose thread may be waiting for the end; see `BackgroundImport`.
+        let task = Task { @concurrent [service, filesInUse, weak self] in
+            defer { filesInUse.leave() }
+            return try await service.importFile(at: job.source, into: job.parent) { step in
                 if case .encrypting = step { original.rememberState() }
                 Task { @MainActor in self?.advanceImport(ofFile: number, to: step) }
             }
@@ -176,7 +195,10 @@ extension VaultBrowser {
             _ = try await task.value
             outcome.originals.append(original)
         } catch is CancellationError {
-            return
+            // Without the interruption the user cancelled it and knows about it.
+            if isImportInterrupted {
+                outcome.failures.append(ImportFailure(fileName: name, error: .importInterrupted))
+            }
         } catch VaultError.locked {
             report(VaultError.locked)
         } catch {

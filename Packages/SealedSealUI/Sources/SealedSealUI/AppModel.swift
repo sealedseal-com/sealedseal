@@ -41,6 +41,9 @@ public final class AppModel {
     }
     @ObservationIgnored private var videoObserver: Task<Void, Never>?
 
+    /// Lets an import finish in the background. Only iPhone and iPad set it, when the app starts.
+    var backgroundImport: BackgroundImport?
+
     let sharing: SharingGuard
     private let gate: VaultGate
     private let clipboard: RecoveryKeyClipboard
@@ -173,11 +176,12 @@ public final class AppModel {
     private func showOpenVault() {
         // Confirming the recovery key may come long after the vault was opened.
         guard !sharing.refresh(), gate.isOpen else { return showLocked() }
-        phase = .unlocked(
-            VaultBrowser(
-                service: service, onOpenFile: { [weak self] in self?.openViewer(for: $0) },
-                // The Lock button.
-                onLocked: { [weak self] in self?.beginLocking(isByHand: true) }))
+        let browser = VaultBrowser(
+            service: service, onOpenFile: { [weak self] in self?.openViewer(for: $0) },
+            // The Lock button.
+            onLocked: { [weak self] in self?.beginLocking(isByHand: true) })
+        browser.backgroundImport = backgroundImport
+        phase = .unlocked(browser)
         keys.vaultDidOpen()
         // The vault can be opened without an event that counts as activity, for example with VoiceOver.
         autoLock?.registerActivity()
