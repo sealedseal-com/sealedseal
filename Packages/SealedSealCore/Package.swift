@@ -17,7 +17,8 @@ let package = Package(
         ),
         .testTarget(
             name: "SealedSealCoreTests",
-            dependencies: ["SealedSealCore"]
+            dependencies: ["SealedSealCore"],
+            resources: [.copy("Vectors")]
         ),
     ]
 )
