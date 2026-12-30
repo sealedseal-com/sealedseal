@@ -1,23 +1,27 @@
 /// The only way the app opens and locks the vault, so that both never overlap.
 ///
 /// The screens before unlocking get the gate instead of the service. Every opening waits for everything started before
-/// it, and a lock always wins over an opening that started earlier.
+/// it, and a lock always wins over an opening that started earlier. Nothing opens while the device is sharing.
 @MainActor
 final class VaultGate {
     /// Whether the vault is open and nothing has locked it since. `false` as soon as a lock starts.
     private(set) var isOpen = false
 
     private let service: any VaultService
+    /// Reads the state now.
+    private let isSharing: () -> Bool
     /// Tells whether a lock came during an opening.
     private var lockCount = 0
     /// Ends when all openings and locks so far are finished.
     private var pending: Task<Void, Never>?
 
-    init(service: any VaultService) {
+    init(service: any VaultService, isSharing: @escaping () -> Bool) {
         self.service = service
+        self.isSharing = isSharing
     }
 
-    /// The key is returned even when a lock came meanwhile, because it cannot be obtained again; check `isOpen`.
+    /// The key is returned even when a lock came or sharing started meanwhile, because it cannot be obtained again;
+    /// check `isOpen`.
     func createVault(password: String) async throws -> RecoveryKeyCode {
         try await open { try await $0.createVault(password: password) }
     }
@@ -51,11 +55,13 @@ final class VaultGate {
         let startedAt = lockCount
         let opening = Task { [pending, service] in
             await pending?.value
+            guard !isSharing() else { throw VaultError.sharing }
             // Asked for before the lock, so it must not open the vault after it.
             guard lockCount == startedAt else { throw VaultError.locked }
             let result = try await work(service)
-            // The service may have handled the lock before this opening.
-            if lockCount == startedAt { isOpen = true } else { await service.lock() }
+            // Sharing may have started without a notification so far, and the service may have handled a lock before
+            // this opening.
+            if !isSharing(), lockCount == startedAt { isOpen = true } else { await service.lock() }
             return result
         }
         pending = Task { _ = await opening.result }

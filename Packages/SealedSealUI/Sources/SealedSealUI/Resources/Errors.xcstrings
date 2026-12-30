@@ -121,6 +121,16 @@
         }
       }
     },
+    "The vault does not open while the screen or audio is shared. Stop sharing and try again." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trezor se při sdílení obrazovky nebo zvuku neotevře. Ukončete sdílení a zkuste to znovu."
+          }
+        }
+      }
+    },
     "The vault is already open in another copy of SealedSeal. Quit it and try again." : {
       "localizations" : {
         "cs" : {

@@ -9,7 +9,7 @@ struct SealedSealApp: App {
     @State private var lockMonitor: MacLockMonitor
 
     init() {
-        let model = AppModel(service: StoredVaultService())
+        let model = AppModel(service: StoredVaultService(), sharingSource: MacSharingSource())
         let autoLock = AutoLock { model.beginLocking() }
         _model = State(initialValue: model)
         _autoLock = State(initialValue: autoLock)

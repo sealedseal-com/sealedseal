@@ -16,13 +16,22 @@ public struct SettingsView: View {
     }
 
     public var body: some View {
-        KeySettingsScreen(keys: model.keys) { overview }
+        content
             .frame(width: 460)
             .fixedSize(horizontal: false, vertical: true)
             .background(Theme.Colors.background)
             .modifier(PrivacyCover(isCovered: model.isCovered))
             .preferredColorScheme(.dark)
             .tint(Theme.Colors.accent)
+    }
+
+    /// While the device is sharing, the vault is locked and only a new recovery key could be here.
+    @ViewBuilder private var content: some View {
+        if model.sharing.isSharing, case .recoveryKey = model.keys.screen {
+            SharingWarningView(model: model)
+        } else {
+            KeySettingsScreen(keys: model.keys) { overview }
+        }
     }
 
     private var overview: some View {

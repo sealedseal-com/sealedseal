@@ -25,9 +25,11 @@ public struct RootView: View {
     }
 
     @ViewBuilder private var screen: some View {
-        // Above everything, also when the vault locked meanwhile: the key cannot be shown again and the old one no
-        // longer works. The Mac shows it in the window with the settings.
-        if isTouch, case .recoveryKey(let recoveryKey) = model.keys.screen {
+        // The warning is above everything. Then a new recovery key, also when the vault locked meanwhile: it cannot be
+        // shown again and the old one no longer works. The Mac shows it in the window with the settings.
+        if model.sharing.isSharing {
+            SharingWarningView(model: model)
+        } else if isTouch, case .recoveryKey(let recoveryKey) = model.keys.screen {
             RecoveryKeyView(model: recoveryKey)
         } else {
             phase

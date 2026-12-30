@@ -1,0 +1,66 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Careful, audio is going to another device" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pozor, zvuk jde do jiného zařízení"
+          }
+        }
+      }
+    },
+    "Careful, you are sharing your screen" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pozor, sdílíte obrazovku"
+          }
+        }
+      }
+    },
+    "Target: %@" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cíl: %@"
+          }
+        }
+      }
+    },
+    "The vault can be opened only after you stop mirroring or recording the screen." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trezor půjde otevřít, až přestanete zrcadlit nebo nahrávat obrazovku."
+          }
+        }
+      }
+    },
+    "The vault can be opened only after you switch the audio back to this device or to headphones." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trezor půjde otevřít, až zvuk přepnete zpět do tohoto zařízení nebo do sluchátek."
+          }
+        }
+      }
+    },
+    "Your new recovery key is hidden. It appears again when the sharing ends." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nový obnovovací klíč je skrytý. Znovu se ukáže, až sdílení skončí."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

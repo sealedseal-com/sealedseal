@@ -11,6 +11,8 @@ public enum VaultError: Error, Equatable, Sendable {
     /// The vault was written by a newer version of the app.
     case newerVersion
     case locked
+    /// The screen or audio is shared, so the vault does not open.
+    case sharing
     case diskFull
     case unsupportedType, notARegularFile, sourceUnreadable, sourceChanged
     case itemNotFound, notAFolder, invalidName, wouldCreateCycle
@@ -32,6 +34,8 @@ public enum VaultError: Error, Equatable, Sendable {
         case .vaultDamaged: .error("The data needed to unlock the vault is damaged.")
         case .newerVersion: .error("The vault was created by a newer version of SealedSeal. Update the app.")
         case .locked: .error("The vault is locked.")
+        case .sharing:
+            .error("The vault does not open while the screen or audio is shared. Stop sharing and try again.")
         case .diskFull: .error("There is not enough free space on this device. Free some space and try again.")
         case .unsupportedType:
             .error("This file type is not supported. You can import JPG, HEIC, MP4, MOV, PDF and TXT files.")
