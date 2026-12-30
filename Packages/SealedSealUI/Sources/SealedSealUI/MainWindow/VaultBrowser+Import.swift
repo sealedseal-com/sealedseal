@@ -124,7 +124,7 @@ extension VaultBrowser {
         importProgress = ImportProgress(fileName: "", finishedFiles: 0, totalFiles: sources.count, fraction: 0)
         isImportInterrupted = false
         // Strong on purpose: also after a lock the import must let go of its files before the app is suspended.
-        let backgroundID = backgroundImport?.importDidStart { self.interruptImport() }
+        let backgroundID = backgroundImport?.importDidStart(filesInUse: filesInUse) { self.interruptImport() }
         var outcome = ImportOutcome()
         while !importQueue.isEmpty {
             let job = importQueue.removeFirst()
@@ -180,8 +180,11 @@ extension VaultBrowser {
         importProgress?.fileName = name
         let original = ImportedOriginal(url: job.source)
         let number = importProgress?.finishedFiles
-        let task = Task { [service, weak self] in
-            try await service.importFile(at: job.source, into: job.parent) { step in
+        filesInUse.enter()
+        // Not on the main actor, whose thread may be waiting for the end; see `BackgroundImport`.
+        let task = Task { @concurrent [service, filesInUse, weak self] in
+            defer { filesInUse.leave() }
+            return try await service.importFile(at: job.source, into: job.parent) { step in
                 if case .encrypting = step { original.rememberState() }
                 Task { @MainActor in self?.advanceImport(ofFile: number, to: step) }
             }

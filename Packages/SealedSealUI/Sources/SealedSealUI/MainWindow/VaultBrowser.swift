@@ -69,6 +69,8 @@ public final class VaultBrowser {
     /// The app ran out of time in the background, so the rest of the running import is only reported.
     @ObservationIgnored var isImportInterrupted = false
     @ObservationIgnored var backgroundImport: BackgroundImport?
+    /// Empty while the import uses no file.
+    @ObservationIgnored let filesInUse = DispatchGroup()
 
     /// - Parameters:
     ///   - trashOriginal: Moves an imported original to the Trash of the Mac.

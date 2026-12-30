@@ -83,7 +83,7 @@ import Testing
         try file.close()
 
         let time = ExpiringTime()
-        let backgroundImport = BackgroundImport(time: time)
+        let backgroundImport = BackgroundImport(time: time, expirationLimit: .seconds(60))
         let vault = PacedVault(service)
         let browser = VaultBrowser(service: vault, onLocked: {})
         browser.backgroundImport = backgroundImport
@@ -94,12 +94,17 @@ import Testing
             if steps == 3 {
                 #expect(try stored().contains { $0.hasPrefix("staging/") })
                 backgroundImport.sceneChanged(to: .background)
+                // The handler holds this thread, so nobody can let the import go on later; two more steps of ten.
+                for _ in 0..<3 { vault.continueImport() }
                 time.expire()
+                // The app may be suspended now.
+                #expect(!time.isHeld)
+                #expect(try stored().allSatisfy { !$0.hasPrefix("staging/") })
             }
             vault.continueImport()
         }
         await importing.value
-        #expect(steps == 3 && !time.isHeld)
+        #expect(steps >= 3)
         #expect(browser.importOutcome?.failures.map(\.error) == [.importInterrupted])
         #expect(try await service.children(of: nil).isEmpty)
         #expect(try stored().allSatisfy { !$0.hasPrefix("staging/") && !$0.hasPrefix("chunks/") })

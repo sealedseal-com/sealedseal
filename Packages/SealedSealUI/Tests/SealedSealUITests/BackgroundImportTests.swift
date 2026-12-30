@@ -72,7 +72,8 @@ import Testing
         for file in files { try Data(repeating: 7, count: 100).write(to: file) }
         hooked = HookedVault(service)
         model = AppModel(service: hooked)
-        backgroundImport = BackgroundImport(time: time, wait: { [time] in await time.wait($0) })
+        backgroundImport = BackgroundImport(
+            time: time, expirationLimit: .seconds(10), wait: { [time] in await time.wait($0) })
         model.backgroundImport = backgroundImport
         // The second file stops in the middle, whether it is cancelled or not, until the test lets it go on.
         await hooked.setBeforeImport { number in
@@ -91,6 +92,10 @@ import Testing
     private func browser() throws -> VaultBrowser {
         guard case .unlocked(let browser) = model.phase else { throw VaultError.locked }
         return browser
+    }
+
+    private func usesNoFile(_ browser: VaultBrowser) -> Bool {
+        browser.filesInUse.wait(timeout: .now()) == .success
     }
 
     /// Returns while the second file is being imported.
@@ -122,14 +127,19 @@ import Testing
         let importing = await startImport(browser)
         backgroundImport.sceneChanged(to: .background)
         switch end {
-        case .estimate: await time.pass(seconds: 25)
-        // The estimate was wrong.
-        case .expiration: time.expire()
+        case .estimate:
+            await time.pass(seconds: 25)
+            #expect(browser.isImportInterrupted)
+            // The file is still open, so the app must not be suspended yet.
+            #expect(time.isHeld)
+            release.yield()
+        case .expiration:
+            // The estimate was wrong. When the handler returns, the app may be suspended.
+            release.yield()
+            time.expire()
+            #expect(browser.isImportInterrupted && !time.isHeld)
+            #expect(usesNoFile(browser))
         }
-        #expect(browser.isImportInterrupted)
-        // The file is still open, so the app must not be suspended yet.
-        #expect(time.isHeld)
-        release.yield()
         await importing.value
         #expect(!time.isHeld && time.requestCount == 1)
 
@@ -143,6 +153,31 @@ import Testing
         browser.keepOriginals()
         await browser.importFiles([files[1]], into: nil)
         #expect(browser.importOutcome?.originals.count == 1 && browser.importOutcome?.failures.isEmpty == true)
+    }
+
+    /// The system ends an app that keeps the time, so a file that cannot be let go of must not hold the handler.
+    @Test func expirationDoesNotWaitForever() async throws {
+        let time = FakeBackgroundTime()
+        let backgroundImport = BackgroundImport(
+            time: time, expirationLimit: .milliseconds(50), wait: { await time.wait($0) })
+        let browser = try browser()
+        browser.backgroundImport = backgroundImport
+        let importing = await startImport(browser)
+        backgroundImport.sceneChanged(to: .background)
+        time.expire()
+        #expect(!time.isHeld)
+        release.yield()
+        await importing.value
+        #expect(browser.importOutcome?.failures.map(\.fileName) == ["2.txt", "3.txt"])
+        // Nothing more may start before the return.
+        browser.keepOriginals()
+        await browser.importFiles([files[1]], into: nil)
+        #expect(browser.importOutcome?.failures.map(\.error) == [.importInterrupted])
+        #expect(!time.isHeld && time.requestCount == 1)
+        browser.keepOriginals()
+        backgroundImport.sceneChanged(to: .active)
+        await browser.importFiles([files[1]], into: nil)
+        #expect(browser.importOutcome?.originals.count == 1)
     }
 
     @Test func returnBeforeEndLetsImportContinue() async throws {
@@ -199,8 +234,8 @@ import Testing
         let importing = await startImport(browser)
         browser.cancelImport()
         backgroundImport.sceneChanged(to: .background)
-        time.expire()
         release.yield()
+        time.expire()
         await importing.value
         #expect(browser.importOutcome?.originals.count == 1 && browser.importOutcome?.failures.isEmpty == true)
     }
