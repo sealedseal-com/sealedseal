@@ -218,6 +218,67 @@ import Testing
         #expect(try await service.children(of: nil).map(\.name) == ["1.txt"])
     }
 
+    private func unlock() async throws -> VaultBrowser {
+        guard case .locked(let unlock) = model.phase else { throw VaultError.storage(code: -1) }
+        unlock.password = "made-up password"
+        await unlock.submit()
+        return try browser()
+    }
+
+    /// While the vault is locked, only the number of the files is known.
+    @Test(arguments: [true, false]) func stoppedImportIsReportedAfterLock(endsBeforeLock: Bool) async throws {
+        weak var locked: VaultBrowser?
+        do {
+            let browser = try browser()
+            locked = browser
+            let importing = await startImport(browser)
+            backgroundImport.sceneChanged(to: .background)
+            await time.pass(seconds: 25)
+            #expect(browser.isImportInterrupted)
+            if endsBeforeLock {
+                release.yield()
+                await importing.value
+                #expect(browser.importOutcome?.failures.count == 2)
+            }
+            await model.beginLocking().value
+            #expect(browser.importOutcome == nil && browser.importQueue.isEmpty && browser.importProgress == nil)
+            release.yield()
+            await importing.value
+        }
+        #expect(model.unreportedFileCount == 2)
+        // The names are gone with everything that could hold them.
+        for _ in 0..<200 where locked != nil { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(locked == nil)
+
+        backgroundImport.sceneChanged(to: .active)
+        let next = try await unlock()
+        #expect(next.problem == .filesNotImported(count: 2) && next.importOutcome == nil)
+        #expect(model.unreportedFileCount == 0)
+        // Another lock before the user has confirmed the message.
+        await model.lock()
+        let last = try await unlock()
+        #expect(last.problem == .filesNotImported(count: 2))
+        last.problem = nil
+        await model.lock()
+        #expect(try await unlock().problem == nil)
+    }
+
+    /// Only an import that stopped in the background is reported; one that a lock ended is not, as before.
+    @Test func otherImportsAreNotReportedAfterLock() async throws {
+        let importing = await startImport(try browser())
+        await model.beginLocking().value
+        release.yield()
+        await importing.value
+        #expect(model.unreportedFileCount == 0)
+        let browser = try await unlock()
+        #expect(browser.problem == nil)
+        let missing = directory.appending(path: "missing.txt")
+        await browser.importFiles([missing], into: nil)
+        #expect(browser.importOutcome?.failures.count == 1)
+        await model.lock()
+        #expect(try await unlock().problem == nil)
+    }
+
     @Test(arguments: [false, true]) func importStartedInBackgroundNeedsTimeToo(isRefused: Bool) async throws {
         let browser = try browser()
         backgroundImport.sceneChanged(to: .background)

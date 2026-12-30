@@ -181,6 +181,8 @@ extension BrowserProblem {
         case .vault(let error): error.message
         case .originalsKept(let count):
             .mainWindow("\(count) originals were not moved to the Trash. They changed or cannot be deleted.")
+        case .filesNotImported(let count):
+            .mainWindow("The import stopped in the background. \(count) files were not imported. Import them again.")
         }
     }
 }

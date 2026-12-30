@@ -92,52 +92,67 @@ struct UnlockView: View {
     @FocusState private var isFocused: Bool
 
     var body: some View {
-        FormScreen(icon: "lock", title: .setup("The vault is locked"), text: nil) {
+        FormScreen(picture: .seal, title: .setup("The vault is locked"), text: nil) {
             if case .lost(let loss) = model.biometrics.key {
                 WarningBox(text: VaultError.biometricKeyLost(loss).message)
             }
-            if let method = model.biometrics.method, model.biometrics.canUnlock {
-                let name = method.name
-                Button {
-                    Task { await unlockWithBiometrics() }
-                } label: {
-                    Label {
-                        Text(.setup("Unlock with \(name)"))
-                    } icon: {
-                        Image(systemName: method.icon)
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.themePrimary)
-                .disabled(model.isWorking)
+            switch model.form {
+            case .unknown: EmptyView()
+            case .biometrics(let method): biometricForm(method)
+            case .password(let alternative): passwordForm(alternative)
             }
-            LabeledField(label: .setup("Password"), text: $model.password)
-                .focused($isFocused)
-                .disabled(model.isWorking)
-            if let error = model.error { ErrorText(error.message) }
-            SubmitButton(title: .setup("Unlock"), isWorking: model.isWorking, isEnabled: model.canSubmit) {
-                Task { await submit() }
-            }
-            Button {
-                model.forgotPassword()
-            } label: {
-                Text(.setup("Forgot your password?")).frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.themeSecondary)
-            .disabled(model.isWorking)
         }
         .submitsFromKeyboard { await submit() }
-        .onAppear { isFocused = true }
+    }
+
+    @ViewBuilder private func biometricForm(_ method: BiometricMethod) -> some View {
+        SubmitButton(
+            title: method.unlockTitle, icon: method.icon, isWorking: model.isWorking, isEnabled: !model.isWorking
+        ) {
+            Task { await model.unlockWithBiometrics() }
+        }
+        if let error = model.error { ErrorText(error.message) }
+        LinkButton(title: .setup("Unlock with the password")) { model.choosePassword() }
+            .disabled(model.isWorking)
+    }
+
+    @ViewBuilder private func passwordForm(_ alternative: BiometricMethod?) -> some View {
+        LabeledField(label: .setup("Password"), text: $model.password)
+            .focused($isFocused)
+            .disabled(model.isWorking)
+            .onAppear { isFocused = true }
+            // The field loses the focus while it is disabled.
+            .onChange(of: model.isWorking) { if !model.isWorking { isFocused = true } }
+        if let error = model.error { ErrorText(error.message) }
+        // Enabled also without a password; then it only returns the focus to the field.
+        SubmitButton(title: .setup("Unlock"), isWorking: model.isWorking, isEnabled: !model.isWorking) {
+            Task { await submit() }
+        }
+        Button {
+            model.forgotPassword()
+        } label: {
+            Text(.setup("Forgot your password?")).frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.themeSecondary)
+        .disabled(model.isWorking)
+        if let alternative {
+            LinkButton(title: alternative.unlockTitle) { model.chooseBiometrics() }
+                .disabled(model.isWorking)
+        }
     }
 
     private func submit() async {
+        guard model.canSubmit else { return isFocused = true }
         await model.submit()
-        isFocused = true
     }
+}
 
-    private func unlockWithBiometrics() async {
-        await model.unlockWithBiometrics()
-        isFocused = true
+extension BiometricMethod {
+    fileprivate var unlockTitle: LocalizedStringResource {
+        switch self {
+        case .touchID: .setup("Unlock with Touch ID")
+        case .faceID: .setup("Unlock with Face ID")
+        }
     }
 }
 

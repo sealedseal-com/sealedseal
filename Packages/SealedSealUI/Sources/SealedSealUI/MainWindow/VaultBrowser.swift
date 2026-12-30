@@ -25,6 +25,8 @@ public enum BrowserProblem: Equatable, Sendable {
     case vault(VaultError)
     /// These original files stayed where they were after an import.
     case originalsKept(count: Int)
+    /// An import stopped in the background and the vault locked before the user saw the list of these files.
+    case filesNotImported(count: Int)
 }
 
 /// The state of the main window: the folder tree, the open folder or the trash, the selection and the actions.
@@ -69,6 +71,9 @@ public final class VaultBrowser {
     /// The app ran out of time in the background, so the rest of the running import is only reported.
     @ObservationIgnored var isImportInterrupted = false
     @ObservationIgnored var backgroundImport: BackgroundImport?
+    /// Gets, after a lock, the number of files that were not imported and that the user has not been told about. It may
+    /// be called more than once.
+    @ObservationIgnored var onUnreportedFiles: (Int) -> Void = { _ in }
     /// Empty while the import uses no file.
     @ObservationIgnored let filesInUse = DispatchGroup()
 
@@ -295,6 +300,7 @@ public final class VaultBrowser {
     /// Drops everything readable for good.
     func close() {
         isLocked = true
+        onUnreportedFiles(unreportedFileCount)
         loadNumber += 1
         currentImport?.cancel()
         importQueue = []

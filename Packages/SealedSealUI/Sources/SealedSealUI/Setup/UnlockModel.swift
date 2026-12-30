@@ -4,10 +4,20 @@ import Observation
 /// Unlocking with the password or with biometrics.
 @MainActor @Observable
 public final class UnlockModel {
+    enum Form: Equatable {
+        /// For the moment before it is known whether biometrics can be used.
+        case unknown
+        case biometrics(BiometricMethod)
+        /// `alternative` is the way back to biometrics, if they can be used.
+        case password(alternative: BiometricMethod?)
+    }
+
     public var password = ""
     public private(set) var isWorking = false
     public private(set) var error: VaultError?
     private(set) var biometrics = BiometricStatus.unavailable
+    private var isStatusKnown = false
+    private var isPasswordChosen = false
 
     private let gate: VaultGate
     private let onUnlock: () -> Void
@@ -17,6 +27,26 @@ public final class UnlockModel {
         self.gate = gate
         self.onUnlock = onUnlock
         self.onForgottenPassword = onForgottenPassword
+    }
+
+    var form: Form {
+        guard isStatusKnown else { return .unknown }
+        guard biometrics.canUnlock, let method = biometrics.method else { return .password(alternative: nil) }
+        return isPasswordChosen ? .password(alternative: method) : .biometrics(method)
+    }
+
+    func choosePassword() {
+        guard !isWorking else { return }
+        error = nil
+        isPasswordChosen = true
+    }
+
+    /// Only shows the form; the prompt waits for its button.
+    func chooseBiometrics() {
+        guard !isWorking else { return }
+        error = nil
+        password = ""
+        isPasswordChosen = false
     }
 
     public var canSubmit: Bool { !isWorking && !password.isEmpty }
@@ -36,7 +66,12 @@ public final class UnlockModel {
         }
     }
 
-    func refreshBiometrics() async { biometrics = await gate.biometricStatus() }
+    func refreshBiometrics() async {
+        biometrics = await gate.biometricStatus()
+        isStatusKnown = true
+        // Biometrics may have become usable while the user is typing.
+        if !password.isEmpty { isPasswordChosen = true }
+    }
 
     /// Also a typed password waits until the prompt is closed.
     func unlockWithBiometrics() async {
