@@ -45,8 +45,13 @@ final class RecordingPlayer: AVPlayer, @unchecked Sendable {
         isStalled = false
         guard notifies else { return }
         let cause = NSError(domain: NSOSStatusErrorDomain, code: Int(cause))
-        let error = NSError(
-            domain: AVFoundationErrorDomain, code: AVError.unknown.rawValue, userInfo: [NSUnderlyingErrorKey: cause])
+        fail(
+            NSError(
+                domain: AVFoundationErrorDomain, code: AVError.unknown.rawValue, userInfo: [NSUnderlyingErrorKey: cause]
+            ))
+    }
+
+    func fail(_ error: NSError) {
         NotificationCenter.default.post(
             name: AVPlayerItem.failedToPlayToEndTimeNotification, object: currentItem,
             userInfo: [AVPlayerItemFailedToPlayToEndTimeErrorKey: error])

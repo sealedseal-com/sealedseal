@@ -83,7 +83,8 @@ final class VideoPlayerModel {
             forInterval: CMTime(value: 1, timescale: 4), queue: .main
         ) { [weak self] now in
             MainActor.assumeIsolated {
-                guard let self, !self.isSeeking, !self.isAtDamagedEnd else { return }
+                // An item opened again starts at zero, but the video continues at its place.
+                guard let self, self.isReady, !self.isSeeking, !self.isAtDamagedEnd else { return }
                 self.time = now.seconds
                 self.leaveGap()
             }
@@ -116,8 +117,8 @@ final class VideoPlayerModel {
         duration = item.duration.seconds.isFinite ? item.duration.seconds : 0
         isReady = true
         if !gaps.isEmpty, healthyTime(from: 0) >= duration { return itemDidFail(nil) }
-        // Only an item opened again starts elsewhere than at the beginning.
-        if time > 0 { seek(to: time) }
+        // Only an item opened again starts elsewhere than at the beginning, or plays at once.
+        if time > 0 || playsAfterSeek { seek(to: time) }
         leaveGap()
     }
 
@@ -247,6 +248,7 @@ final class VideoPlayerModel {
         isSeeking = false
         nextSeek = nil
         seekNumber += 1
+        playsAfterSeek = playsAfterSeek || startedAt != nil
         startedAt = nil
         // The new item reads the damaged chunks again. With the old one their gaps may never be found.
         if gaps.isEmpty { damagedChunks = [] }

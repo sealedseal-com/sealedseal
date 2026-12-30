@@ -145,6 +145,23 @@ import VideoToolbox
         video.close()
     }
 
+    @Test(arguments: [true, false]) func videoOpenedAgainGoesOn(isPlaying: Bool) async throws {
+        let (video, player) = open(try await reader())
+        try await wait { video.isReady }
+        video.seek(to: 4)
+        try await wait { !video.isSeeking }
+        player.hasNoSound = true
+        if isPlaying { video.togglePlayback() }
+        let item = player.currentItem
+        player.fail(NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut))
+        try await wait { player.currentItem !== item && video.isReady && !video.isSeeking }
+        #expect(video.time == 4)
+        #expect(abs(player.currentTime().seconds - 4) < 0.01)
+        #expect(player.starts.count == (isPlaying ? 2 : 0))
+        #expect(failures.all.isEmpty)
+        video.close()
+    }
+
     /// More than the 15 seconds after which the player gives up without sound.
     @Test func lateContentOnlyStopsVideo() async throws {
         let reader = try await reader()
