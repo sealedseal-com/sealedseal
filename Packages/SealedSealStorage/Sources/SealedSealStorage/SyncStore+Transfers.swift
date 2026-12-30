@@ -16,6 +16,10 @@ public struct UploadItem: Sendable, Equatable {
     public let chunkCount: Int
     /// The chunks iCloud has not confirmed yet, in order.
     public let chunks: [Int]
+    /// Sizes of all sealed chunks in order.
+    public let sizes: [Int64]
+    /// Among the files to upload, for `nextUpload(after:)`.
+    public let position: Int64
 }
 
 /// A file whose content is being downloaded.
@@ -32,23 +36,26 @@ public struct DownloadItem: Sendable, Equatable {
 
 extension SyncStore {
     /// The file imported first of those with chunks to send. Without files that lost a chunk on this device, which
-    /// cannot be completed and must not block the others.
+    /// cannot be completed and must not block the others. `position` skips the files up to that one.
     ///
     /// The queue is made of `contents`, not of the outbox, where the order would tell which entry belongs to which file.
-    public func nextUpload() throws -> UploadItem? {
+    public func nextUpload(after position: Int64 = 0) throws -> UploadItem? {
         let row = try database.rows(
             """
-            SELECT file_id, chunk_count FROM contents
-            WHERE uploaded = 0
+            SELECT file_id, chunk_count, rowid FROM contents
+            WHERE uploaded = 0 AND rowid > ?
                 AND EXISTS (SELECT 1 FROM chunks WHERE chunks.file_id = contents.file_id AND chunks.uploaded = 0)
                 AND (SELECT COUNT(*) FROM chunks WHERE chunks.file_id = contents.file_id) = chunk_count
             ORDER BY contents.rowid LIMIT 1
-            """
+            """, [.int(position)]
         ).first
-        guard let row, case .text(let hex) = row[0], let id = FileID(hex: hex), case .int(let count) = row[1]
+        guard let row, case .text(let hex) = row[0], let id = FileID(hex: hex), case .int(let count) = row[1],
+            case .int(let found) = row[2]
         else { return nil }
         let chunks = try indexes("SELECT idx FROM chunks WHERE file_id = ? AND uploaded = 0 ORDER BY idx", of: id)
-        return UploadItem(id: id, chunkCount: Int(count), chunks: chunks)
+        let sizes = try indexes("SELECT size FROM chunks WHERE file_id = ? ORDER BY idx", of: id)
+        return UploadItem(
+            id: id, chunkCount: Int(count), chunks: chunks, sizes: sizes.map(Int64.init), position: found)
     }
 
     /// The file with the sealed chunk, only to be read.
@@ -121,12 +128,15 @@ extension SyncStore {
     ///
     /// Throws `StorageError.chunksNotConfirmed` and changes nothing unless all chunks were confirmed before.
     public func confirmContent(of id: FileID, sent: OutgoingRecord, systemFields: Data) throws {
-        try database.transaction {
-            try checkChunksAreConfirmed(of: id)
-            guard sent.content == 1 else { throw StorageError.chunksNotConfirmed }
-            try storeConfirmation(of: sent, systemFields: systemFields)
-            try database.run("UPDATE contents SET uploaded = 1, checked = 1 WHERE file_id = ?", [.text(id.hex)])
-        }
+        try database.transaction { try storeContentConfirmation(of: id, sent: sent, systemFields: systemFields) }
+    }
+
+    /// To be called in a transaction.
+    func storeContentConfirmation(of id: FileID, sent: OutgoingRecord, systemFields: Data) throws {
+        try checkChunksAreConfirmed(of: id)
+        guard sent.content == 1 else { throw StorageError.chunksNotConfirmed }
+        try storeConfirmation(of: sent, systemFields: systemFields)
+        try database.run("UPDATE contents SET uploaded = 1, checked = 1 WHERE file_id = ?", [.text(id.hex)])
     }
 
     private func checkChunksAreConfirmed(of id: FileID) throws {

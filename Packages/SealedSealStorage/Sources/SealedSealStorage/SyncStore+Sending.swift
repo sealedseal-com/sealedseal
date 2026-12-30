@@ -67,12 +67,23 @@ extension SyncStore {
         return records
     }
 
-    /// `confirm` for the records of one request that are in `systemFields`.
-    public func confirm(_ sent: [OutgoingRecord], systemFields: [String: Data]) throws {
+    /// `confirm` for the records of one request that are in `systemFields`. With the files in `contents`, by the name of
+    /// the record, it does what `confirmContent` does; a file deleted meanwhile is left out.
+    public func confirm(
+        _ sent: [OutgoingRecord], systemFields: [String: Data], contents: [String: FileID] = [:]
+    ) throws {
         try database.transaction {
             for record in sent {
                 guard let fields = systemFields[record.name] else { continue }
-                try storeConfirmation(of: record, systemFields: fields)
+                do {
+                    if let id = contents[record.name] {
+                        try storeContentConfirmation(of: id, sent: record, systemFields: fields)
+                    } else {
+                        try storeConfirmation(of: record, systemFields: fields)
+                    }
+                } catch StorageError.itemNotFound {
+                    // Nothing is left to be confirmed.
+                }
             }
         }
     }
@@ -94,11 +105,24 @@ extension SyncStore {
         guard case .int(let changes)? = row?[0], case .int(let bytes)? = row?[1] else { return (0, 0) }
         return (Int(changes), bytes)
     }
+
+    /// The files whose content on this device iCloud has not confirmed.
+    public func unconfirmedContents() throws -> [FileID] {
+        try database.rows("SELECT file_id FROM contents WHERE uploaded = 0").compactMap { row in
+            if case .text(let hex) = row[0] { FileID(hex: hex) } else { nil }
+        }
+    }
 }
 
 // MARK: - What only the open vault knows
 
 extension VaultStore {
+    /// `recordName(of:)` for many files, without those that do not exist. Keep it only in memory.
+    public func recordNames(of ids: [FileID]) throws -> [FileID: String] {
+        let catalog = try catalog()
+        return ids.reduce(into: [:]) { names, id in names[id] = catalog[id]?.recordName }
+    }
+
     /// The `content` with which new entries are sent: 0 for a file, 1 for a folder. Without names that are not known.
     public func initialContent(ofRecords names: Set<String>) throws -> [String: Int] {
         try catalog().all.reduce(into: [:]) { contents, stored in
