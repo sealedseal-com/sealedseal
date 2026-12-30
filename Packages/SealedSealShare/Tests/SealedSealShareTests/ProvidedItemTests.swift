@@ -48,6 +48,30 @@ import UniformTypeIdentifiers
         #expect(FileManager.default.fileExists(atPath: source.path))
     }
 
+    /// Without the permission a file in place cannot be opened, so it comes first and stays until the end.
+    @Test func accessCoversWholeReading() async throws {
+        let source = try place.makeSource("a.txt")
+        let events = Box<[String]>([])
+        let access = ScopedAccess(
+            start: { _ in
+                // Long enough for a reading that does not wait for it to overtake it.
+                Thread.sleep(forTimeInterval: 0.2)
+                events.change { $0.append("start") }
+                return true
+            }, stop: { _ in events.change { $0.append("stop") } })
+        let item = ProvidedItem(
+            provider(isInPlace: true) {
+                $0(source, true, nil); return nil
+            }, access: access)
+        try await item.withFile { _ in
+        } _: { _ in
+            events.change { $0.append("read") }
+            await Task.yield()
+            events.change { $0.append("end") }
+        }
+        #expect(events.value == ["start", "read", "end", "stop"])
+    }
+
     @Test func errorOfReadingIsPassedOn() async throws {
         let source = try place.makeSource("a.txt")
         let item = ProvidedItem(

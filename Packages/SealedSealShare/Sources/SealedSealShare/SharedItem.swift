@@ -17,6 +17,12 @@ public protocol SharedItem: Sendable {
     ) async throws
 }
 
+/// The permission to read a file in place, separated for the tests.
+struct ScopedAccess: Sendable {
+    var start: @Sendable (URL) -> Bool = { $0.startAccessingSecurityScopedResource() }
+    var stop: @Sendable (URL) -> Void = { $0.stopAccessingSecurityScopedResource() }
+}
+
 /// A file from the share sheet.
 public struct ProvidedItem: SharedItem {
     /// The types the vault accepts.
@@ -26,9 +32,13 @@ public struct ProvidedItem: SharedItem {
     private nonisolated(unsafe) let provider: NSItemProvider
     /// The first one is the closest to the original.
     private let type: UTType?
+    private let access: ScopedAccess
 
-    public init(_ provider: NSItemProvider) {
+    public init(_ provider: NSItemProvider) { self.init(provider, access: ScopedAccess()) }
+
+    init(_ provider: NSItemProvider, access: ScopedAccess) {
         self.provider = provider
+        self.access = access
         type = provider.registeredContentTypes.first { type in Self.types.contains { type.conforms(to: $0) } }
     }
 
@@ -39,7 +49,7 @@ public struct ProvidedItem: SharedItem {
         progress: @escaping @Sendable (Double?) -> Void, _ body: @escaping @Sendable (URL) async throws -> Void
     ) async throws {
         guard let type else { throw StorageError.unsupportedType }
-        let delivery = Delivery(body)
+        let delivery = Delivery(access: access, body)
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 guard delivery.begin(continuation) else { return }
@@ -70,10 +80,14 @@ private final class Delivery: Sendable {
         var observation: NSKeyValueObservation?
     }
 
+    private let access: ScopedAccess
     private let body: @Sendable (URL) async throws -> Void
     private let state = Mutex(State())
 
-    init(_ body: @escaping @Sendable (URL) async throws -> Void) { self.body = body }
+    init(access: ScopedAccess, _ body: @escaping @Sendable (URL) async throws -> Void) {
+        self.access = access
+        self.body = body
+    }
 
     /// `false` when it was cancelled before.
     func begin(_ continuation: CheckedContinuation<Void, any Error>) -> Bool {
@@ -104,6 +118,8 @@ private final class Delivery: Sendable {
 
     /// Called by the system on its own thread. The file may disappear when this returns, so it waits for the reading.
     func deliver(_ url: URL?) {
+        // Before the task exists, because it may start to read at once.
+        let scoped = url.flatMap { access.start($0) ? $0 : nil }
         let started = state.withLock { state -> (CheckedContinuation<Void, any Error>, Task<Void, any Error>?)? in
             // After a cancellation nobody wants the file any more.
             guard case .waiting(let continuation) = state.phase else { return nil }
@@ -117,16 +133,18 @@ private final class Delivery: Sendable {
             state.phase = .reading(reading)
             return (continuation, reading)
         }
-        guard let (continuation, reading) = started else { return }
-        guard let reading, let url else { return continuation.resume(throwing: StorageError.sourceUnreadable) }
-        let isScoped = url.startAccessingSecurityScopedResource()
+        guard let (continuation, reading) = started else {
+            if let scoped { access.stop(scoped) }
+            return
+        }
+        guard let reading else { return continuation.resume(throwing: StorageError.sourceUnreadable) }
         let end = DispatchSemaphore(value: 0)
         Task {
             _ = await reading.result
             end.signal()
         }
         end.wait()
-        if isScoped { url.stopAccessingSecurityScopedResource() }
+        if let scoped { access.stop(scoped) }
         state.withLock { $0.phase = .ended }
         // It has ended, so this does not wait.
         Task { continuation.resume(with: await reading.result) }
