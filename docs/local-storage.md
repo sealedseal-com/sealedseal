@@ -89,6 +89,21 @@ The cleanup runs under the write lock, removes only what no row refers to, and l
 
 If chunk files disappear in another way, opening the content removes their rows. Uploaded content is then reported as partial or in iCloud only, and content that was not uploaded as missing, a damage the user must see.
 
+### Suspension on iPhone and iPad
+
+The system ends an app that is suspended with "a file lock or SQLite database lock" ([0xdead10cc](https://developer.apple.com/documentation/xcode/sigkill)). It also ends one whose background time runs out during a coordinated read ([NSFileCoordinator](https://developer.apple.com/documentation/foundation/nsfilecoordinator)). What the app holds:
+
+| Held | How long | What is done |
+| --- | --- | --- |
+| Coordinated read of a source | One import | Released in time, see below |
+| `flock` on the staging directory | One import | Released in time, see below |
+| Write lock of SQLite | One transaction | Short. The lock of the vault and the end of an import wait for it before they give their background time back; with a lock delay the app has much more time than a transaction needs. |
+| `flock` on the directory of the vault and on `chunks` | While the app runs, or while the vault is open | Kept. They are in the own container of the app. Developers report that the system checks only containers shared by an app group, but the documentation does not say so and it was not tried on a device. |
+
+`BackgroundImport` in `SealedSealUI` asks for background time when the app goes to the background during an import and gives it back only when the import has let go of its files, also after a lock. Five seconds before the estimated end, or when the system says that the time is over, it cancels the import, which then leaves nothing behind as after any cancellation. One read of a source from the cloud that the provider blocks cannot be interrupted.
+
+Before the vault moves to a container shared with an extension (phase 5), the two permanent locks must be solved too.
+
 ## What stays readable on the disk
 
 Somebody with access to the disk, but without the key, can see:

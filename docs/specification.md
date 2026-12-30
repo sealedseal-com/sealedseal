@@ -155,6 +155,7 @@ Everything is displayed from memory; no readable form is ever written to disk.
 - After an import the app asks whether to delete the original. For Photos it reminds the user that the picture stays in Recently Deleted for 30 days.
 - The vault remembers the original date: when a photo or video was taken or a PDF made, otherwise when the file was last changed.
 - An unsupported file type is refused with a clear message.
+- iPhone and iPad: when the app goes to the background with a lock delay, a running import continues for as long as the system allows, usually well under a minute. If that is not enough, the import stops by itself, no unfinished file stays in the vault, and after the return the app lists the files that were not imported. When the vault locks, the import ends at once, as on the Mac.
 
 ### Exporting from the vault
 
