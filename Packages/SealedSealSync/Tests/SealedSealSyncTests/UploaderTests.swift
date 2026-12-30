@@ -229,6 +229,27 @@ struct UploaderTests {
         #expect(await cloud.sentChunks().isEmpty)
     }
 
+    /// Another task finds out that the zone or the account is gone while the last save of a file is on its way.
+    @Test func suspensionStopsCompletion() async throws {
+        let mac = try await Device("Mac", vaults, cloud)
+        await mac.sync()
+        let file = try await mac.importFile("a.txt", chunks: 3, vaults)
+        await cloud.setAfterCall { [cloud] call in
+            guard call.operation == .save, await cloud.contents().values.first == 1 else { return }
+            try? await mac.store.suspendConfirmations()
+        }
+        await mac.sync()
+        #expect(await cloud.contents().values.first == 1)
+        #expect(try await isWaiting(file, on: mac))
+        try await mac.vault.release(file.id)
+        #expect(try await mac.vault.status(of: file.id).state == .onDevice)
+
+        await cloud.setAfterCall(nil)
+        await mac.sync()
+        #expect(try await !isWaiting(file, on: mac))
+        #expect(await cloud.sentChunks().count == 3)
+    }
+
     @Test func deletedFileHasNoProgress() async throws {
         let mac = try await Device("Mac", vaults, cloud)
         await mac.sync()

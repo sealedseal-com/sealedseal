@@ -56,6 +56,8 @@ public actor SyncStore {
     let database: Database
     let fileSystem: any FileSystem
     let chunks: ChunkStore
+    /// How many times confirmations were suspended or lost, for `confirm`.
+    public private(set) var suspensions = 0
 
     /// Throws `StorageError.vaultNotFound` when there is no vault.
     public init(root: URL) throws {
@@ -100,6 +102,7 @@ public actor SyncStore {
 
     /// Forgets that the confirmations hold now, for example after signing out. The confirmations themselves stay.
     public func suspendConfirmations() throws {
+        suspensions += 1
         try database.transaction { try database.run("UPDATE contents SET checked = 0") }
     }
 
@@ -108,6 +111,7 @@ public actor SyncStore {
     /// The identifier of the zone stays, so it is not taken for a zone that never existed and created again without a
     /// decision of the user.
     public func zoneLost(_ zone: CloudZone) throws {
+        suspensions += 1
         try database.transaction {
             try database.run("DELETE FROM meta WHERE key = ?", [.text(Self.tokenKey(zone))])
             // What already waits, also a deletion, stays as it is. SQLite needs the `WHERE` before `ON CONFLICT`.
