@@ -142,6 +142,7 @@ Everything is displayed from memory; no readable form is ever written to disk.
 - iPhone and iPad: pick from Photos, pick from Files, and a "Save to vault" item in other apps' share sheet.
 - Mac: drag and drop into the window, and a file picker.
 - After an import the app asks whether to delete the original. For Photos it reminds the user that the picture stays in Recently Deleted for 30 days.
+- The vault remembers the original date: when a photo or video was taken or a PDF made, otherwise when the file was last changed.
 - An unsupported file type is refused with a clear message.
 
 ### Exporting from the vault
