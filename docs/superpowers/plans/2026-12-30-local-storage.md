@@ -537,7 +537,7 @@ Rules:
 ```swift
 public enum LocalState: Sendable, Equatable { case onDevice, partial(localChunks: Int, totalChunks: Int), inCloudOnly, missing }
 public struct ItemStatus: Sendable, Equatable { public let state: LocalState; public let isPinned: Bool; public let isWaitingForUpload: Bool }
-public struct StorageUsage: Sendable, Equatable { public let vaultBytes, localBytes, pinnedBytes, cacheBytes, waitingForUploadBytes: Int64 }
+public struct StorageUsage: Sendable, Equatable { public let vaultBytes, readableLocalBytes, localBytes, pinnedBytes, cacheBytes, waitingForUploadBytes: Int64 }
 
 public func pin(_ id: FileID) throws
 public func release(_ id: FileID) throws
@@ -557,7 +557,7 @@ Rules:
 - `release` removes the pin and at once the local content of the item, or of all files in a folder, unless a file is pinned on its own, open, or not uploaded yet; such content stays and joins the cache when it may. If the item is pinned only through a folder: `.pinnedByFolder(id of that folder)`. With `keepEverythingLocal` it only removes the pin. (Questions 2 and 3.)
 - Removing content: delete the `chunks` rows in a transaction, then the files; `contents` stays. A failure to delete files is not an error for the user: the next `open` finishes it.
 - Status of a file: all chunks → `.onDevice`; some → `.partial`; none and uploaded, or no `contents` row → `.inCloudOnly`; none and not uploaded → `.missing`, a damage the user must see. Status of a folder: the sum over live files in it; no file → `.onDevice`; `.missing` if any file is missing. The percentage of a running transfer is added by phase 3.
-- `vaultBytes` is the sum of plaintext lengths of all entries including the trash; the others are sizes on disk.
+- `vaultBytes` is the sum of plaintext lengths of all entries including the trash and `readableLocalBytes` the part of it on this device; the app shows these two. The others are sizes on disk.
 
 - [ ] **Step 1: Write the failing tests**
 

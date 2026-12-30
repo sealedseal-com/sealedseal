@@ -3,13 +3,15 @@ import SealedSealCore
 import SealedSealStorage
 import SealedSealUI
 
-/// Runs the work and turns the errors of the lower packages into `VaultError`.
+/// Runs the work and turns the errors of the lower packages into `VaultError`. A cancelled work stays cancelled.
 func mappingErrors<T>(_ body: () throws -> T) throws -> T {
     do { return try body() } catch { throw VaultError(mapping: error) }
 }
 
 func mappingErrors<T: Sendable>(_ body: @Sendable () async throws -> T) async throws -> T {
-    do { return try await body() } catch { throw VaultError(mapping: error) }
+    do { return try await body() } catch let error as CancellationError { throw error } catch {
+        throw VaultError(mapping: error)
+    }
 }
 
 extension VaultError {

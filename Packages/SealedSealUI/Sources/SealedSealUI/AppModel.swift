@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import SealedSealCore
 
 /// Which screen the app shows. It owns the models of the screens before unlocking.
 @MainActor @Observable
@@ -16,6 +17,8 @@ public final class AppModel {
     }
 
     public private(set) var phase = Phase.loading
+    /// The open file; it covers the main window of the unlocked vault.
+    public private(set) var viewer: ViewerModel?
     /// Whether the content of the window is hidden because the app is not active.
     public internal(set) var isCovered = false
     public let service: any VaultService
@@ -78,11 +81,28 @@ public final class AppModel {
     /// The one step into the unlocked vault. After a lock that came meanwhile it asks for the password.
     private func showOpenVault() {
         guard gate.isOpen else { return showLocked() }
-        // The viewers of https://github.com/sealedseal-com/sealedseal/issues/24 come in through `onOpenFile`.
-        phase = .unlocked(VaultBrowser(service: service, onLocked: { [weak self] in self?.beginLocking() }))
+        phase = .unlocked(
+            VaultBrowser(
+                service: service, onOpenFile: { [weak self] in self?.openViewer(for: $0) },
+                onLocked: { [weak self] in self?.beginLocking() }))
+    }
+
+    private func openViewer(for entry: CatalogEntry) {
+        guard case .unlocked(let browser) = phase else { return }
+        viewer?.close()
+        viewer = ViewerModel(
+            service: service, entry: entry, folderItems: browser.items,
+            folderName: browser.currentFolder?.entry.name,
+            onClose: { [weak self] in
+                // The view of an older viewer may disappear after a new one is open, which is not closed.
+                if case .closed = self?.viewer?.content { self?.viewer = nil }
+            },
+            onLocked: { [weak self] in self?.beginLocking() })
     }
 
     private func showLocked() {
+        viewer?.close()
+        viewer = nil
         phase = .locked(
             UnlockModel(
                 gate: gate, onUnlock: { [weak self] in self?.showOpenVault() },

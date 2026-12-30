@@ -256,12 +256,6 @@ import AppKit
         }
     }
 
-    // MARK: Texts
-
-    @Test func textsOfLockingAreInCatalog() throws {
-        try StringCatalogTests().codeAndCatalogAgree(table: "Lock")
-    }
-
     // MARK: Mac
 
     #if os(macOS)

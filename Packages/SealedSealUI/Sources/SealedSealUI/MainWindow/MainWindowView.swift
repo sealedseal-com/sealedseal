@@ -8,9 +8,8 @@ struct MainWindowView: View {
     }
 
     let model: VaultBrowser
-    @State var layout = ItemLayout.list
+    @Binding var layout: ItemLayout
     @State private var prompt: Prompt?
-    @State private var name = ""
     @State private var isChoosingFiles = false
     #if os(macOS)
     @State private var savePanel: NSSavePanel?
@@ -51,11 +50,20 @@ struct MainWindowView: View {
             if let message = prompt.message { Text(message) }
         }
         .sheet(isPresented: isShowing { $0.prompt.map { !$0.isAlert } ?? false }) {
-            if case .move(let ids) = prompt {
-                MoveSheet(folders: model.moveDestinations(for: Set(ids))) { target in
-                    prompt = nil
-                    if let target { Task { await model.move(ids, into: target.folder) } }
+            switch prompt {
+            case .newFolder:
+                NameSheet(title: .mainWindow("New Folder"), action: .mainWindow("Create"), name: "") { name in
+                    finishPrompt { if let name { await model.createFolder(named: name) } }
                 }
+            case .rename(let entry):
+                NameSheet(title: .mainWindow("Rename"), action: .mainWindow("Rename"), name: entry.name) { name in
+                    finishPrompt { if let name { await model.rename(entry.id, to: name) } }
+                }
+            case .move(let ids):
+                MoveSheet(folders: model.moveDestinations(for: Set(ids))) { target in
+                    finishPrompt { if let target { await model.move(ids, into: target.folder) } }
+                }
+            case .deletePermanently, .export, nil: EmptyView()
             }
         }
         // Results of longer work wait until the user finishes what is open.
@@ -85,28 +93,24 @@ struct MainWindowView: View {
         Binding(get: { condition(self) }, set: { if !$0 { prompt = nil } })
     }
 
-    private func show(_ newPrompt: Prompt) {
-        if case .rename(let entry) = newPrompt { name = entry.name } else { name = "" }
-        prompt = newPrompt
+    private func show(_ newPrompt: Prompt) { prompt = newPrompt }
+
+    /// Closes the sheet. Only once: Return can reach both the field and the default button.
+    private func finishPrompt(_ action: @escaping () async -> Void) {
+        guard prompt != nil else { return }
+        prompt = nil
+        Task { await action() }
     }
 
     @ViewBuilder private func alertActions(_ prompt: Prompt) -> some View {
         switch prompt {
-        case .newFolder:
-            TextField(.mainWindow("Name"), text: $name)
-            Button(.mainWindow("Create")) { Task { [name] in await model.createFolder(named: name) } }
-                .disabled(name.isEmpty)
-        case .rename(let entry):
-            TextField(.mainWindow("Name"), text: $name)
-            Button(.mainWindow("Rename")) { Task { [name] in await model.rename(entry.id, to: name) } }
-                .disabled(name.isEmpty)
         case .deletePermanently(let ids):
             Button(.mainWindow("Delete Permanently"), role: .destructive) {
                 Task { await model.deletePermanently(ids) }
             }
         case .export(let entry):
             Button(.mainWindow("Export…")) { Task { await export(entry) } }
-        case .move:
+        case .newFolder, .rename, .move:
             EmptyView()
         }
         Button(.common("Cancel"), role: .cancel) {}
@@ -135,7 +139,10 @@ enum Prompt {
     case export(CatalogEntry)
 
     var isAlert: Bool {
-        if case .move = self { false } else { true }
+        switch self {
+        case .newFolder, .rename, .move: false
+        case .deletePermanently, .export: true
+        }
     }
 
     var title: LocalizedStringResource {

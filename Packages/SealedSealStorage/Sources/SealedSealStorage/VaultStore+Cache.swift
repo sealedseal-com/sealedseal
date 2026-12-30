@@ -22,6 +22,8 @@ public struct ItemStatus: Sendable, Equatable {
 public struct StorageUsage: Sendable, Equatable {
     /// The size of all files before encryption, including the trash and what is only in iCloud.
     public let vaultBytes: Int64
+    /// How much of `vaultBytes` is on this device, so also before encryption. The sizes below are those on the disk.
+    public let readableLocalBytes: Int64
     public let localBytes: Int64
     public let pinnedBytes: Int64
     /// What counts towards `StorageConfiguration.cacheLimitBytes`.
@@ -118,10 +120,15 @@ extension VaultStore {
         let database = try openDatabase()
         let pins = try Self.pins(in: database)
         let isComplete = unreadableEntryCount == 0
-        var (local, waiting): (Int64, Int64) = (0, 0)
+        var (readable, local): (Int64, Int64) = (0, 0)
         var (pinned, cache): (Int64, Int64) = (0, 0)
+        var waiting: Int64 = 0
         for content in try Self.localContents(in: database) {
             local += content.bytes
+            // Only what `vaultBytes` counts too, so without entries that could not be opened.
+            if catalog[content.id] != nil {
+                readable += content.bytes - Int64(content.chunkCount * ChunkCipher.overhead)
+            }
             if !content.isUploaded {
                 waiting += content.bytes
             } else if Self.isPinned(content.id, by: pins, in: catalog) {
@@ -131,8 +138,9 @@ extension VaultStore {
             }
         }
         return StorageUsage(
-            vaultBytes: catalog.all.reduce(0) { $0 + ($1.entry.layout?.plaintextLength ?? 0) }, localBytes: local,
-            pinnedBytes: pinned, cacheBytes: cache, waitingForUploadBytes: waiting)
+            vaultBytes: catalog.all.reduce(0) { $0 + ($1.entry.layout?.plaintextLength ?? 0) },
+            readableLocalBytes: readable, localBytes: local, pinnedBytes: pinned, cacheBytes: cache,
+            waitingForUploadBytes: waiting)
     }
 
     /// Applies the new limit at once.

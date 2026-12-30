@@ -411,6 +411,52 @@
         }
       }
     },
+    "Locks after %lld minutes of inactivity" : {
+      "localizations" : {
+        "cs" : {
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Zamkne se po %lld minutách nečinnosti"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Zamkne se po %lld minutě nečinnosti"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Zamkne se po %lld minutách nečinnosti"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Locks after %lld minute of inactivity"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Locks after %lld minutes of inactivity"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Move Originals to Trash" : {
       "localizations" : {
         "cs" : {

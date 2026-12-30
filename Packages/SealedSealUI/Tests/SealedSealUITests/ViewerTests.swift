@@ -32,6 +32,25 @@ import UniformTypeIdentifiers
             onClose: { [calls] in calls.closed += 1 }, onLocked: { [calls] in calls.locked += 1 })
     }
 
+    /// The window can be closed and opened again with the vault still unlocked. A closed viewer would then stay blank.
+    @Test func disappearingViewLeavesViewer() async throws {
+        let vault = try await unlockedVault()
+        let model = viewer(try await vault.addFile(named: "a.txt", content: Data("made up".utf8)), in: vault)
+        let host = NSHostingView(rootView: AnyView(ViewerView(model: model)))
+        host.frame = CGRect(x: 0, y: 0, width: 800, height: 600)
+        host.layoutSubtreeIfNeeded()
+        #expect(calls.closed == 0)
+        host.rootView = AnyView(EmptyView())
+        host.layoutSubtreeIfNeeded()
+        let deadline = ContinuousClock.now + .seconds(5)
+        while calls.closed == 0, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(calls.closed == 1)
+        guard case .closed = model.content else {
+            Issue.record("The content was not released")
+            return
+        }
+    }
+
     /// Noise, which does not compress, so that the file has a realistic size.
     static func photo(
         width: Int, height: Int, type: UTType = .jpeg, orientation: CGImagePropertyOrientation = .up
@@ -288,6 +307,32 @@ import UniformTypeIdentifiers
         #expect(other.string(forType: .string) == nil)
         #expect(editor.validRequestor(forSendType: .string, returnType: nil) == nil)
         #expect(editor.string == "Secret text")
+    }
+
+    /// Spelling and the other services would get the text and may remember it.
+    @Test func protectedFieldUsesNoTextServices() throws {
+        let window = NSWindow(
+            contentRect: CGRect(x: 0, y: 0, width: 200, height: 40), styleMask: [], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        let field = NSTextField(frame: CGRect(x: 0, y: 0, width: 200, height: 32))
+        let cell = ProtectedTextFieldCell(textCell: "Secret text")
+        cell.isEditable = true
+        cell.isSelectable = true
+        field.cell = cell
+        window.contentView?.addSubview(field)
+        #expect(window.makeFirstResponder(field))
+        let editor = try #require(field.currentEditor() as? NSTextView)
+        #expect(editor is ProtectedFieldEditor)
+        #expect(editor.writingToolsBehavior == .none)
+        #expect(editor.inlinePredictionType == .no)
+        #expect(editor.mathExpressionCompletionType == .no)
+        #expect(!editor.isContinuousSpellCheckingEnabled)
+        #expect(!editor.isGrammarCheckingEnabled)
+        #expect(!editor.isAutomaticSpellingCorrectionEnabled)
+        #expect(!editor.isAutomaticTextReplacementEnabled)
+        #expect(!editor.isAutomaticTextCompletionEnabled)
+        #expect(!editor.isAutomaticDataDetectionEnabled)
+        #expect(!editor.isAutomaticLinkDetectionEnabled)
     }
 
     @Test func searchFieldPassesTextAndSubmits() throws {

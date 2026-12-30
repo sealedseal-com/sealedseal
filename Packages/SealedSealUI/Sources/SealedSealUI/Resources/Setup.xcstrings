@@ -131,16 +131,6 @@
         }
       }
     },
-    "Test version: the vault exists only in memory and disappears when you quit the app." : {
-      "localizations" : {
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Testovací verze: trezor je jen v paměti a po ukončení aplikace zmizí."
-          }
-        }
-      }
-    },
     "The passwords are not the same." : {
       "localizations" : {
         "cs" : {

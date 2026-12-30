@@ -26,6 +26,20 @@ import Testing
         }
     }
 
+    /// Listing the directory for every read would make reading a large file quadratic.
+    @Test func readingDoesNotListAllChunks() async throws {
+        let (store, (entry, content)) = try await vaultWithFile()
+        let reader = try await store.openContent(entry.id)
+        try FileManager.default.removeItem(at: chunkURL(entry, 3))
+        let directory = chunkURL(entry, 0).deletingLastPathComponent().path
+        // The files can be opened, but not listed.
+        #expect(chmod(directory, 0o300) == 0)
+        defer { chmod(directory, 0o700) }
+        #expect(throws: StorageError.self) { try PosixFileSystem().names(in: URL(filePath: directory)) }
+        #expect(try reader.read(1000..<3000) == content[1000..<3000])
+        #expect(throws: StorageError.contentNotLocal(chunks: [3])) { try reader.read(0..<5000) }
+    }
+
     @Test func readsEmptyFile() async throws {
         let (store, (entry, _)) = try await vaultWithFile(length: 0)
         let reader = try await store.openContent(entry.id)

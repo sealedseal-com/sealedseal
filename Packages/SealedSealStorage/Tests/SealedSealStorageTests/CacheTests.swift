@@ -395,10 +395,13 @@ import Testing
         #expect(
             try await store.usage()
                 == StorageUsage(
-                    vaultBytes: Int64(2 * Self.length + 100), localBytes: 2 * Self.sealedBytes + waiting,
+                    vaultBytes: Int64(2 * Self.length + 100), readableLocalBytes: Int64(2 * Self.length + 100),
+                    localBytes: 2 * Self.sealedBytes + waiting,
                     pinnedBytes: Self.sealedBytes, cacheBytes: Self.sealedBytes, waitingForUploadBytes: waiting))
         try await store.moveToTrash(files[1].id)
         #expect(try await store.usage().vaultBytes == Int64(2 * Self.length + 100))
+        try await store.release(files[1].id)
+        #expect(try await store.usage().readableLocalBytes == Int64(Self.length + 100))
     }
 
     @Test func pinsSurviveReopening() async throws {

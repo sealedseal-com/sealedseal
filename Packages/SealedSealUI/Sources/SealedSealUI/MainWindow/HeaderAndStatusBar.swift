@@ -106,6 +106,7 @@ private struct HeaderIcon: View {
 /// The number of items and the work in progress.
 struct StatusBar: View {
     let model: VaultBrowser
+    @Environment(AutoLock.self) private var autoLock: AutoLock?
 
     var body: some View {
         HStack(spacing: 20) {
@@ -125,6 +126,13 @@ struct StatusBar: View {
             }
             if model.isExporting { Text(.mainWindow("Exporting…")) }
             Spacer(minLength: 0)
+            if let autoLock {
+                HStack(spacing: 6) {
+                    Image(systemName: "lock").accessibilityHidden(true)
+                    Text(.mainWindow("Locks after \(autoLock.minutes) minutes of inactivity"))
+                }
+                .fixedSize()
+            }
         }
         .font(Theme.Fonts.caption)
         .foregroundStyle(Theme.Colors.textSecondary)

@@ -12,7 +12,7 @@ struct SetupScreenRenderings {
         let service = InMemoryVaultService()
         let model = AppModel(service: service)
         await model.start()
-        let view = RootView(model: model, showsMemoryOnlyNotice: true)
+        let view = RootView(model: model)
         try await OffscreenRenderer.render(view, named: "1-setup")
         guard case .setup(let setup) = model.phase else { return }
         setup.newPassword.password = "made up password"
