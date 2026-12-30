@@ -258,16 +258,37 @@ import VideoToolbox
 
     @Test(.playsVideo) func playbackStopsBeforeDamagedEnd() async throws {
         let (video, player) = try await openWithDamagedEnd()
+        let gap = try #require(video.gaps.first)
         video.seek(to: 7.5)
+        try await wait { !video.isSeeking }
+        // On a busy computer the player could get to the end and stop there by itself before the main thread learns
+        // that it reached the damaged part.
+        player.hold(at: (gap.lowerBound + gap.upperBound) / 2)
         video.togglePlayback()
         try await wait { player.pauses > 0 && !video.isPlaying }
         #expect(!video.isRunning)
-        #expect(player.boundaries.count == 1 && abs(player.boundaries[0] - video.gaps[0].lowerBound) < 0.01)
+        #expect(player.boundaries.count == 1 && abs(player.boundaries[0] - gap.lowerBound) < 0.01)
         video.togglePlayback()
         try await wait { player.starts.count == 2 }
         #expect(abs(player.starts[0] - 7.5) < 0.01)
         #expect(player.starts[1] < 0.01)
         try await wait { video.time > 0.2 }
+        video.close()
+    }
+
+    /// On a busy device the player gets over the damaged part before the app learns about it, and stops at the end.
+    @Test func playbackThatRanOverDamagedEndStartsAgain() async throws {
+        let (video, player) = try await openWithDamagedEnd()
+        video.seek(to: 7.5)
+        try await wait { !video.isSeeking }
+        // Past the model, which only learns the new time.
+        await player.seek(
+            to: CMTime(seconds: video.duration, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        try await wait { video.time >= video.duration - 0.1 }
+        #expect(!video.isPlaying && !video.isStuck && player.pauses == 0)
+        video.togglePlayback()
+        try await wait { player.starts.count == 1 }
+        #expect(player.starts[0] < 0.01)
         video.close()
     }
 
@@ -383,6 +404,8 @@ import VideoToolbox
         try await wait { clock.reads > reads }
 
         try await wait { video.isReady }
+        // However late the test looks, the video still plays.
+        video.player.actionAtItemEnd = .none
         viewer.isFullScreen = true
         reads = clock.reads
         video.togglePlayback()

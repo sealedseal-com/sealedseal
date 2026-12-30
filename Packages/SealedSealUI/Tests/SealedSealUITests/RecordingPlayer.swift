@@ -44,8 +44,8 @@ final class RecordingPlayer: AVPlayer, @unchecked Sendable {
         return isHeld && !starts.isEmpty && super.timeControlStatus == .paused ? .playing : super.timeControlStatus
     }
 
-    /// Until the next seek the time does not get further, however late the main thread is. The player waits there, but
-    /// says that it still plays.
+    /// Until the next seek or pause the time does not get further, however late the main thread is. The player waits
+    /// there, but says that it still plays.
     func hold(at seconds: Double) {
         isHeld = true
         currentItem?.forwardPlaybackEndTime = CMTime(seconds: seconds, preferredTimescale: 600)
@@ -84,7 +84,15 @@ final class RecordingPlayer: AVPlayer, @unchecked Sendable {
 
     override func pause() {
         pauses += 1
+        // A held player has already stopped, so the system would not report the change.
+        let wasHeld = isHeld
+        if wasHeld { willChangeValue(for: \.timeControlStatus) }
         super.pause()
+        if wasHeld {
+            isHeld = false
+            currentItem?.forwardPlaybackEndTime = .invalid
+            didChangeValue(for: \.timeControlStatus)
+        }
         guard isStalled else { return }
         isStalled = false
         // The system reports the time also when playback stops.

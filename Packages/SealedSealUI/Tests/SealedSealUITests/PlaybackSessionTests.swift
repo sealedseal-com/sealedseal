@@ -44,6 +44,8 @@ import Testing
             reader: try await vault.openContent(entry.id), player: player, session: session, isSharing: isSharing
         ) { Issue.record($0) }
         try await VideoLayoutTests.wait { video.isReady }
+        // However late a test looks, the video still plays.
+        player.actionAtItemEnd = .none
         return video
     }
 

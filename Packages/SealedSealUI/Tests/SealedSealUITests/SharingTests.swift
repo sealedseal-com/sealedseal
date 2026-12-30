@@ -218,6 +218,8 @@ import SwiftUI
         await viewer.load()
         guard case .video(let video) = viewer.content else { throw WrongPhase() }
         for _ in 0..<2000 where !video.isReady { try await Task.sleep(for: .milliseconds(10)) }
+        // However late the test looks, the video still plays.
+        video.player.actionAtItemEnd = .none
         video.togglePlayback()
         for _ in 0..<2000 where !video.isPlaying { try await Task.sleep(for: .milliseconds(10)) }
         #expect(video.isPlaying)
