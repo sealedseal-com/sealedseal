@@ -19,6 +19,9 @@ public actor StoredVaultService: VaultService {
     private let root: URL
     private let hasher: any PasswordHashing
     private let configuration: StorageConfiguration
+    private let biometrics: BiometricKeys?
+    /// The open prompt, so that a lock can close it.
+    private var keyRequest: (any BiometricKeyRequest)?
     /// Taken at the first use of an existing vault and kept until this instance goes away, also while locked.
     private var folderLock: FolderLock?
     /// `nil` while the vault is locked.
@@ -31,15 +34,22 @@ public actor StoredVaultService: VaultService {
     private var isChangingHeader = false
     private var headerWaiters: [CheckedContinuation<Void, Never>] = []
 
-    public init(root: URL = StoredVaultService.defaultLocation, hasher: any PasswordHashing = Argon2idHasher()) {
-        self.init(root: root, hasher: hasher, configuration: Self.defaultConfiguration)
+    /// Without `biometrics` the vault opens only with the password and the recovery key.
+    public init(
+        root: URL = StoredVaultService.defaultLocation, hasher: any PasswordHashing = Argon2idHasher(),
+        biometrics: BiometricKeys? = nil
+    ) {
+        self.init(root: root, hasher: hasher, configuration: Self.defaultConfiguration, biometrics: biometrics)
     }
 
     /// For tests of another configuration.
-    init(root: URL, hasher: any PasswordHashing, configuration: StorageConfiguration) {
+    init(
+        root: URL, hasher: any PasswordHashing, configuration: StorageConfiguration, biometrics: BiometricKeys? = nil
+    ) {
         self.root = root
         self.hasher = hasher
         self.configuration = configuration
+        self.biometrics = biometrics
     }
 
     // MARK: Setup and lock
@@ -57,6 +67,7 @@ public actor StoredVaultService: VaultService {
             guard let code = RecoveryKeyCode(rawBytes: recoveryKey.rawBytes) else { throw CoreError.invalidKeyLength }
             store = try VaultStore.create(
                 at: root, header: header, vaultKey: vaultKey, configuration: configuration)
+            biometrics?.forgetEverything()
             return code
         }
     }
@@ -65,6 +76,7 @@ public actor StoredVaultService: VaultService {
         try mappingErrors {
             guard let header = try storedHeader() else { throw VaultError.vaultNotFound }
             let vaultKey = try header.unlock(password: password, hasher: hasher)
+            biometrics?.forgetLostKey(of: header.vaultID)
             // An open vault stays as it is; the password was only checked.
             guard store == nil else { return }
             store = try VaultStore.open(at: root, vaultKey: vaultKey, configuration: configuration)
@@ -96,6 +108,7 @@ public actor StoredVaultService: VaultService {
             await opened.close()
             throw VaultError(mapping: error)
         }
+        biometrics?.forgetLostKey(of: newHeader.vaultID)
         // Other calls could run during the `await`. The password is changed in any case.
         guard lockCount == startedAt, store == nil else { return await opened.close() }
         store = opened
@@ -104,6 +117,8 @@ public actor StoredVaultService: VaultService {
 
     public func lock() async {
         lockCount += 1
+        keyRequest?.cancel()
+        keyRequest = nil
         let closing = store
         // First, so that nothing can start using the vault during the `await`.
         store = nil
@@ -161,6 +176,60 @@ public actor StoredVaultService: VaultService {
     /// Hands the turn over to the next waiting change, if there is one.
     private func endHeaderChange() {
         if headerWaiters.isEmpty { isChangingHeader = false } else { headerWaiters.removeFirst().resume() }
+    }
+
+    // MARK: Biometrics
+
+    public func biometricStatus() throws -> BiometricStatus {
+        guard let biometrics else { return .unavailable }
+        return try mappingErrors {
+            guard let header = try storedHeader() else { return .unavailable }
+            return biometrics.status(of: header.vaultID)
+        }
+    }
+
+    /// The key comes from the password, never from the open vault, so nobody else at an unlocked device can turn it on.
+    public func turnOnBiometrics(password: String) throws {
+        _ = try openStore()
+        try mappingErrors {
+            guard let header = try storedHeader() else { throw VaultError.vaultNotFound }
+            let vaultKey = try header.unlock(password: password, hasher: hasher)
+            guard let biometrics else { throw VaultError.biometricsUnavailable }
+            try biometrics.turnOn(vaultKey, for: header.vaultID)
+        }
+    }
+
+    public func turnOffBiometrics() throws {
+        _ = try openStore()
+        try mappingErrors {
+            guard let header = try storedHeader() else { throw VaultError.vaultNotFound }
+            try biometrics?.turnOff(for: header.vaultID)
+        }
+    }
+
+    public func unlockWithBiometrics(reason: String) async throws {
+        guard store == nil else { return }
+        guard let biometrics else { throw VaultError.biometricsUnavailable }
+        let startedAt = lockCount
+        let (vaultID, request) = try mappingErrors {
+            guard let header = try storedHeader() else { throw VaultError.vaultNotFound }
+            return (header.vaultID, try biometrics.request(for: header.vaultID, reason: reason))
+        }
+        // Set before the `await`, so that a lock closes also a prompt that has not appeared yet.
+        keyRequest?.cancel()
+        keyRequest = request
+        let answer: Result<VaultKey, any Error>
+        do { answer = .success(try await request.key()) } catch { answer = .failure(error) }
+        if keyRequest === request { keyRequest = nil }
+        // Whatever the answer is, it came too late.
+        guard lockCount == startedAt else { throw VaultError.locked }
+        try mappingErrors {
+            let vaultKey = try biometrics.key(from: answer, for: vaultID)
+            // Opened in another way during the prompt.
+            guard store == nil else { return }
+            store = try VaultStore.open(at: root, vaultKey: vaultKey, configuration: configuration)
+        }
+        await removeExpiredTrash()
     }
 
     // MARK: Browsing
