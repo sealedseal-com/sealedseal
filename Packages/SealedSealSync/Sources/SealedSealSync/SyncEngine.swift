@@ -34,7 +34,8 @@ public actor SyncEngine {
 
     private(set) var vault: VaultStore?
     private var onChange: @Sendable (CatalogChanges) -> Void = { _ in }
-    /// Of the files being uploaded, so that they can be completed also after the vault locks. Only in memory.
+    /// Of the files being uploaded whose entries iCloud has, so that they can be completed also after the vault locks.
+    /// Only in memory.
     private(set) var recordNames: [FileID: String] = [:]
 
     private var cycle: Task<Void, Never>?
@@ -123,6 +124,7 @@ public actor SyncEngine {
         while needsCycle, !Task.isCancelled {
             needsCycle = false
             do { try await runCycle() } catch { await report(error) }
+            await endDeletedUploads()
             let waiting = try? await store.waiting()
             publisher.update {
                 $0.phase = .idle
@@ -137,6 +139,14 @@ public actor SyncEngine {
             // A timer set during the cycle belongs to a change it may have missed.
             schedule(after: configuration.interval)
         }
+    }
+
+    /// Files deleted while nothing of them was being sent.
+    private func endDeletedUploads() async {
+        // Read first, so that a file whose upload begins meanwhile is not taken for a deleted one.
+        let shown = publisher.uploading
+        guard !shown.isEmpty, let left = try? await store.unconfirmedContents() else { return }
+        publisher.end(Array(shown.subtracting(left)))
     }
 
     private func runCycle() async throws {
@@ -170,6 +180,8 @@ public actor SyncEngine {
             }
         }
         try await deleteThumbnails()
+        // The uploads are a task of their own, which a cancellation of this one would not end.
+        try Task.checkCancellation()
         if mayUpload { startUploads() }
     }
 
@@ -345,8 +357,10 @@ extension SyncEngine {
                 try await send(records)
             }
         }
-        // Only now, so that no content is sent before its entry.
         if let vault, let names = try? await vault.recordNames(of: store.unconfirmedContents()) { recordNames = names }
+        // Refused ones, and all after the zone was lost.
+        let new = try await store.newEntries()
+        recordNames = recordNames.filter { !new.contains($0.value) }
     }
 
     /// Without new entries while the vault is locked, because only the key tells a file from a folder.

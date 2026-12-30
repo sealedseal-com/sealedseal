@@ -126,6 +126,8 @@ final class StatePublisher: Sendable {
 
     // MARK: Uploads
 
+    var uploading: Set<FileID> { content.withLock { Set($0.uploads.keys) } }
+
     func begin(_ item: UploadItem) {
         change(item.id) { upload in
             let confirmed = Set(item.sizes.indices).subtracting(item.chunks)

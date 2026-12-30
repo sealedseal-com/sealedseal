@@ -159,15 +159,22 @@ struct UploaderTests {
         await cloud.setBeforeCall(nil)
         await mac.close()
 
+        // Only the entry of the next file is sent before the app ends.
+        var configuration = SyncConfiguration()
+        configuration.parallelUploads = 0
+        let first = try await Device("Mac", vaults, cloud, configuration: configuration)
+        _ = try await first.importFile("b.txt", chunks: 3, vaults)
+        await first.sync()
+        await first.close()
+
         // After a restart with a locked vault only the content goes on.
         let second = try await Device("Mac", vaults, cloud)
-        _ = try await second.importFile("b.txt", chunks: 3, vaults)
         await second.engine.attach(nil)
         _ = try await phone.vault.createFolder(named: "new", in: nil)
         await phone.sync()
         await second.sync()
         #expect(await cloud.records(in: .chunks).count == 8)
-        #expect(await cloud.contents().count == 2)
+        #expect(await cloud.contents().values.sorted() == [0, 1, 1])
         #expect(try await second.vault.children(of: nil).count == 2)
 
         await second.engine.attach(second.vault)
@@ -175,6 +182,66 @@ struct UploaderTests {
         #expect(try await second.vault.children(of: nil).count == 3)
         #expect(await cloud.contents().values.allSatisfy { $0 == 1 })
         #expect(await cloud.contents().count == 3)
+    }
+
+    /// Other devices could not find the content of a file without its entry.
+    @Test func contentWaitsForEntry() async throws {
+        let mac = try await Device("Mac", vaults, cloud)
+        await mac.sync()
+        _ = try await mac.importFile("a.txt", chunks: 3, vaults)
+        await mac.engine.attach(nil)
+        await mac.sync()
+        #expect(await cloud.sentChunks().isEmpty)
+
+        // The server refuses one entry; the content of the other file is sent.
+        let other = try await mac.importFile("b.txt", chunks: 2, vaults)
+        let name = try await mac.vault.recordName(of: other.id)
+        await mac.engine.attach(mac.vault)
+        // After the account, zones and two fetches.
+        await cloud.fail(.refusing(name, .other(code: 12)), at: await cloud.calls.count + 5)
+        await mac.engine.syncNow()
+        await mac.engine.attach(nil)
+        await mac.engine.waitUntilIdle()
+        #expect(await cloud.contents().count == 1)
+        #expect(await cloud.sentChunks().count == 3)
+        #expect(await cloud.sentChunks().allSatisfy { !$0.hasPrefix(other.id.hex) })
+
+        await mac.engine.attach(mac.vault)
+        await mac.sync()
+        #expect(await cloud.contents().values.sorted() == [1, 1])
+        #expect(await cloud.sentChunks().count == 5)
+    }
+
+    /// The engine stops after the last request of a cycle, which is too late to end it by an error.
+    @Test func noUploadStartsAfterStop() async throws {
+        let mac = try await Device("Mac", vaults, cloud)
+        await mac.sync()
+        _ = try await mac.importFile("a.txt", chunks: 3, vaults)
+        let stop = Mutex<Task<Void, Never>?>(nil)
+        await cloud.setAfterCall { call in
+            guard call.operation == .save, call.zone == .catalog else { return }
+            stop.withLock { $0 = Task { await mac.engine.stop() } }
+            while !Task.isCancelled { await Task.yield() }
+        }
+        await mac.engine.syncNow()
+        await stop.withLock { $0 }?.value
+        #expect(await cloud.contents().count == 1)
+        #expect(await cloud.sentChunks().isEmpty)
+    }
+
+    @Test func deletedFileHasNoProgress() async throws {
+        let mac = try await Device("Mac", vaults, cloud)
+        await mac.sync()
+        let file = try await mac.importFile("a.txt", chunks: 9, vaults)
+        await cloud.setQuota(await cloud.usedBytes() + 5 * TestVaults.chunkSize)
+        await mac.sync()
+        #expect(try await mac.state.progress[file.id] != nil)
+        try await mac.vault.moveToTrash(file.id)
+        try await mac.vault.deletePermanently(file.id)
+        await mac.engine.startCycle()
+        await mac.engine.waitUntilIdle()
+        #expect(try await mac.state.pause == .storageFull)
+        #expect(try await mac.state.progress.isEmpty)
     }
 
     @Test func progressNeverShowsHundredBeforeConfirmation() async throws {

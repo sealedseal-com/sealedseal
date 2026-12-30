@@ -62,11 +62,18 @@ extension SyncEngine {
             queue.item = nil
             guard let item = try await store.nextUpload(after: queue.position) else { return nil }
             queue.position = item.position
-            // Its entry goes first. The cycle after the import sends it and starts the uploads again.
-            guard vault == nil || recordNames[item.id] != nil else { continue }
+            // Its entry goes first. The cycle that sends it starts the uploads again.
+            guard try await isEntryConfirmed(of: item.id) else { continue }
             publisher.begin(item)
             (queue.item, queue.chunks) = (item, item.chunks[...])
         }
+    }
+
+    /// Without the key nothing tells which entry belongs to the file, so then no new entry may wait at all.
+    private func isEntryConfirmed(of id: FileID) async throws -> Bool {
+        if recordNames[id] != nil { return true }
+        guard vault == nil else { return false }
+        return try await store.newEntries().isEmpty
     }
 
     /// Throws only what stops all uploads. A chunk that failed otherwise waits for the next cycle.

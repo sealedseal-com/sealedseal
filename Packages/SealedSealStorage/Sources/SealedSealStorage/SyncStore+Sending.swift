@@ -106,6 +106,16 @@ extension SyncStore {
         return (Int(changes), bytes)
     }
 
+    /// The names of waiting entries of which iCloud has not confirmed any version.
+    public func newEntries() throws -> Set<String> {
+        let rows = try database.rows(
+            """
+            SELECT key FROM outbox JOIN entries ON record_name = key
+            WHERE kind = 'entry' AND operation = 'save' AND base_sealed IS NULL
+            """)
+        return Set(rows.compactMap { if case .text(let name) = $0[0] { name } else { nil } })
+    }
+
     /// The files whose content on this device iCloud has not confirmed.
     public func unconfirmedContents() throws -> [FileID] {
         try database.rows("SELECT file_id FROM contents WHERE uploaded = 0").compactMap { row in
