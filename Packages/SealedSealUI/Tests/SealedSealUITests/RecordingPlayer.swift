@@ -1,0 +1,72 @@
+#if os(macOS)
+import AVFoundation
+
+/// A real player that also remembers what it was asked for, so that a test does not have to look at the right moment.
+/// Used only on the main thread.
+final class RecordingPlayer: AVPlayer, @unchecked Sendable {
+    struct Seek {
+        let from: Double
+        let target: Double
+    }
+
+    private(set) var seeks: [Seek] = []
+    /// Where playback was started.
+    private(set) var starts: [Double] = []
+    private(set) var pauses = 0
+    /// The times at which the player has to report that it got there.
+    private(set) var boundaries: [Double] = []
+    private var onTime: (@Sendable (CMTime) -> Void)?
+    private var isStalled = false {
+        willSet { willChangeValue(for: \.timeControlStatus) }
+        didSet { didChangeValue(for: \.timeControlStatus) }
+    }
+
+    override var timeControlStatus: TimeControlStatus {
+        isStalled ? .waitingToPlayAtSpecifiedRate : super.timeControlStatus
+    }
+
+    /// Stops as when the data do not come.
+    func stall() {
+        super.pause()
+        isStalled = true
+    }
+
+    override func play() {
+        starts.append(currentTime().seconds)
+        super.play()
+    }
+
+    override func pause() {
+        pauses += 1
+        super.pause()
+        guard isStalled else { return }
+        isStalled = false
+        // The system reports the time also when playback stops.
+        onTime?(currentTime())
+    }
+
+    override func seek(
+        to time: CMTime, toleranceBefore: CMTime, toleranceAfter: CMTime,
+        completionHandler: @escaping @Sendable (Bool) -> Void
+    ) {
+        seeks.append(Seek(from: currentTime().seconds, target: time.seconds))
+        super.seek(
+            to: time, toleranceBefore: toleranceBefore, toleranceAfter: toleranceAfter,
+            completionHandler: completionHandler)
+    }
+
+    override func addPeriodicTimeObserver(
+        forInterval interval: CMTime, queue: dispatch_queue_t?, using block: @escaping @Sendable (CMTime) -> Void
+    ) -> Any {
+        onTime = block
+        return super.addPeriodicTimeObserver(forInterval: interval, queue: queue, using: block)
+    }
+
+    override func addBoundaryTimeObserver(
+        forTimes times: [NSValue], queue: dispatch_queue_t?, using block: @escaping @Sendable () -> Void
+    ) -> Any {
+        boundaries += times.map(\.timeValue.seconds)
+        return super.addBoundaryTimeObserver(forTimes: times, queue: queue, using: block)
+    }
+}
+#endif

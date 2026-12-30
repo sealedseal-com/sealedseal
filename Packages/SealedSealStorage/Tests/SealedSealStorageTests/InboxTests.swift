@@ -187,6 +187,46 @@ import Testing
         try await expectSame()
     }
 
+    /// The server stored a change without an answer and the user returned the entry to its former state meanwhile.
+    @Test(arguments: [1, 2]) func returnAfterLostResponseReachesServer(lostCount: Int) async throws {
+        let target = try await sharedFolder("target")
+        let folder = try await sharedFolder("a")
+        for number in 1...lostCount {
+            _ = try await phone.store.rename(folder.id, to: "b\(number)")
+            _ = try await phone.store.move(folder.id, into: target.id)
+            // Only the first one reaches the server, the next ones are refused there.
+            try await cloud.send(phone, losesResponse: true)
+        }
+        _ = try await phone.store.rename(folder.id, to: "a")
+        _ = try await phone.store.move(folder.id, into: nil)
+        try await syncAll()
+        for device in [mac, phone] {
+            #expect(try await device.store.item(folder.id).name == "a")
+            #expect(try await device.store.item(folder.id).parentID == nil)
+            #expect(try device.rows("SELECT * FROM sent").isEmpty)
+        }
+        try await expectSame()
+    }
+
+    @Test func returnFromTrashAfterLostResponseReachesServer() async throws {
+        let folder = try await sharedFolder("a")
+        try await phone.store.moveToTrash(folder.id)
+        try await cloud.send(phone, losesResponse: true)
+        _ = try await phone.store.restore(folder.id)
+        // The other device builds on the lost version meanwhile.
+        try await cloud.sync(mac)
+        #expect(try await mac.store.trash().count == 1)
+        mac.clock.advance(by: 60)
+        _ = try await mac.store.rename(folder.id, to: "b")
+        try await cloud.sync(mac)
+        try await syncAll()
+        for device in [mac, phone] {
+            #expect(try await device.store.children(of: nil).map(\.name) == ["b"])
+            #expect(try await device.store.trash().isEmpty)
+        }
+        try await expectSame()
+    }
+
     // MARK: Folders in the trash and deleted
 
     /// The changes made here arrive before the folder in the trash, or after it.
@@ -461,6 +501,7 @@ actor StubCloud {
         for var record in try await device.sync.nextEntries(limit: 10_000, maxBytes: 100_000_000) {
             guard record.systemFields == systemFields(record.name) else { continue }
             record.content = content
+            try await device.sync.willSend([record])
             save(record.name, record.sealed, content)
             if !losesResponse { try await device.sync.confirm(record, systemFields: fields(version)) }
         }

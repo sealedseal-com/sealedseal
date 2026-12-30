@@ -329,6 +329,21 @@ import Testing
         #expect(try await phone.store.children(of: nil).isEmpty)
     }
 
+    /// The response to the restore was lost, and then the clock went back.
+    @Test func ownRestoreDoesNotCancelDeletion() async throws {
+        let folder = try await sharedFolder("F")
+        try await mac.store.moveToTrash(folder.id)
+        try await syncBoth()
+        _ = try await mac.store.restore(folder.id)
+        try await cloud.send(mac, losesResponse: true)
+        mac.clock.advance(by: -10)
+        try await mac.store.moveToTrash(folder.id)
+        try await mac.store.deletePermanently(folder.id)
+        try await cloud.sync(mac)
+        #expect(try await mac.store.children(of: nil).isEmpty)
+        #expect(try await cloud.sendDeletion(mac)?.records.count == 1)
+    }
+
     // MARK: Privacy
 
     @Test func databaseDoesNotRelateRecords() async throws {
@@ -344,26 +359,13 @@ import Testing
             groups.append(names)
             folders.append(folder.id)
         }
-        // Several times, because a random order may look like the original one.
-        var ordersThatTell = 0
         for id in folders.prefix(2) {
             try await mac.store.moveToTrash(id)
             mac.clock.advance(by: 1)
             try await mac.store.deletePermanently(id)
         }
-        let queued = try mac.rows("SELECT key FROM outbox WHERE operation = 'delete' ORDER BY sequence").map(\.[0])
+        let queued = try mac.rows("SELECT key FROM outbox WHERE operation = 'delete'").map(\.[0])
         #expect(Set(queued) == groups[0].union(groups[1]))
-        if Set(queued.prefix(4)) == groups[0], Set(queued.suffix(4)) == groups[1] { ordersThatTell += 1 }
-        for _ in 0..<4 {
-            _ = try await mac.store.createFolder(named: "x", in: nil)
-            let extra = try #require(try await mac.store.children(of: nil).last)
-            try await mac.store.moveToTrash(extra.id)
-            try await mac.store.deletePermanently(extra.id)
-            let keys = try mac.rows("SELECT key FROM outbox WHERE operation = 'delete' ORDER BY sequence").map(\.[0])
-                .filter { groups[0].union(groups[1]).contains($0) }
-            if Set(keys.prefix(4)) == groups[0] { ordersThatTell += 1 }
-        }
-        #expect(ordersThatTell < 5)
 
         let columns = try mac.rows("SELECT * FROM entries JOIN outbox ON key = record_name")
         for column in columns[0].indices {

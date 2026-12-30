@@ -183,10 +183,10 @@ import Testing
     @Test func unreadableEntryKeepsContent() async throws {
         let store = try open()
         let files = try await importFiles(["a.jpg", "b.jpg"], to: store)
+        let damagedName = try await store.recordName(of: files[0].id)
         await store.close()
         // The entry of the first file is damaged, so it is not known whether some folder keeps the file pinned.
-        let entryNames = try vault.query("SELECT record_name FROM entries ORDER BY rowid")
-        _ = try vault.query("UPDATE entries SET sealed = x'01' WHERE record_name = ?", entryNames[0])
+        _ = try vault.query("UPDATE entries SET sealed = x'01' WHERE record_name = ?", [.text(damagedName)])
         let reopened = try open(limit: 0)
         #expect(await reopened.unreadableEntryCount == 1)
         #expect(try vault.names(in: "chunks") == [files[0].id.hex])
@@ -202,9 +202,9 @@ import Testing
         let files = try await importFiles(["a.jpg", "b.jpg"], to: store, into: inner.id)
         let outside = try await importFiles(["c.jpg"], to: store)
         try await store.pin(pinned.id)
+        let damagedName = try await store.recordName(of: damaged.id)
         await store.close()
-        let entryNames = try vault.query("SELECT record_name FROM entries ORDER BY rowid")
-        _ = try vault.query("UPDATE entries SET sealed = x'01' WHERE record_name = ?", entryNames[1])
+        _ = try vault.query("UPDATE entries SET sealed = x'01' WHERE record_name = ?", [.text(damagedName)])
 
         let reopened = try open(limit: 0)
         #expect(await reopened.unreadableEntryCount == 1)

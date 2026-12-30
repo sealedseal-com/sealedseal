@@ -110,25 +110,31 @@ public actor SyncStore {
     public func zoneLost(_ zone: CloudZone) throws {
         try database.transaction {
             try database.run("DELETE FROM meta WHERE key = ?", [.text(Self.tokenKey(zone))])
-            // `OR IGNORE` below: what already waits, also a deletion, stays as it is.
+            // What already waits, also a deletion, stays as it is. SQLite needs the `WHERE` before `ON CONFLICT`.
             switch zone {
             case .catalog:
                 try database.run("UPDATE entries SET base_sealed = NULL, system_fields = NULL, cloud_content = NULL")
                 // The changes are kept, they may exist nowhere else now.
                 try database.run("UPDATE inbox SET system_fields = NULL")
+                try database.run("DELETE FROM sent")
                 try database.run("UPDATE contents SET uploaded = 0, checked = 0")
                 try database.run(
-                    "INSERT OR IGNORE INTO outbox (kind, key, operation) VALUES ('header', 'vault', 'save')")
+                    """
+                    INSERT INTO outbox (kind, key, operation) VALUES ('header', 'vault', 'save')
+                    ON CONFLICT (kind, key) DO NOTHING
+                    """)
                 try database.run(
                     """
-                    INSERT OR IGNORE INTO outbox (kind, key, operation)
-                    SELECT 'entry', record_name, 'save' FROM entries ORDER BY rowid
+                    INSERT INTO outbox (kind, key, operation)
+                    SELECT 'entry', record_name, 'save' FROM entries WHERE true
+                    ON CONFLICT (kind, key) DO NOTHING
                     """)
             case .thumbnails:
                 try database.run(
                     """
-                    INSERT OR IGNORE INTO outbox (kind, key, operation)
-                    SELECT 'thumbnail', file_id, 'save' FROM thumbnails ORDER BY rowid
+                    INSERT INTO outbox (kind, key, operation)
+                    SELECT 'thumbnail', file_id, 'save' FROM thumbnails WHERE true
+                    ON CONFLICT (kind, key) DO NOTHING
                     """)
             case .chunks:
                 try database.run("UPDATE contents SET uploaded = 0, checked = 0")
@@ -175,7 +181,7 @@ public actor SyncStore {
 
     // MARK: Sending
 
-    /// The entries that wait longest, at most `limit` of them with at most `maxBytes` of sealed data together; a larger
+    /// Waiting entries in random order, at most `limit` of them with at most `maxBytes` of sealed data together; a larger
     /// entry is returned alone. Without entries that have a newer version in the inbox, which would only conflict, and
     /// without permanent deletions, which only the open vault can prepare.
     public func nextEntries(limit: Int, maxBytes: Int) throws -> [OutgoingRecord] {
@@ -215,6 +221,20 @@ public actor SyncStore {
         }
     }
 
+    /// To be called before the entries are sent. The response may be lost after the server stored them, and only this
+    /// tells later that a received version is an own one, on which the entry may have changed since.
+    public func willSend(_ records: [OutgoingRecord]) throws {
+        try database.transaction {
+            for record in records {
+                try database.run(
+                    """
+                    INSERT INTO sent (record_name, sealed) SELECT record_name, ? FROM entries WHERE record_name = ?
+                    ON CONFLICT (record_name, sealed) DO NOTHING
+                    """, [.blob(record.sealed), .text(record.name)])
+            }
+        }
+    }
+
     /// To be called when the server has confirmed the record. What was sent becomes the base of later merges; an entry
     /// that changed meanwhile stays queued on top of it.
     public func confirm(_ sent: OutgoingRecord, systemFields: Data) throws {
@@ -229,6 +249,7 @@ public actor SyncStore {
                 .blob(sent.sealed), .blob(systemFields), sent.content.map { .int(Int64($0)) } ?? .null,
                 .text(sent.name),
             ])
+        try database.run("DELETE FROM sent WHERE record_name = ?", [.text(sent.name)])
         // A later change has another `sequence`.
         try database.run("DELETE FROM outbox WHERE sequence = ?", [.int(sent.sequence)])
     }

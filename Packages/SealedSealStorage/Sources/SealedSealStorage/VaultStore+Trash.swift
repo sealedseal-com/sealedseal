@@ -151,7 +151,6 @@ extension VaultStore {
                 }
             }
             for stored in kept { try replace(stored, .save, in: database, cipher: cipher) }
-            try Self.shuffleDeletions(of: .entry, in: database)
         }
         for stored in groups.joined() {
             index.remove(stored.entry.id)
@@ -186,16 +185,6 @@ extension VaultStore {
         try database.run("DELETE FROM contents WHERE file_id = ?", [id])
         try database.run("DELETE FROM pins WHERE file_id = ?", [id])
         try database.run("DELETE FROM downloads WHERE file_id = ?", [id])
-    }
-
-    /// Gives the waiting deletions a new random order, which would otherwise tell what was deleted together.
-    static func shuffleDeletions(of kind: OutboxKind, in database: Database) throws {
-        try database.run(
-            """
-            INSERT OR REPLACE INTO outbox (kind, key, operation, chunk_count)
-            SELECT kind, key, operation, chunk_count FROM outbox WHERE kind = ? AND operation = 'delete'
-            ORDER BY random()
-            """, [.text(kind.rawValue)])
     }
 }
 
@@ -317,13 +306,13 @@ extension VaultStore {
                         .blob(record.sealed), .blob(fields), record.content.map { .int(Int64($0)) } ?? .null,
                         .text(record.name),
                     ])
+                try database.run("DELETE FROM sent WHERE record_name = ?", [.text(record.name)])
                 // A folder that was only moved to the trash.
                 guard sealed == record.sealed else { continue }
                 try database.run("DELETE FROM outbox WHERE kind = 'entry' AND key = ?", [.text(record.name)])
                 let tombstone = try cipher.open(sealed, recordName: record.name)
                 if try Self.finishDeletion(tombstone, isOwn: true, in: database) { deleted.append(tombstone.id) }
             }
-            try Self.shuffleDeletions(of: .content, in: database)
             return deleted
         }
         for id in deleted { try? chunks.remove(id) }
@@ -360,7 +349,10 @@ extension VaultStore {
 
     private static func queueRemoval(of id: FileID, _ layout: ChunkLayout, in database: Database) throws {
         try database.run(
-            "INSERT OR REPLACE INTO outbox (kind, key, operation, chunk_count) VALUES ('content', ?, 'delete', ?)",
+            """
+            INSERT INTO outbox (kind, key, operation, chunk_count) VALUES ('content', ?, 'delete', ?)
+            ON CONFLICT (kind, key) DO UPDATE SET operation = excluded.operation, chunk_count = excluded.chunk_count
+            """,
             [.text(id.hex), .int(Int64(layout.chunkCount))])
     }
 
@@ -373,7 +365,6 @@ extension VaultStore {
                 else { continue }
                 try Self.queueRemoval(of: tombstone.id, layout, in: database)
             }
-            try Self.shuffleDeletions(of: .content, in: database)
         }
     }
 

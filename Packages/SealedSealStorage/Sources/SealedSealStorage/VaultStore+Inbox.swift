@@ -80,7 +80,6 @@ extension VaultStore {
                     last = id
                     try apply(name, to: &state, in: database, cipher: cipher)
                 }
-                if !state.deletedFiles.isEmpty { try Self.shuffleDeletions(of: .content, in: database) }
                 return rows.count
             }
             // What cannot be removed now is removed when the vault is opened again.
@@ -126,7 +125,8 @@ extension VaultStore {
             return
         }
 
-        let resolution = try resolve(record, local: local, remote: remote, cipher: cipher)
+        let sent = try sentVersions(of: name, in: database, cipher: cipher)
+        let resolution = try resolve(record, local: local, remote: remote, sent: sent, cipher: cipher)
         let (entry, sealed) = (resolution.entry, resolution.sealed)
         var needsSending = resolution.needsSending
         // An echo of the first save must not cancel the message that the content is complete.
@@ -145,6 +145,7 @@ extension VaultStore {
             try database.run("DELETE FROM outbox WHERE kind = 'entry' AND key = ?", [.text(name)])
         }
         try database.run("DELETE FROM inbox WHERE record_name = ?", [.text(name)])
+        try database.run("DELETE FROM sent WHERE record_name = ?", [.text(name)])
 
         state.unreadableRecords.remove(name)
         let known = state.index[entry.id]
@@ -178,7 +179,12 @@ extension VaultStore {
             return
         }
         state.unreadableRecords.remove(record.name)
+        // A version this device sent before the deletion.
+        let isEcho = try !database.rows(
+            "SELECT 1 FROM sent WHERE record_name = ? AND sealed = ?", [.text(record.name), .blob(record.sealed)]
+        ).isEmpty
         try database.run("DELETE FROM inbox WHERE record_name = ?", [.text(record.name)])
+        try database.run("DELETE FROM sent WHERE record_name = ?", [.text(record.name)])
         // From a zone that was lost, so it says nothing about what is in iCloud now.
         guard record.systemFields != nil else { return }
 
@@ -189,7 +195,7 @@ extension VaultStore {
             deletions[remote.id] = nil
             return
         }
-        let isCancelled = isCancelled(deletion, by: remote, among: deletions, cipher: cipher)
+        let isCancelled = !isEcho && isCancelled(deletion, by: remote, among: deletions, cipher: cipher)
         try store(deletion.sealed, for: record, content: record.content, in: database)
         deletions[remote.id]?.baseSealed = record.sealed
         deletions[remote.id]?.content = record.content
@@ -244,7 +250,8 @@ extension VaultStore {
 
     /// What the entry becomes. The inbox does not change.
     private func resolve(
-        _ record: ReceivedRecord, local: CatalogEntry?, remote: CatalogEntry, cipher: CatalogCipher
+        _ record: ReceivedRecord, local: CatalogEntry?, remote: CatalogEntry, sent: [CatalogEntry],
+        cipher: CatalogCipher
     ) throws -> Resolution {
         let received = Resolution(entry: remote, sealed: record.sealed, needsSending: record.systemFields == nil)
         // A deletion is final, so a tombstone stays also when nothing waits to be sent.
@@ -257,7 +264,7 @@ extension VaultStore {
         }
 
         let base = record.baseSealed.flatMap { try? cipher.open($0, recordName: record.name) }
-        var merged = CatalogEntry.merge(base: base, local: local, remote: remote)
+        var merged = CatalogEntry.merge(base: base, sent: sent, local: local, remote: remote)
         guard !merged.hasSameState(as: remote) else { return received }
         merged.modifiedAt = max(local.modifiedAt, remote.modifiedAt)
         merged.markModified(at: merged.modifiedAt)
@@ -321,6 +328,16 @@ extension VaultStore {
         return ReceivedRecord(
             name: name, sealed: sealed, systemFields: data(row[1]), content: content, localSealed: data(row[3]),
             baseSealed: data(row[4]), localContent: row[6], waitingOperation: operation)
+    }
+
+    /// What was sent since the last version iCloud confirmed.
+    private func sentVersions(
+        of name: String, in database: Database, cipher: CatalogCipher
+    ) throws -> [CatalogEntry] {
+        try database.rows("SELECT sealed FROM sent WHERE record_name = ?", [.text(name)]).compactMap { row in
+            guard case .blob(let sealed) = row[0] else { return nil }
+            return try? cipher.open(sealed, recordName: name)
+        }
     }
 
     /// The received version becomes the base of later merges, unless its zone was lost.
