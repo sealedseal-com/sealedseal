@@ -72,7 +72,9 @@ struct TouchRenderings {
         await model.keys.checkRecoveryKey()
         let name = "SealedSealTests-\(UUID().uuidString)"
         defer { UserDefaults.standard.removePersistentDomain(forName: name) }
-        let lock = BackgroundLock(model: model, defaults: try #require(UserDefaults(suiteName: name)))
+        let defaults = try #require(UserDefaults(suiteName: name))
+        let lock = BackgroundLock(model: model, defaults: defaults)
+        model.autoLock = AutoLock(defaults: defaults, onExpire: {})
         let view = RootView(model: model).environment(lock)
         try await render(view, named: "settings-1-banner")
         model.openSettings()
