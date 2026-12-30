@@ -1,0 +1,123 @@
+# How the sync works
+
+A vault is synchronized through the private CloudKit database of its owner. This document describes what is stored there, in what order things happen and why nothing gets lost. The reasons and the alternatives are in the [plan](superpowers/plans/2026-12-30-sync.md), the database of the device in [local-storage.md](local-storage.md), the record types in the schema of CloudKit (issue #154).
+
+Two rules stand above everything else:
+
+- **Everything is encrypted before it leaves the device.** iCloud gets only sealed bytes and the bookkeeping listed below.
+- **The local copy of a file is removed only when iCloud has confirmed the whole file**, or when the user deletes the file permanently.
+
+## Records
+
+There are three zones. The catalog is separate so that a new device can load it first; chunks are never listed, only fetched by name.
+
+| Zone | Record | Content |
+| --- | --- | --- |
+| all three | `Zone` | A random identifier, made with the zone |
+| `Catalog` | `Vault` | The header: the vault key wrapped with the password and with the recovery key |
+| `Catalog` | `Entry`, one for each file and folder | The sealed entry (name, folder, dates, type, sizes) and the number `content` |
+| `Thumbnails` | `Thumbnail`, named by the file | The sealed thumbnail |
+| `Chunks` | `Chunk`, named by the file and the index | A sealed chunk of at most 4 MiB, as an asset |
+
+`content` is 0 while a file is being uploaded, 1 when all of it is in iCloud and 2 when the content of a deleted file was removed. A live folder has 1.
+
+Chunks and thumbnails never change after the import, so sending one again is harmless. An entry and the header change, and are saved only over the version this device knows.
+
+## The cycle
+
+One cycle runs at a time. It starts after an unlock, when the app becomes active, 2 seconds after the last change, after a notification, when the network returns and at the latest after 15 minutes.
+
+1. **Account and zones.** The account must be the one the vault belongs to and the zones must have the identifiers this device knows. Otherwise the sync stops and nothing is sent, received or released.
+2. **Fetch.** Changes of the catalog come by pages. Each page and the position after it are stored together, so an interruption loses nothing. When iCloud no longer knows the position, everything is fetched again.
+3. **Apply.** The open vault merges what came. While it is locked, the changes wait on the device, still sealed.
+4. **Send.** The header, entries and thumbnails, then the entries of files whose content is complete, then deletions.
+5. **Transfers.** Chunks are uploaded and downloaded next to the cycles, six and three at once. What somebody is watching goes first.
+
+A locked vault has no key. It can still send and receive sealed data, but it merges nothing and sends no new entries until the unlock.
+
+While the first catalog of a joined vault is loading, each page can be browsed as soon as it arrives. Content is downloaded only when it is opened or kept on the device; a Mac keeps everything unless this is turned off.
+
+## When a file is safely in iCloud
+
+On the device that imported the file, in this order:
+
+1. iCloud confirms each chunk.
+2. The device asks iCloud whether all the chunks are there. A chunk sent just when the account changed, or to a zone deleted meanwhile, was confirmed too, but is not in this vault. It is sent again.
+3. iCloud confirms the entry with `content` = 1.
+4. The device stores this in one transaction.
+
+Only then may the local copy be released, by the user or by the limit of the cache. A sent request, a finished progress or a lost answer does not count.
+
+A device that downloaded the file has each chunk from iCloud, so it needs no confirmation of its own.
+
+The confirmation belongs to the account and the zones in which it arose:
+
+| What happened | What it does |
+| --- | --- |
+| Offline | Nothing, confirmations stay valid |
+| Signed out, or another account | Nothing can be released until the files are checked again |
+| Another device marked a file with `content` = 0 | That file cannot be released here until it is checked again |
+| A zone disappeared or was made again | What was confirmed in it is no longer confirmed. Nothing is sent again without the user |
+
+## Conflicts
+
+The server finds a conflict, not a clock: a save over a version the device does not know is refused, and iCloud returns its version. An entry without an unsent change takes it. Otherwise the two are merged against the last common version, field by field (name, folder, trash):
+
+- What changed on one side only is kept, so a rename here and a move there both survive.
+- What changed on both sides takes the newer change.
+- Two items of the same name in one folder both stay.
+- A file added into a folder that another device moved to the trash goes to the top level.
+- A permanent deletion wins over any change, except a restore that reached iCloud first.
+
+A lost answer is not a conflict. The device remembers each version it sent and recognizes it when it comes back.
+
+## Deletions
+
+Absence never means deletion. If a record is missing, nothing is deleted anywhere for that reason.
+
+A permanently deleted item leaves a **tombstone**: its entry stays, sealed, without the name and with the time of the deletion. It stays for good, so a device that comes back after months, even with an expired position, learns about the deletion and cannot bring the file back. Only somebody with the key can make a tombstone.
+
+First iCloud confirms the tombstones, then the thumbnails and chunks are deleted there. When the device that deleted the file never finishes this, another one does it after 7 days. Other devices remove their copies when they apply the tombstone, at the latest at the next unlock.
+
+The trash is emptied after 30 days by the first device that is unlocked and online. It uses the clock of that device.
+
+## Errors
+
+| Situation | What happens |
+| --- | --- |
+| No connection | Requests are repeated after 1 to 15 seconds, without a limit, and at once when the network returns |
+| iCloud is busy | The same, at least as long as iCloud asks |
+| The storage of iCloud is full | Uploads stop, everything stays on the device. Downloads and deletions go on. It is tried again after an hour, or at once when the user asks |
+| The device is full | Downloads stop, uploads go on |
+| The app ends at any moment | The next start goes on from what was confirmed; at most the chunks on their way are sent again |
+| A damaged header in iCloud | A device with the vault keeps its own and says so; a change of the password repairs iCloud. A new device cannot join until then |
+| A chunk is missing or damaged in iCloud | It is tried once more, then the file is shown as damaged |
+
+## Password and recovery key
+
+A change is first saved in iCloud and only then applied on the device, so it needs a connection. The other devices get it with the next cycle; until then they open with the old password. Only an unlock with the recovery key works offline, and the new password is sent later. The files are never encrypted again.
+
+## What Apple can see
+
+- The number of records, their sizes and the times of their changes.
+- Which chunks belong to one file, so its approximate size, and whether its upload is complete.
+- The random identifier of the vault, the parameters of the password derivation and the two wrapped keys.
+
+Not the names, types, folders, dates, thumbnails, content or the password. Entries are sent in random order, so that the order does not tell which entry belongs to which chunks.
+
+Somebody who controls the data in iCloud can withhold or damage them, or return an older version. They cannot read them, exchange chunks or forge a deletion.
+
+When the account changes in the middle of an upload, a few sealed chunks may stay in the iCloud of the other account. Without the key they are worthless.
+
+## How it is tested
+
+`FakeCloud` stands for iCloud in all tests. It is written from Apple's documentation, so what only the real service can show is in the [manual test](sync-manual-test.md).
+
+- `TwoDevicesTests`: a Mac and a phone through the whole service, with files up to 100 MB.
+- `LongRunTests`: a device offline for 200 days, and 2,000 random steps with failures and changes of the account. After each step every file that was not deleted is whole on a device or in iCloud.
+
+| Case that must not bring a deleted file back | Test |
+| --- | --- |
+| Offline for months, with a valid or an expired position; renamed or pinned meanwhile; an import whose answer was lost | `LongRunTests` |
+| Deleted while another device downloads it | `TwoDevicesTests` |
+| Deleted while it is being uploaded; the deleting device lost in the middle or before deleting the chunks | `DeletionTests` |
