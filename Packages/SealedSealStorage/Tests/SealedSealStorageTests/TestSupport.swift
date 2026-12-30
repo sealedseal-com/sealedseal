@@ -49,19 +49,23 @@ struct TestVault {
         (header, vaultKey) = (vault.header, vault.vaultKey)
     }
 
-    func create(chunkSize: Int = Self.chunkSize) throws -> VaultStore {
+    func create(
+        chunkSize: Int = Self.chunkSize, thumbnails: any ThumbnailRendering = SystemThumbnailRenderer()
+    ) throws -> VaultStore {
         try VaultStore.create(
             at: root, header: header, vaultKey: vaultKey, configuration: Self.configuration,
-            environment: StorageEnvironment(chunkSize: chunkSize))
+            environment: StorageEnvironment(chunkSize: chunkSize, thumbnails: thumbnails))
     }
 
     func open(
-        fileSystem: any FileSystem = PosixFileSystem(), sourceAccess: any SourceAccess = CoordinatedAccess()
+        fileSystem: any FileSystem = PosixFileSystem(), sourceAccess: any SourceAccess = CoordinatedAccess(),
+        thumbnails: any ThumbnailRendering = SystemThumbnailRenderer()
     ) throws -> VaultStore {
         try VaultStore.open(
             at: root, vaultKey: vaultKey, configuration: Self.configuration,
             environment: StorageEnvironment(
-                fileSystem: fileSystem, chunkSize: Self.chunkSize, sourceAccess: sourceAccess))
+                fileSystem: fileSystem, chunkSize: Self.chunkSize, sourceAccess: sourceAccess,
+                thumbnails: thumbnails))
     }
 
     /// Creates a source file with random content.
@@ -144,7 +148,8 @@ struct TestVault {
     func snapshot() throws -> Snapshot {
         Snapshot(
             rows: try [
-                "* FROM entries", "file_id, chunk_count, uploaded FROM contents", "* FROM chunks", "* FROM outbox",
+                "* FROM entries", "* FROM thumbnails", "file_id, chunk_count, uploaded FROM contents",
+                "* FROM chunks", "* FROM outbox",
             ].map { try query("SELECT \($0) ORDER BY 1, 2") },
             chunks: try names(in: "chunks").map { [$0] + (try names(in: "chunks/\($0)")) },
             staging: try names(in: "staging"))

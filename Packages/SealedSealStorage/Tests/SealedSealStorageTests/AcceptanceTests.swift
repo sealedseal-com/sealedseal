@@ -61,7 +61,11 @@ import Testing
             let directory = URL(filePath: path)
             let source = directory.appending(path: "Dlouhé video.mov")
             let length: Int64 = 1_000_000_000
-            let digest = try writeRandomFile(to: source, length: length)
+            // A real video, so that its thumbnail is made too; the rest is a box that players skip.
+            let movie = try await TestMedia.movie(seconds: 2)
+            let boxLength = UInt32(length - Int64(movie.count))
+            let start = movie + withUnsafeBytes(of: boxLength.bigEndian) { Data($0) } + Data("free".utf8)
+            let digest = try writeRandomFile(to: source, startingWith: start, length: length)
             let vault = try VaultHeader.create(password: "password", kdf: quickKDF())
             let store = try VaultStore.create(
                 at: directory.appending(path: "Vault"), header: vault.header, vaultKey: vault.vaultKey,
@@ -70,6 +74,7 @@ import Testing
 
             let entry = try await store.importFile(at: source)
             let afterImport = try memoryFootprint().peak - baseline
+            #expect(try await store.thumbnail(of: entry.id) != nil)
             let readDigest = try await store.openContent(entry.id).digest(length: length)
             let afterReading = try memoryFootprint().peak - baseline
 
@@ -306,13 +311,15 @@ private func quickKDF() -> KDFParameters {
 
 #if os(macOS)
 /// Writes by pieces and returns the SHA-256.
-private func writeRandomFile(to url: URL, length: Int64) throws -> SHA256.Digest {
+private func writeRandomFile(to url: URL, startingWith start: Data, length: Int64) throws -> SHA256.Digest {
     try Data().write(to: url)
     let file = try FileHandle(forWritingTo: url)
     defer { try? file.close() }
     var hash = SHA256()
-    for start in stride(from: 0, to: length, by: pieceSize) {
-        let piece = randomData(Int(min(Int64(pieceSize), length - start)))
+    hash.update(data: start)
+    try file.write(contentsOf: start)
+    for offset in stride(from: Int64(start.count), to: length, by: pieceSize) {
+        let piece = randomData(Int(min(Int64(pieceSize), length - offset)))
         hash.update(data: piece)
         try file.write(contentsOf: piece)
     }

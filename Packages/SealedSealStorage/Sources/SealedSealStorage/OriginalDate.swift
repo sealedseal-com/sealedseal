@@ -63,15 +63,7 @@ enum OriginalDate {
     // MARK: Videos
 
     private static func videoDate(of source: URL, named name: String) async -> Date? {
-        let isMP4 = (name as NSString).pathExtension.lowercased() == "mp4"
-        let asset = AVURLAsset(
-            url: source,
-            options: [
-                // Otherwise the extension of the source decides.
-                AVURLAssetOverrideMIMETypeKey: isMP4 ? "video/mp4" : "video/quicktime",
-                // A movie can refer to other files and servers.
-                AVURLAssetReferenceRestrictionsKey: AVAssetReferenceRestrictions.forbidAll.rawValue,
-            ])
+        let asset = AVURLAsset(source: source, named: name)
         return try? await asset.load(.creationDate)?.load(.dateValue)
     }
 
