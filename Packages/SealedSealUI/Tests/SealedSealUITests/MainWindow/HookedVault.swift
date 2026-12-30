@@ -11,6 +11,8 @@ actor HookedVault: VaultService {
     private var beforeImport: (@Sendable (_ number: Int) async -> Void)?
     private var duringImport: (@Sendable (Int, @escaping @Sendable (ImportStep) -> Void) async -> Void)?
 
+    private var duringExport: (@Sendable (_ target: URL) async throws -> Void)?
+
     private var madeUpItems: [CatalogEntry]?
     private var madeUpThumbnail: Data?
     private(set) var thumbnailCount = 0
@@ -34,6 +36,11 @@ actor HookedVault: VaultService {
         _ action: @escaping @Sendable (_ number: Int, _ report: @escaping @Sendable (ImportStep) -> Void) async -> Void
     ) {
         duringImport = action
+    }
+
+    /// The action runs right before each export and can fail instead of it.
+    func setDuringExport(_ action: @escaping @Sendable (_ target: URL) async throws -> Void) {
+        duringExport = action
     }
 
     func importFile(
@@ -107,7 +114,10 @@ actor HookedVault: VaultService {
         try await vault.move(id, into: parent)
     }
     func takeOverSharedFiles() async throws -> [SharedFileProblem] { try await vault.takeOverSharedFiles() }
-    func export(_ id: FileID, to target: URL) async throws { try await vault.export(id, to: target) }
+    func export(_ id: FileID, to target: URL) async throws {
+        try await duringExport?(target)
+        try await vault.export(id, to: target)
+    }
     func moveToTrash(_ id: FileID) async throws { try await vault.moveToTrash(id) }
     func trash() async throws -> [CatalogEntry] { try await vault.trash() }
     func restore(_ id: FileID) async throws -> CatalogEntry { try await vault.restore(id) }
