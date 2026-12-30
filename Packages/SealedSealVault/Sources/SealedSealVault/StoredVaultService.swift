@@ -2,6 +2,7 @@ import Foundation
 import SealedSealCore
 import SealedSealStorage
 import SealedSealUI
+import Synchronization
 
 /// The real vault: `VaultService` on top of the encrypted storage in one folder of this device.
 ///
@@ -268,13 +269,22 @@ public actor StoredVaultService: VaultService {
 
     /// Reports progress by the sealed bytes, whose total is known from the size of the source.
     public func importFile(
-        at source: URL, into parent: FileID?, progress: @escaping @Sendable (Double) -> Void
+        at source: URL, into parent: FileID?, progress: @escaping @Sendable (ImportStep) -> Void
     ) async throws -> CatalogEntry {
         let store = try openStore()
-        let size = (try? FileManager.default.attributesOfItem(atPath: source.path)[.size] as? Int64) ?? 0
-        let total = size + Int64(ChunkLayout(plaintextLength: size).chunkCount * ChunkCipher.overhead)
+        let total = Atomic<Int64>(1)
         return try await mappingErrors {
-            try await store.importFile(at: source, into: parent) { progress(min(Double($0) / Double(total), 1)) }
+            try await store.importFile(at: source, into: parent) { sealedBytes in
+                progress(.encrypting(min(Double(sealedBytes) / Double(total.load(ordering: .relaxed)), 1)))
+            } phase: { phase in
+                switch phase {
+                case .downloading(let fraction): progress(.downloading(fraction))
+                case .sealing(let size):
+                    let overhead = Int64(ChunkLayout(plaintextLength: size).chunkCount * ChunkCipher.overhead)
+                    total.store(size + overhead, ordering: .relaxed)
+                    progress(.encrypting(0))
+                }
+            }
         }
     }
 

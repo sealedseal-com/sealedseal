@@ -54,7 +54,7 @@ import Testing
                 .notAFolder, .invalidName, .wouldCreateCycle, .contentNotLocal, .contentDamaged(chunk: 1),
                 .invalidRange,
                 .exportFailed, .storage(code: 13), .inUse, .sharing, .biometricsUnavailable, .biometricsCancelled,
-                .biometricsNotRecognized,
+                .biometricsNotRecognized, .sourceDownloadFailed,
             ] + BiometricLoss.allCases.map { .biometricKeyLost($0) }
         for error in errors { #expect(catalog.strings[error.message.key] != nil, "\(error)") }
         #expect(Set(errors.map(\.message.key)) == Set(catalog.strings.keys))

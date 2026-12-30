@@ -259,7 +259,7 @@ public actor InMemoryVaultService: VaultService {
     }
 
     public func importFile(
-        at source: URL, into parent: FileID?, progress: @escaping @Sendable (Double) -> Void
+        at source: URL, into parent: FileID?, progress: @escaping @Sendable (ImportStep) -> Void
     ) async throws -> CatalogEntry {
         try checkUnlocked()
         try checkFolder(parent)
@@ -269,6 +269,7 @@ public actor InMemoryVaultService: VaultService {
         }
         let values = try? source.resourceValues(forKeys: [.isRegularFileKey])
         guard values?.isRegularFile != false else { throw VaultError.notARegularFile }
+        progress(.encrypting(0))
         guard let content = try? Data(contentsOf: source) else { throw VaultError.sourceUnreadable }
         for step in 1...4 {
             // Lets other calls run in between, as a real import does.
@@ -276,7 +277,7 @@ public actor InMemoryVaultService: VaultService {
             try Task.checkCancellation()
             guard session == startedIn else { throw VaultError.locked }
             if step == 3 { try failIfAsked(.importFile) }
-            progress(Double(step) / 4)
+            progress(.encrypting(Double(step) / 4))
         }
         return try addFile(named: source.lastPathComponent, content: content, into: parent)
     }

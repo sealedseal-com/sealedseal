@@ -1,6 +1,56 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Anyone whose fingerprint or face is set up on this device will be able to open the vault." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trezor bude moct otevřít každý, kdo má v tomto zařízení uložený otisk prstu nebo obličej."
+          }
+        }
+      }
+    },
+    "The key of the vault stays only on this device. Turn this on again after you add or remove a fingerprint or face." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klíč trezoru zůstává jen v tomto zařízení. Po přidání nebo odebrání otisku prstu či obličeje je potřeba odemykání znovu zapnout."
+          }
+        }
+      }
+    },
+    "Turn on" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zapnout"
+          }
+        }
+      }
+    },
+    "Unlock with %@" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odemykat pomocí %@"
+          }
+        }
+      }
+    },
+    "Unlocking" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odemykání"
+          }
+        }
+      }
+    },
     "Change Password…" : {
       "localizations" : {
         "cs" : {

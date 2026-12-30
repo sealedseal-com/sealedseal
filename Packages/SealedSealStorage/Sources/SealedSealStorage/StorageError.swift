@@ -17,6 +17,8 @@ public enum StorageError: Error, Equatable {
     case unsupportedType
     case notARegularFile
     case sourceUnreadable
+    /// The source is only in the cloud and could not be downloaded.
+    case sourceDownloadFailed
     /// The source file changed while it was being imported.
     case sourceChanged
 

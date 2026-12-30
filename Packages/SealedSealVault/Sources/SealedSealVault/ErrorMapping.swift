@@ -45,6 +45,7 @@ extension VaultError {
         case .unsupportedType: .unsupportedType
         case .notARegularFile: .notARegularFile
         case .sourceUnreadable: .sourceUnreadable
+        case .sourceDownloadFailed: .sourceDownloadFailed
         case .sourceChanged: .sourceChanged
         case .itemNotFound: .itemNotFound
         case .notAFolder: .notAFolder

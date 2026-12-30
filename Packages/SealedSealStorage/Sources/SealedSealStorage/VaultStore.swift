@@ -18,6 +18,7 @@ struct StorageEnvironment: Sendable {
     var fileSystem: any FileSystem = PosixFileSystem()
     var now: @Sendable () -> Date = { Date() }
     var chunkSize = ChunkLayout.defaultChunkSize
+    var sourceAccess: any SourceAccess = CoordinatedAccess()
 }
 
 /// What is sent to iCloud. The raw values are stored in the database.
@@ -45,6 +46,7 @@ public actor VaultStore {
     var configuration: StorageConfiguration
     let now: @Sendable () -> Date
     let chunkSize: Int
+    let sourceAccess: any SourceAccess
     nonisolated let session: Session
 
     /// Read it through `catalog()`, which fails once the vault is closed. Change it only after a commit.
@@ -66,6 +68,7 @@ public actor VaultStore {
         chunks = ChunkStore(root: root, fileSystem: environment.fileSystem)
         now = environment.now
         chunkSize = environment.chunkSize
+        sourceAccess = environment.sourceAccess
         index = contents.index
         unreadableEntryCount = contents.unreadableCount
     }
