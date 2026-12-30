@@ -208,7 +208,8 @@ import VideoToolbox
         player.hasNoSound = false
         video.togglePlayback()
         try await wait { video.time > 6.3 }
-        #expect(video.time < 8)
+        // Where it was started, not where it is now, which depends on the load.
+        #expect(abs(try #require(player.starts.last) - 6) < 0.01)
         #expect(items.all.count == 3 && player.currentItem === items.all.last)
         #expect(!video.isStuck)
         #expect(failures.all.isEmpty)

@@ -218,8 +218,10 @@ import UniformTypeIdentifiers
         (state.phase, state.catalogVersion) = (.fetching, 1)
         vault.setSyncState(state)
         try await waitUntil { browser.items.count == 1 }
+        let loads = browser.revision
         let items = host(MainWindowView(model: browser, layout: .constant(isGrid ? .grid : .list)))
-        try await Task.sleep(for: .milliseconds(300))
+        // The window loads everything once more, and then the row asks for what it shows.
+        try await waitUntil { browser.revision > loads && browser.currentStatuses.contains(file.id) }
         #expect(try !showsSample(items))
         let revision = browser.revision
 

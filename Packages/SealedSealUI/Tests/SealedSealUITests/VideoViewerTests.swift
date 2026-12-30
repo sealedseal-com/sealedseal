@@ -226,6 +226,8 @@ import VideoToolbox
         // How far apart the writer puts sound and picture of the same time differs from run to run.
         #expect(gap.upperBound < 7)
         #expect((gap.lowerBound < 0.05) == (chunk == 0))
+        // On a busy computer the player could get over a short part before the main thread learns about it.
+        if chunk > 0 { player.hold(at: (gap.lowerBound + gap.upperBound) / 2) }
         video.togglePlayback()
         try await wait { video.time > gap.upperBound + 0.3 }
         // How late the player reports the damaged part depends on the load, so not where playback was at that time.
@@ -273,12 +275,13 @@ import VideoToolbox
     @Test func playbackStalledBeforeDamagedEndStartsAgain() async throws {
         let (video, player) = try await openWithDamagedEnd()
         let position = try #require(video.gaps.first).lowerBound - 1
+        // The time does not move at all, so it does not matter how late the test looks.
+        player.hasNoSound = true
         video.seek(to: position)
         video.togglePlayback()
         try await wait { player.starts.count == 1 }
-        player.stall()
         try await wait { player.pauses > 0 && !video.isPlaying }
-        #expect(abs(player.currentTime().seconds - position) < 0.5)
+        #expect(abs(player.currentTime().seconds - position) < 0.01)
         #expect(video.time == video.duration)
         video.togglePlayback()
         try await wait { player.starts.count == 2 }
