@@ -160,8 +160,9 @@ Everything is displayed from memory; no readable form is ever written to disk.
 - After an import the app asks whether to delete the original. For Photos it reminds the user that the picture stays in Recently Deleted for 30 days.
 - The vault remembers the original date: when a photo or video was taken or a PDF made, otherwise when the file was last changed.
 - An unsupported file type is refused with a clear message.
-- iPhone and iPad: when the app goes to the background with a lock delay, a running import continues for as long as the system allows, usually well under a minute. If that is not enough, the import stops by itself, no unfinished file stays in the vault, and after the return the app lists the files that were not imported. If the vault locks before the user has seen the list, only the number of the files is kept in memory, and the app says it after the unlock.
-- When the vault locks during an import, for whatever reason, the import ends at once and no unfinished file stays in the vault. Only the number of the files that were not imported is kept in memory, without their names, and the app says it after the unlock.
+- iPhone and iPad: when the app goes to the background with a lock delay, a running import continues for as long as the system allows, usually well under a minute. If that is not enough, the import stops by itself, no unfinished file stays in the vault, and after the return the app lists the files that were not imported.
+- When the vault locks during an import, for whatever reason, the import ends at once and no unfinished file stays in the vault.
+- When the vault locks before the user has confirmed the result of an import, whether the lock ended the import or it had finished or stopped by itself before, the app says after the unlock how many files were not imported. Only this number is kept in memory while the vault is locked, without names; several imports give one number. A result that the user has confirmed and files that the user has cancelled are not reported.
 
 ### Exporting from the vault
 

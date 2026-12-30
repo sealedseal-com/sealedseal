@@ -256,10 +256,60 @@ import Testing
         #expect(model.unreportedFileCount == (addsMore ? 2 : 0))
     }
 
-    @Test func finishedImportIsNotReported() async throws {
-        await (try browser()).importFiles(try makeFiles("1.txt", "2.docx"), into: nil)
-        #expect(try browser().importOutcome?.failures.count == 1)
+    /// The import had ended, but nobody has confirmed its result before the lock.
+    @Test func unconfirmedResultsAreReportedAsOneNumber() async throws {
+        weak var locked: VaultBrowser?
+        do {
+            let browser = try browser()
+            locked = browser
+            await browser.importFiles(try makeFiles("1.txt", "2.docx", "3.docx"), into: nil)
+            await browser.importFiles(try makeFiles("4.docx"), into: nil)
+            #expect(browser.importOutcome?.failures.count == 3)
+            clock.now += .seconds(300)
+            #expect(autoLock.expireIfIdle())
+            #expect(browser.importOutcome == nil)
+        }
+        #expect(model.unreportedFileCount == 3)
+        // The names are gone with everything that could hold them.
+        for _ in 0..<200 where locked != nil { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(locked == nil)
+
+        // Another import and lock before the user has confirmed the number.
+        let next = try await unlock()
+        #expect(next.notImportedCount == 3 && next.importOutcome == nil)
+        await next.importFiles(try makeFiles("5.docx"), into: nil)
+        await model.lock()
+        let last = try await unlock()
+        #expect(last.notImportedCount == 4)
+        last.notImportedCount = 0
         await model.lock()
         #expect(try await unlock().notImportedCount == 0)
+    }
+
+    @Test func confirmedResultIsNotReportedAgain() async throws {
+        let browser = try browser()
+        await browser.importFiles(try makeFiles("1.txt", "2.docx"), into: nil)
+        browser.keepOriginals()
+        // Only the result that came after the confirmation.
+        await browser.importFiles(try makeFiles("3.docx"), into: nil)
+        await model.lock()
+        #expect(try await unlock().notImportedCount == 1)
+    }
+
+    @Test func importWithoutFailuresIsNotReported() async throws {
+        await (try browser()).importFiles(try makeFiles("1.txt", "2.txt"), into: nil)
+        #expect(try browser().importOutcome?.originals.count == 2)
+        await model.lock()
+        #expect(try await unlock().notImportedCount == 0)
+    }
+
+    /// The user has cancelled the rest, but has not seen that a file before it failed.
+    @Test func failureBeforeCancelledFileIsReported() async throws {
+        let (importing, _) = try await startImport(try makeFiles("1.docx", "2.txt", "3.txt"), held: 2)
+        try browser().cancelImport()
+        await model.lock()
+        release.yield()
+        await importing.value
+        #expect(model.unreportedFileCount == 1)
     }
 }

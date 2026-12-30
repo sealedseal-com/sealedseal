@@ -89,7 +89,7 @@ struct MainWindowView: View {
         ) { _ in
             Button(.common("OK")) { model.notImportedCount = 0 }
         } message: { count in
-            Text(.mainWindow("The import did not finish. \(count) files were not imported. Import them again."))
+            Text(.mainWindow("\(count) files were not imported. Import them again."))
         }
         .alert(
             Text(.mainWindow("Something went wrong")),
