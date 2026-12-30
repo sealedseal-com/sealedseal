@@ -200,7 +200,6 @@ extension VaultStore {
                         "INSERT INTO chunks (file_id, idx, size) VALUES (?, ?, ?)",
                         [file, .int(Int64(index)), .int(Int64(size))])
                 }
-                try enqueue(.content, key: prepared.id.hex, .save, in: database)
                 if let sealedThumbnail = prepared.sealedThumbnail {
                     try database.run(
                         "INSERT INTO thumbnails (file_id, sealed) VALUES (?, ?)", [file, .blob(sealedThumbnail)])

@@ -13,6 +13,7 @@ extension VaultStore {
         _ = try update(stored) { $0.trashedAt = time }
         // Pins do not count in the trash.
         applyCacheLimit()
+        refreshPinnedDownloads()
     }
 
     /// The items that were moved to the trash themselves, the newest first. The content of a folder is not listed.
@@ -29,10 +30,12 @@ extension VaultStore {
         let parent = stored.entry.parentID.flatMap { parent in
             index[parent]?.entry.kind == .folder && !index.isInTrash(parent) ? parent : nil
         }
-        return try update(stored) {
+        let restored = try update(stored) {
             $0.trashedAt = nil
             $0.parentID = parent
         }
+        refreshPinnedDownloads()
+        return restored
     }
 
     /// Removes the item and everything in it for good, also content that has not been uploaded.
@@ -91,6 +94,7 @@ extension VaultStore {
         // The rows in `chunks` go with it.
         try database.run("DELETE FROM contents WHERE file_id = ?", [.text(id)])
         try database.run("DELETE FROM pins WHERE file_id = ?", [.text(id)])
+        try database.run("DELETE FROM downloads WHERE file_id = ?", [.text(id)])
 
         try enqueue(.entry, key: stored.recordName, .delete, in: database)
         guard stored.entry.kind != .folder else { return }

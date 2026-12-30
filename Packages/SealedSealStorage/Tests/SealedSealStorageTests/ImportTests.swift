@@ -33,8 +33,7 @@ import Testing
             try vault.query("SELECT file_id, chunk_count, uploaded, last_use FROM contents") == [
                 [hex, .int(Int64(chunkCount)), .int(0), .int(1)]
             ])
-        #expect(
-            try vault.query("SELECT key, operation FROM outbox WHERE kind = 'content'") == [[hex, .text("save")]])
+        #expect(try await SyncStore(root: vault.root).nextUpload()?.id == entry.id)
         // The folder and the file.
         #expect(
             try vault.query(

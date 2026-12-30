@@ -179,7 +179,7 @@ import Testing
         // The folder has its own entry; nothing else may have been added.
         #expect(try state.vault.query("SELECT count(*) FROM entries") == [[.int(2)]])
         #expect(try state.vault.query("SELECT file_id FROM contents") == [[.text(state.file.id.hex)]])
-        #expect(try state.vault.query("SELECT count(*) FROM outbox") == [[.int(3)]])
+        #expect(try state.vault.query("SELECT count(*) FROM outbox") == [[.int(2)]])
         #expect(try state.vault.names(in: "chunks") == [state.file.id.hex])
         #expect(try state.vault.names(in: "staging").isEmpty)
     }

@@ -7,6 +7,8 @@ protocol FileSystem: Sendable {
     /// Creates a new file readable only by its owner and returns once all bytes are passed to the drive.
     /// They survive a loss of power only after a following `flush`.
     func write(_ data: Data, to url: URL) throws
+    /// Passes all bytes of a file written by somebody else to the drive, as `write` does.
+    func sync(_ file: URL) throws
     /// Makes the names in the directory, and everything passed to the drive before, survive a loss of power.
     func flush(_ directory: URL) throws
     /// Moves an item in one step. An existing target is an error and stays unchanged.
@@ -46,6 +48,12 @@ struct PosixFileSystem: FileSystem {
             unlink(url.path)
             throw error
         }
+    }
+
+    func sync(_ file: URL) throws {
+        let file = try Self.check { open(file.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC) }
+        defer { close(file) }
+        _ = try Self.check { fsync(file) }
     }
 
     func flush(_ directory: URL) throws {

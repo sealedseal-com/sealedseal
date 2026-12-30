@@ -1,7 +1,7 @@
 import Foundation
 import SQLite3
 
-enum SQLValue: Equatable, Sendable {
+enum SQLValue: Hashable, Sendable {
     case int(Int64)
     case text(String)
     case blob(Data)
