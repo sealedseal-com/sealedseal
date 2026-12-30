@@ -3,13 +3,13 @@ import SealedSealCore
 import Synchronization
 
 extension FileID {
-    /// 32 lowercase hex digits, the name of the file in the database and on the disk.
-    var hex: String {
+    /// 32 lowercase hex digits, the name of the file in the database, on the disk and in iCloud.
+    public var hex: String {
         bytes.map { String($0 >> 4, radix: 16) + String($0 & 0xf, radix: 16) }.joined()
     }
 
     /// Accepts only the form `hex` returns.
-    init?(hex: String) {
+    public init?(hex: String) {
         let digits = hex.compactMap(\.hexDigitValue)
         guard digits.count == 32 else { return nil }
         let bytes = stride(from: 0, to: digits.count, by: 2).map { UInt8(digits[$0] << 4 | digits[$0 + 1]) }

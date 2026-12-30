@@ -1,0 +1,484 @@
+import Foundation
+import SealedSealCore
+import SealedSealStorage
+import Synchronization
+
+public struct SyncConfiguration: Sendable {
+    public var maxBatchRecords = 200
+    public var maxBatchBytes = 1_000_000
+    /// Seconds from the last local change to the cycle that sends it.
+    public var changeDelay = 2.0
+    /// Seconds between cycles when nothing happens.
+    public var interval = 900.0
+    /// Seconds after which a full storage is tried again without the user.
+    public var fullStorageRetry = 3600.0
+
+    public init() {}
+}
+
+/// Keeps the vault and iCloud in step: fetches, applies and sends changes in one cycle at a time.
+/// Works also while the vault is locked, as far as it can without the key.
+///
+/// The first cycle binds the vault to the account and creates the zones, so make the engine only for a vault the user
+/// wants to synchronize.
+public actor SyncEngine {
+    let store: SyncStore
+    let cloud: any CloudDatabase
+    let configuration: SyncConfiguration
+    let publisher = StatePublisher()
+    private let retry: RetryPolicy
+    private let now: @Sendable () -> Date
+    private let sleep: @Sendable (Double) async throws -> Void
+
+    private(set) var vault: VaultStore?
+    private var onChange: @Sendable (CatalogChanges) -> Void = { _ in }
+
+    private var cycle: Task<Void, Never>?
+    private var needsCycle = false
+    private var timer: Task<Void, Never>?
+
+    /// Records the server refused in this cycle.
+    private var refused: Set<String> = []
+    /// Smaller batches the server asked for.
+    private var batchLimits: [CloudZone: Int] = [:]
+    private var fullSince: Date?
+    /// The user or the app asked for the cycle, so a full storage is tried too.
+    private var triesFullStorage = false
+    /// A full storage is tried with one record.
+    private var isProbing = false
+
+    /// `now` and `sleep` can be replaced in tests; `sleep` must end when its task is cancelled.
+    public init(
+        store: SyncStore, cloud: any CloudDatabase, configuration: SyncConfiguration = SyncConfiguration(),
+        retry: RetryPolicy = RetryPolicy(), now: @escaping @Sendable () -> Date = { Date() },
+        sleep: @escaping @Sendable (Double) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
+    ) {
+        self.store = store
+        self.cloud = cloud
+        self.configuration = configuration
+        self.retry = retry
+        self.now = now
+        self.sleep = sleep
+    }
+
+    public nonisolated var states: AsyncStream<SyncState> { publisher.states }
+
+    /// The open vault, `nil` when it locks. `onChange` gets what other devices changed. Does not start a cycle.
+    public func attach(_ vault: VaultStore?, onChange: @escaping @Sendable (CatalogChanges) -> Void = { _ in }) {
+        self.vault = vault
+        self.onChange = onChange
+    }
+
+    /// Runs one cycle, after the current one if there is one. For the unlock, a return to the app, a notification, a
+    /// permanent deletion and "Try Again".
+    public func syncNow() async {
+        triesFullStorage = true
+        startCycle()
+        await cycle?.value
+    }
+
+    /// To be called after each change of the vault.
+    public func vaultChanged() { schedule(after: configuration.changeDelay) }
+
+    /// Waits until nothing runs; what failed or cannot be sent now does not count.
+    public func waitUntilIdle() async {
+        while let cycle { await cycle.value }
+    }
+
+    /// Ends all requests. What was not confirmed is sent again later, also by another engine.
+    public func stop() async {
+        timer?.cancel()
+        timer = nil
+        needsCycle = false
+        cycle?.cancel()
+        await waitUntilIdle()
+    }
+
+    // MARK: Cycles
+
+    /// Without waiting for it, and without trying a full storage before its time.
+    public func startCycle() {
+        timer?.cancel()
+        timer = nil
+        needsCycle = true
+        if cycle == nil { cycle = Task { await runCycles() } }
+    }
+
+    private func schedule(after seconds: Double) {
+        timer?.cancel()
+        timer = Task { [weak self, sleep] in
+            guard (try? await sleep(seconds)) != nil, !Task.isCancelled else { return }
+            await self?.startCycle()
+        }
+    }
+
+    private func runCycles() async {
+        while needsCycle, !Task.isCancelled {
+            needsCycle = false
+            do { try await runCycle() } catch { await report(error) }
+            let waiting = try? await store.waiting()
+            publisher.update {
+                $0.phase = .idle
+                if let waiting { ($0.waitingChanges, $0.waitingBytes) = waiting }
+            }
+        }
+        cycle = nil
+        if needsCycle {
+            // Asked for after this one was cancelled.
+            startCycle()
+        } else if !Task.isCancelled, timer == nil {
+            // A timer set during the cycle belongs to a change it may have missed.
+            schedule(after: configuration.interval)
+        }
+    }
+
+    private func runCycle() async throws {
+        refused = []
+        publisher.update { ($0.phase, $0.failure) = (.fetching, nil) }
+        guard try await checkAccount(), try await checkZones() else { return }
+        publisher.setStop(nil)
+        try await fetchCatalog()
+        publisher.update { $0.phase = .applying }
+        try await applyInbox()
+        publisher.update { $0.phase = .fetching }
+        try await fetchThumbnails()
+
+        publisher.update { $0.phase = .sending }
+        let isRetryDue = fullSince.map { now().timeIntervalSince($0) >= configuration.fullStorageRetry } ?? true
+        let mayFill = triesFullStorage || isRetryDue
+        triesFullStorage = false
+        if mayFill {
+            isProbing = isStorageFull
+            do {
+                try await sendHeader()
+                try await sendEntries()
+                try await sendThumbnails()
+                setStorageFull(false)
+            } catch CloudError.storageFull {
+                setStorageFull(true)
+            }
+        }
+        try await deleteThumbnails()
+    }
+
+    /// Repeats the request while waiting can help, and shows why it waits.
+    func request<Value: Sendable>(_ operation: @Sendable () async throws -> Value) async throws -> Value {
+        let publisher = publisher
+        let waited = Mutex(0.0)
+        defer { publisher.endWaiting() }
+        return try await retry.run(
+            onWait: { error, delay in
+                let seconds = waited.withLock {
+                    $0 += delay
+                    return $0
+                }
+                publisher.setWaiting(because: error, for: seconds)
+            }, operation)
+    }
+
+    /// Shows what ended a cycle. The next cycle tries again.
+    func report(_ error: any Error) async {
+        switch error {
+        case is CancellationError: break
+        case CloudError.storageFull: setStorageFull(true)
+        case CloudError.notSignedIn: await stopSync(.noAccount)
+        case CloudError.zoneMissing, CloudError.zoneDeletedByUser: await stopSync(.removedFromCloud)
+        case let error as CloudError: publisher.update { $0.failure = .cloud(code: error.code) }
+        case let error as StorageError: publisher.update { $0.failure = .storage(error) }
+        default: publisher.update { $0.failure = .other }
+        }
+    }
+
+    /// The confirmations may not hold now, so nothing may be released from this device.
+    private func stopSync(_ reason: SyncState.Pause) async {
+        publisher.setStop(reason)
+        do { try await store.suspendConfirmations() } catch { publisher.update { $0.failure = .other } }
+    }
+
+    var isStorageFull: Bool { fullSince != nil }
+
+    func setStorageFull(_ isFull: Bool) {
+        fullSince = isFull ? now() : nil
+        publisher.setStorageFull(isFull)
+    }
+}
+
+// MARK: - Account and zones
+
+extension SyncEngine {
+    private func checkAccount() async throws -> Bool {
+        let cloud = cloud
+        let account = try await request { try await cloud.accountID() }
+        guard let known = try await store.account() else {
+            try await store.bindAccount(account)
+            return true
+        }
+        if known != account { await stopSync(.otherAccount) }
+        return known == account
+    }
+
+    private func checkZones() async throws -> Bool {
+        let cloud = cloud
+        var found = try await request { try await cloud.zoneIDs() }
+        let known = try await store.zoneIDs()
+        if known.isEmpty {
+            let missing = Set(CloudZone.allCases).subtracting(found.keys)
+            if !missing.isEmpty {
+                try await request { try await cloud.createZones(missing) }
+                found = try await request { try await cloud.zoneIDs() }
+            }
+            guard found.count == CloudZone.allCases.count else { throw CloudError.zoneMissing }
+            try await store.startSync(in: found)
+            return true
+        }
+        let lost = CloudZone.allCases.filter { found[$0] == nil || found[$0] != known[$0] }
+        guard !lost.isEmpty else { return true }
+        await stopSync(.removedFromCloud)
+        // Repeating it changes nothing.
+        for zone in lost { try await store.zoneLost(zone) }
+        return false
+    }
+}
+
+// MARK: - Receiving
+
+extension SyncEngine {
+    private func fetchCatalog() async throws {
+        try await fetch(.catalog) { records in
+            var header: VaultHeader?
+            var entries: [ReceivedEntry] = []
+            for record in records {
+                if record.name == SyncStore.headerName {
+                    header = try JSONDecoder().decode(VaultHeader.self, from: record.sealed)
+                } else if let entry = ReceivedEntry(record) {
+                    entries.append(entry)
+                }
+            }
+            return .catalog(entries: entries, header: header)
+        }
+    }
+
+    private func fetchThumbnails() async throws {
+        try await fetch(.thumbnails) { records in
+            .thumbnails(
+                records.reduce(into: [:]) { thumbnails, record in
+                    if let id = FileID(hex: record.name) { thumbnails[id] = record.sealed }
+                })
+        }
+    }
+
+    /// Records deleted in iCloud are ignored, because a deletion is a record of our own.
+    private func fetch(
+        _ zone: CloudZone, _ changes: ([CloudRecord]) throws -> ReceivedPage.Changes
+    ) async throws {
+        let cloud = cloud
+        var token = try await store.token(of: zone)
+        while true {
+            do {
+                let page = try await request { [token] in try await cloud.changes(in: zone, since: token) }
+                try await store.receive(ReceivedPage(changes: try changes(page.records), token: page.token))
+                guard page.hasMore else { return }
+                token = page.token
+            } catch CloudError.tokenExpired where token != nil {
+                token = nil
+            }
+        }
+    }
+
+    private func applyInbox() async throws {
+        guard let vault else { return }
+        do {
+            let changes = try await vault.applyInbox()
+            if !changes.isEmpty { onChange(changes) }
+        } catch StorageError.closed {
+            // Locked meanwhile; the inbox waits.
+            if self.vault === vault { self.vault = nil }
+        }
+    }
+}
+
+// MARK: - Sending
+
+extension SyncEngine {
+    private func limit(in zone: CloudZone) -> Int {
+        isProbing ? 1 : min(batchLimits[zone] ?? .max, configuration.maxBatchRecords)
+    }
+
+    private func sendHeader() async throws {
+        guard let header = try await store.nextHeader() else { return }
+        let answer = try await save([header], in: .catalog)
+        var confirmed = answer.saved
+        if let conflict = answer.conflicts[header.name] {
+            // The one in iCloud counts. A header of another vault is refused and ends the cycle before anything is sent.
+            let received = try JSONDecoder().decode(VaultHeader.self, from: conflict.sealed)
+            if let token = try await store.token(of: .catalog) {
+                try await store.receive(ReceivedPage(changes: .catalog(entries: [], header: received), token: token))
+            }
+            confirmed[header.name] = conflict.systemFields
+        }
+        try await store.confirm([header], systemFields: confirmed)
+    }
+
+    private func sendEntries() async throws {
+        var position: Int64 = 0
+        while true {
+            let waiting = try await store.nextEntries(
+                after: position, limit: limit(in: .catalog), maxBytes: configuration.maxBatchBytes)
+            guard let last = waiting.last else { return }
+            let records = await withContent(waiting).filter { !refused.contains($0.name) }
+            if records.isEmpty {
+                position = last.sequence
+            } else {
+                try await send(records)
+            }
+        }
+    }
+
+    /// Without new entries while the vault is locked, because only the key tells a file from a folder.
+    private func withContent(_ records: [OutgoingRecord]) async -> [OutgoingRecord] {
+        let new = Set(records.filter { $0.content == nil }.map(\.name))
+        let contents = new.isEmpty ? nil : try? await vault?.initialContent(ofRecords: new)
+        return records.compactMap { record in
+            var record = record
+            record.content = record.content ?? contents?[record.name]
+            return record.content == nil ? nil : record
+        }
+    }
+
+    private func send(_ records: [OutgoingRecord]) async throws {
+        try await store.willSend(records)
+        let answer = try await save(records, in: .catalog)
+        var confirmed = answer.saved
+        for record in records {
+            guard let conflict = answer.conflicts[record.name], let entry = ReceivedEntry(conflict) else { continue }
+            if entry.sealed == record.sealed, entry.content == record.content {
+                // Our own, whose response was lost.
+                confirmed[record.name] = entry.systemFields
+            } else {
+                try await store.receiveConflict(entry)
+                if vault != nil, !Task.isCancelled { needsCycle = true }
+            }
+        }
+        try await store.confirm(records, systemFields: confirmed)
+    }
+
+    private func sendThumbnails() async throws {
+        var position: Int64 = 0
+        while true {
+            let waiting = try await store.nextThumbnails(
+                after: position, limit: limit(in: .thumbnails), maxBytes: configuration.maxBatchBytes)
+            guard let last = waiting.last else { return }
+            let records = waiting.filter { !refused.contains($0.name) }
+            if records.isEmpty {
+                position = last.sequence
+            } else {
+                try await store.confirm(records, systemFields: try await save(records, in: .thumbnails).saved)
+            }
+        }
+    }
+
+    private func deleteThumbnails() async throws {
+        let cloud = cloud
+        while true {
+            let limit = min(batchLimits[.thumbnails] ?? .max, configuration.maxBatchRecords)
+            let names = try await store.thumbnailsToDelete(limit: limit)
+            if names.isEmpty { return }
+            do {
+                try await request { try await cloud.delete(names.map(\.name), in: .thumbnails) }
+            } catch CloudError.tooLarge where names.count > 1 {
+                batchLimits[.thumbnails] = names.count / 2
+                continue
+            }
+            try await store.confirm(
+                names, systemFields: Dictionary(uniqueKeysWithValues: names.map { ($0.name, Data()) }))
+        }
+    }
+
+    /// Saves one batch. What is in neither part of the answer is sent again, or is in `refused` until the next cycle.
+    private func save(
+        _ records: [OutgoingRecord], in zone: CloudZone
+    ) async throws -> (saved: [String: Data], conflicts: [String: CloudRecord]) {
+        let cloud = cloud
+        let batch = records.map {
+            CloudRecord(name: $0.name, sealed: $0.sealed, content: $0.content, systemFields: $0.systemFields)
+        }
+        // Thumbnails never change, so they need no versions.
+        let policy = zone == .catalog ? SavePolicy.ifServerRecordUnchanged : .allKeys
+        var results: [String: Result<Data, CloudError>] = [:]
+        do {
+            results = try await request {
+                let results = try await cloud.save(batch, in: zone, policy: policy)
+                // Waiting or a decision may be asked for with a single record too.
+                for case .failure(let error) in results.values where error.stopsSync || error.asksToWait { throw error }
+                return results
+            }
+        } catch CloudError.tooLarge where records.count > 1 {
+            batchLimits[zone] = records.count / 2
+            return ([:], [:])
+        } catch let error as CloudError where !error.stopsSync {
+            for record in records { results[record.name] = .failure(error) }
+        }
+
+        var saved: [String: Data] = [:]
+        var conflicts: [String: CloudRecord] = [:]
+        var wrong: [String: CloudError] = [:]
+        for (name, result) in results {
+            switch result {
+            case .success(let fields): saved[name] = fields
+            case .failure(.conflict(let record)): conflicts[name] = record
+            case .failure(.refusedWithBatch): break
+            case .failure(let error): wrong[name] = error
+            }
+        }
+        // Without a record to blame the same batch would be refused forever.
+        if saved.isEmpty, conflicts.isEmpty, wrong.isEmpty {
+            for record in records { wrong[record.name] = .refusedWithBatch }
+        }
+        refused.formUnion(wrong.keys)
+        if let error = wrong.values.first { publisher.update { $0.failure = .cloud(code: error.code) } }
+        if !saved.isEmpty { isProbing = false }
+        return (saved, conflicts)
+    }
+}
+
+extension ReceivedEntry {
+    /// `nil` for a record that did not come from the server.
+    fileprivate init?(_ record: CloudRecord) {
+        guard let systemFields = record.systemFields else { return nil }
+        self.init(name: record.name, sealed: record.sealed, content: record.content ?? 0, systemFields: systemFields)
+    }
+}
+
+extension CloudError {
+    /// Nothing more can be sent, whatever it is.
+    var stopsSync: Bool {
+        switch self {
+        case .storageFull, .notSignedIn, .zoneMissing, .zoneDeletedByUser: true
+        default: false
+        }
+    }
+
+    fileprivate var asksToWait: Bool {
+        switch self {
+        case .offline, .throttled: true
+        default: false
+        }
+    }
+
+    /// The code of `CKError`, for the message.
+    var code: Int {
+        switch self {
+        case .offline: 4
+        case .throttled: 7
+        case .storageFull: 25
+        case .tooLarge: 27
+        case .notSignedIn: 9
+        case .tokenExpired: 21
+        case .zoneMissing: 26
+        case .zoneDeletedByUser: 28
+        case .conflict: 14
+        case .notFound: 11
+        case .other(let code): code
+        }
+    }
+}
