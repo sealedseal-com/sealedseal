@@ -38,6 +38,18 @@ final class VaultGate {
         guard isOpen else { throw VaultError.locked }
     }
 
+    /// Throws `VaultError.locked` when a lock came meanwhile; the vault may already be on this device then.
+    func joinVault(password: String) async throws {
+        try await open { try await $0.joinVault(password: password) }
+        guard isOpen else { throw VaultError.locked }
+    }
+
+    /// Throws `VaultError.locked` when a lock came meanwhile; the vault may already be on this device then.
+    func joinVault(recoveryKey: RecoveryKeyCode, newPassword: String) async throws {
+        try await open { try await $0.joinVault(recoveryKey: recoveryKey, newPassword: newPassword) }
+        guard isOpen else { throw VaultError.locked }
+    }
+
     /// Shows a prompt, which a lock closes. Throws `VaultError.locked` when a lock came or sharing started meanwhile.
     func unlockWithBiometrics(reason: String) async throws {
         try await open { try await $0.unlockWithBiometrics(reason: reason) }

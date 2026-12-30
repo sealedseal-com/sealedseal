@@ -10,6 +10,10 @@ public final class AppModel {
         /// It is not known whether a vault exists. Setup must not be offered then.
         case failed(VaultError)
         case setup(SetupModel)
+        /// There is no vault on this device and iCloud could not be asked.
+        case cloudUnknown
+        case join(JoinModel)
+        case joinRecovery(RecoveryModel)
         case recoveryKey(RecoveryKeyModel)
         case locked(UnlockModel)
         case recovery(RecoveryModel)
@@ -17,6 +21,7 @@ public final class AppModel {
     }
 
     public private(set) var phase = Phase.loading
+    @ObservationIgnored private var isStarting = false
     /// The open file; it covers the main window of the unlocked vault.
     public private(set) var viewer: ViewerModel?
     /// Whether the settings of iPhone and iPad take the place of the main window. The Mac has a window for them.
@@ -67,23 +72,36 @@ public final class AppModel {
         sharing.start { [weak self] in self?.beginLocking() }
     }
 
-    /// Finds out whether there is a vault. Called when the app starts and after a failure.
+    /// Finds out whether there is a vault, on this device or in iCloud. Called when the app starts and after a failure.
     public func start() async {
         switch phase {
-        case .loading, .failed: break
+        case .loading, .failed, .cloudUnknown: break
         default: return
         }
+        // iCloud may take seconds, and another window may ask meanwhile.
+        guard !isStarting else { return }
+        isStarting = true
+        defer { isStarting = false }
         phase = .loading
         do {
             if try await service.vaultExists() {
                 showLocked()
                 userDidReturn()
             } else {
-                showSetup()
+                switch (try? await service.cloudVault()) ?? .unknown {
+                case .none, .noAccount: showSetup()
+                case .found: showJoin()
+                case .unknown: phase = .cloudUnknown
+                }
             }
         } catch {
             phase = .failed(VaultError(error))
         }
+    }
+
+    /// The choice of the user when iCloud could not be asked.
+    func createVaultAnyway() {
+        if case .cloudUnknown = phase { showSetup() }
     }
 
     public func lock() async {
@@ -108,7 +126,9 @@ public final class AppModel {
         case .locked, .recovery: showLocked()
         // A running creation already has its own copy of the password.
         case .setup(let setup): setup.newPassword = NewPassword()
-        case .recoveryKey, .loading, .failed: break
+        case .join(let join): join.password = ""
+        case .joinRecovery(let recovery): recovery.clear()
+        case .recoveryKey, .loading, .failed, .cloudUnknown: break
         }
         return locking
     }
@@ -169,6 +189,30 @@ public final class AppModel {
             SetupModel(gate: gate) { [weak self] key in
                 self?.showRecoveryKey(key)
             })
+    }
+
+    private func showJoin() {
+        phase = .join(
+            JoinModel(
+                gate: gate, onJoin: { [weak self] in self?.showOpenVault() },
+                onForgottenPassword: { [weak self] in self?.showJoinRecovery() },
+                onOutdated: { [weak self] in await self?.restart() }))
+    }
+
+    private func showJoinRecovery() {
+        phase = .joinRecovery(
+            RecoveryModel(
+                gate: gate, onUnlock: { [weak self] in self?.showOpenVault() },
+                onCancel: { [weak self] in self?.showJoin() }, onOutdated: { [weak self] in await self?.restart() }))
+    }
+
+    /// What was offered no longer holds.
+    private func restart() async {
+        switch phase {
+        case .join, .joinRecovery: phase = .loading
+        default: return
+        }
+        await start()
     }
 
     private func showRecoveryKey(_ key: RecoveryKeyCode) {

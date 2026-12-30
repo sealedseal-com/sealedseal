@@ -61,6 +61,21 @@ struct TouchRenderings {
         try await render(view, named: "5-covered")
     }
 
+    @Test func joining() async throws {
+        let service = InMemoryVaultService()
+        await service.setCloudVault(.unknown)
+        let model = AppModel(service: service)
+        await model.start()
+        let view = RootView(model: model)
+        try await render(view, named: "8-cloud-unknown")
+        await service.setCloudVault(.found, password: "made up password")
+        await model.start()
+        guard case .join(let join) = model.phase else { return }
+        join.password = "wrong"
+        await join.submit()
+        try await render(view, named: "9-join")
+    }
+
     @Test func settings() async throws {
         let service = InMemoryVaultService(password: "made up password")
         await service.damageRecoveryPart()

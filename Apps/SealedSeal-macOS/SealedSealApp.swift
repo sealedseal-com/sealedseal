@@ -1,3 +1,4 @@
+import SealedSealCloudKit
 import SealedSealUI
 import SealedSealVault
 import SwiftUI
@@ -9,7 +10,10 @@ struct SealedSealApp: App {
     @State private var lockMonitor: MacLockMonitor
 
     init() {
-        let service = StoredVaultService(biometrics: BiometricKeys(store: KeychainKeyStore()))
+        let service = StoredVaultService(
+            biometrics: BiometricKeys(store: KeychainKeyStore()),
+            // Only in a build with the entitlements for iCloud.
+            cloud: CloudKitDatabase(bundle: .main))
         let model = AppModel(service: service, sharingSource: MacSharingSource())
         let autoLock = AutoLock { [weak model] in model?.beginLocking() }
         model.autoLock = autoLock

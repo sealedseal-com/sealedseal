@@ -1,3 +1,4 @@
+import SealedSealCloudKit
 import SealedSealUI
 import SealedSealVault
 import SwiftUI
@@ -10,7 +11,10 @@ struct SealedSealApp: App {
     @State private var lockMonitor: PhoneLockMonitor
 
     init() {
-        let service = StoredVaultService(biometrics: BiometricKeys(store: KeychainKeyStore()))
+        let service = StoredVaultService(
+            biometrics: BiometricKeys(store: KeychainKeyStore()),
+            // Only in a build with the entitlements for iCloud.
+            cloud: CloudKitDatabase(bundle: .main))
         let model = AppModel(service: service, sharingSource: PhoneSharingSource())
         let backgroundLock = BackgroundLock(model: model)
         let lockMonitor = PhoneLockMonitor(model: model, backgroundLock: backgroundLock)

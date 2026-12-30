@@ -49,9 +49,12 @@ public struct RootView: View {
                 }
             }
         case .setup(let setup): SetupView(model: setup)
+        case .cloudUnknown:
+            CloudUnknownView(onTryAgain: { await model.start() }, onCreate: { model.createVaultAnyway() })
+        case .join(let join): JoinView(model: join)
         case .recoveryKey(let recoveryKey): RecoveryKeyView(model: recoveryKey)
         case .locked(let unlock): UnlockView(model: unlock)
-        case .recovery(let recovery): RecoveryView(model: recovery)
+        case .recovery(let recovery), .joinRecovery(let recovery): RecoveryView(model: recovery)
         case .unlocked(let browser):
             if let viewer = model.viewer {
                 ViewerView(model: viewer).id(ObjectIdentifier(viewer))
