@@ -1,4 +1,5 @@
 import Foundation
+import SealedSealStorage
 import SealedSealSync
 import SealedSealUI
 import Synchronization
@@ -13,9 +14,17 @@ final class SyncStatus: Sendable {
     }
 
     private let content = Mutex(Content())
+    /// The states of the engine as they are, for one reader.
+    let transfers: AsyncStream<SealedSealSync.SyncState>
+    private let transfersContinuation: AsyncStream<SealedSealSync.SyncState>.Continuation
+
+    init() {
+        (transfers, transfersContinuation) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(1))
+    }
 
     deinit {
         for watcher in content.withLock({ Array($0.watchers.values) }) { watcher.finish() }
+        transfersContinuation.finish()
     }
 
     var states: AsyncStream<SealedSealUI.SyncState> {
@@ -49,8 +58,11 @@ final class SyncStatus: Sendable {
     func follow(_ states: AsyncStream<SealedSealSync.SyncState>) {
         let source = UUID()
         content.withLock { $0.source = source }
-        Task { [weak self] in
-            for await state in states { self?.update(from: source) { $0.take(state) } }
+        Task { [weak self, transfersContinuation] in
+            for await state in states {
+                self?.update(from: source) { $0.take(state) }
+                transfersContinuation.yield(state)
+            }
         }
     }
 
@@ -94,7 +106,22 @@ extension SealedSealUI.SyncState {
             case .other: .storage(code: -1)
             }
         }
+        keyNotice = state.keyNotice.map(KeyNotice.init)
         loadedItems = state.loadedItems
-        (waitingChanges, waitingBytes, progress) = (state.waitingChanges, state.waitingBytes, state.progress)
+        (waitingChanges, waitingBytes) = (state.waitingChanges, state.waitingBytes)
+        (progress, downloadProgress) = (state.progress, state.downloadProgress)
+    }
+}
+
+extension SealedSealUI.SyncState.KeyNotice {
+    fileprivate init(_ notice: SealedSealStorage.KeyNotice) {
+        self =
+            switch notice {
+            case .unconfirmed: .unconfirmed
+            case .refused: .refused
+            case .changedElsewhere: .changedElsewhere
+            case .damagedInCloud: .damagedInCloud
+            case .newerVersion: .newerVersion
+            }
     }
 }

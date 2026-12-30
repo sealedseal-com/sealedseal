@@ -59,7 +59,7 @@ targets:
     platform: iOS
     sources:
       - path: Apps/SealedSeal-iOS
-        excludes: [Info.plist, "*.entitlements"]
+        excludes: [Info.plist, InfoSync.plist, "*.entitlements"]
     dependencies:
       - package: SealedSealUI
         product: SealedSealUI
@@ -75,7 +75,7 @@ targets:
         CODE_SIGN_ENTITLEMENTS: "$(PHONE_ENTITLEMENTS)"
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_FILE: Apps/SealedSeal-iOS/Info.plist
+        INFOPLIST_FILE: "$(PHONE_INFOPLIST)"
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.utilities
         INFOPLIST_KEY_NSHumanReadableCopyright: "© 2026 Jiří Václavovič"
         INFOPLIST_KEY_UILaunchScreen_Generation: YES

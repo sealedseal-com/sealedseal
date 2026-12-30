@@ -12,6 +12,11 @@ public enum CloudVaultState: Sendable, Equatable {
     case noAccount
 }
 
+/// How much content that is safely in iCloud stays on a device that does not keep everything. Decided by the owner.
+public enum CacheLimit {
+    public static let mac: Int64 = 20_000_000_000
+}
+
 /// What the sync is doing.
 public struct SyncState: Sendable, Equatable {
     public enum Phase: Sendable {
@@ -38,10 +43,26 @@ public struct SyncState: Sendable, Equatable {
         case removedFromCloud
     }
 
+    /// What the user should know about the password and the recovery key. While the vault has one, the password and the
+    /// recovery key that last worked on this device still do, except after `.refused`.
+    public enum KeyNotice: Sendable {
+        /// The change made here may not be in iCloud yet: "Keep the old key too until this device is online again."
+        case unconfirmed
+        /// The change made here is not valid, because another device made one earlier.
+        case refused
+        /// Another device changed them. This device takes the change over at the first unlock with what is valid there.
+        case changedElsewhere
+        /// Other devices could not join or unlock with what iCloud has. A change made here repairs it.
+        case damagedInCloud
+        /// Changed by a newer version of the app.
+        case newerVersion
+    }
+
     public var phase = Phase.off
     public var pause: Pause?
     /// What went wrong in the last cycle and is tried again in the next one.
     public var failure: VaultError?
+    public var keyNotice: KeyNotice?
     /// How many items have arrived, while a vault that was just joined loads its catalog. Until the end, items whose
     /// folder has not arrived yet are not shown.
     public var loadedItems: Int?
@@ -51,6 +72,8 @@ public struct SyncState: Sendable, Equatable {
     public var waitingBytes: Int64 = 0
     /// Files being uploaded, in percent.
     public var progress: [FileID: Int] = [:]
+    /// Files being downloaded to be kept on this device, in percent.
+    public var downloadProgress: [FileID: Int] = [:]
     /// Grows whenever another device changed the catalog, so that the interface reads it again.
     public var catalogVersion = 0
 

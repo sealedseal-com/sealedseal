@@ -196,6 +196,21 @@ import Testing
         #expect(try await store.item(file.id).name == "a.pdf")
     }
 
+    /// The user has already been given the new password.
+    @Test(arguments: [nil, "new"]) func leavingCloudKeepsChangeOfPassword(_ account: String?) async throws {
+        try await sync.bindAccount("old")
+        try await sync.storeZoneIDs([.catalog: Data([1]), .thumbnails: Data([2]), .chunks: Data([3])])
+        let old = try await sync.headers().current
+        let kdf = KDFParameters(salt: KDFParameters.standard().salt, opsLimit: 1, memLimitBytes: 8 * 1024 * 1024)
+        let new = try old.changingPassword(to: "another password", vaultKey: vault.vaultKey, kdf: kdf)
+        try await store.setPendingHeader(new, replacing: old)
+        try await sync.leaveCloud(for: account)
+        let headers = try await sync.headers()
+        #expect(headers.current == (account == nil ? new : old))
+        #expect(headers.pending == (account == nil ? nil : new))
+        #expect(!headers.isSynchronized && headers.received == nil)
+    }
+
     /// 10,000 files, as in the acceptance tests of the sync.
     @Test func checkOfLargeVaultIsFast() async throws {
         let count = 10_000

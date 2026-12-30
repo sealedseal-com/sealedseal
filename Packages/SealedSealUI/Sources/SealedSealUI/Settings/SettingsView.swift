@@ -49,6 +49,7 @@ public struct SettingsView: View {
             }
             BiometricSection(keys: model.keys)
             SettingsSection(title: .settings("Password and recovery key")) { KeySettingsActions(keys: model.keys) }
+            SyncSection(sync: model.sync)
             SettingsSection(title: .settings("Language")) {
                 SettingsNote(
                     text: .settings(
@@ -59,6 +60,7 @@ public struct SettingsView: View {
                 }
             }
         }
+        .task(id: model.sync.isUnlocked) { await model.sync.refresh() }
         .font(Theme.Fonts.body)
         .foregroundStyle(Theme.Colors.textPrimary)
         .padding(28)

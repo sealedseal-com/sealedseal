@@ -74,7 +74,7 @@ import Testing
                 .exportFailed, .storage(code: 13), .inUse, .sharing, .biometricsUnavailable, .biometricsCancelled,
                 .biometricsNotRecognized, .sourceDownloadFailed, .importInterrupted, .notAvailableOffline,
                 .noCloudAccount, .cloudUnavailable, .cloudVaultNotFound, .cloudVaultExists, .cloud(code: 1),
-                .keysCannotChangeYet,
+                .keysChangedElsewhere,
                 .notInCloudYet(files: 1), .cloudNotChecked, .pinnedByFolder(FileID()),
             ] + BiometricLoss.allCases.map { .biometricKeyLost($0) }
         for error in errors { #expect(catalog.strings[error.message.key] != nil, "\(error)") }
@@ -82,7 +82,7 @@ import Testing
     }
 
     /// `.setup("…")` in the code must be in `Setup.xcstrings` and the other way round.
-    @Test(arguments: ["Common", "MainWindow", "Settings", "Setup", "Sharing", "Viewers"])
+    @Test(arguments: ["Common", "MainWindow", "Settings", "Setup", "Sharing", "Sync", "Viewers"])
     func codeAndCatalogAgree(table: String) throws {
         let sources = URL(filePath: #filePath).deletingLastPathComponent()
             .appending(path: "../../Sources/SealedSealUI").standardized

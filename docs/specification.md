@@ -109,6 +109,8 @@ Local copies are stored in the same encrypted form as in CloudKit and are decryp
 - Uploads and downloads run chunk by chunk and resume where they stopped after an interruption.
 - A file appears as complete on other devices only after all its chunks have been uploaded.
 - Progress is visible on each item; large transfers continue in the background as far as the system allows.
+- The sync runs by itself: after a change on this device, after a silent notification from iCloud, when the app starts or becomes active, when the connection returns, and at the latest after 15 minutes. Notifications come only for changes of items, so a change of the password or of the recovery key alone arrives for one of the other reasons. The sync runs also while the vault is locked; what needs the key waits for the unlock.
+- iPhone and iPad: when more than 50 MB waits after an import, the system lets the upload go on after the app is left and shows its progress, only with sizes and never with names. When the system or the user ends it, the upload pauses and continues at the next return to the app; nothing is lost. On the Mac transfers run while the app runs.
 - When iCloud storage is full, the app says so clearly and pauses uploading; nothing is discarded.
 - An interrupted sync must never lead to silent data loss.
 

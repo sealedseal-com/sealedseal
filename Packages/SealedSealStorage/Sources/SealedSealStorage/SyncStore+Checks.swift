@@ -80,6 +80,7 @@ extension SyncStore {
             for zone in CloudZone.allCases { try drop(zone) }
             try database.run("DELETE FROM meta WHERE key LIKE 'zone.%' OR key LIKE 'token.%' OR key = 'account'")
             try database.run("DELETE FROM outbox WHERE kind = 'header'")
+            try leaveCloudHeader(for: account)
             // The rest of the catalog will not arrive.
             if try VaultStore.joiningState(in: database) != nil {
                 try setValue(Data([JoiningState.fetched.rawValue]), of: VaultStore.joiningKey)

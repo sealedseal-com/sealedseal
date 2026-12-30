@@ -42,11 +42,18 @@ public struct SyncState: Sendable, Equatable {
     public internal(set) var waitingChanges = 0
     /// Of sealed content.
     public internal(set) var waitingBytes: Int64 = 0
+    /// Of `waitingBytes`, already sent but not confirmed yet.
+    public internal(set) var sentBytes: Int64 = 0
+    /// How many times the user did something that may move a lot of content.
+    public internal(set) var transferRequests = 0
     /// Files being uploaded, in percent. It never falls and stays under 100 until iCloud confirms the whole file, which
     /// then leaves the list.
     public internal(set) var progress: [FileID: Int] = [:]
     /// Files being downloaded to be kept on this device, in percent up to 99. What readers ask for is not here.
     public internal(set) var downloadProgress: [FileID: Int] = [:]
+
+    /// About the password and the recovery key.
+    public internal(set) var keyNotice: KeyNotice?
 
     public init() {}
 }
@@ -68,6 +75,8 @@ final class StatePublisher: Sendable {
             }
             return min(99, Int(sent * 100 / Double(total)))
         }
+
+        var runningBytes: Double { running.reduce(0) { $0 + Double(sizes[$1.key]) * $1.value } }
     }
 
     private struct Content {
@@ -108,6 +117,7 @@ final class StatePublisher: Sendable {
         content.withLock {
             let before = $0.state
             change(&$0)
+            $0.state.sentBytes = Int64($0.uploads.values.reduce(0) { $0 + $1.runningBytes })
             let full: SyncState.Pause? = $0.isStorageFull ? .storageFull : $0.isDeviceFull ? .deviceFull : nil
             $0.state.pause = $0.stop ?? $0.waitsFor ?? full
             guard $0.state != before else { return }
@@ -138,6 +148,18 @@ final class StatePublisher: Sendable {
     }
 
     func endWaiting() { publish { $0.waitsFor = nil } }
+
+    // MARK: Transfers
+
+    /// The files being transferred, each with the finished parts of its chunks on the way added up. An upload that has
+    /// begun stays here until iCloud confirms the file, so that a pause does not take its number away.
+    var transfers: [FileID: Double] {
+        content.withLock { content in
+            let downloads = content.downloads.filter { !$0.value.running.isEmpty }
+            return content.uploads.merging(downloads) { upload, _ in upload }
+                .mapValues { $0.running.values.reduce(0, +) }
+        }
+    }
 
     // MARK: Uploads
 

@@ -12,6 +12,7 @@ private struct UploadQueue {
 extension SyncEngine {
     /// Uploads run next to the cycles. Those already running then look for files from the first one again.
     func startUploads() {
+        guard !isPaused else { return }
         needsUploads = true
         if uploads == nil { uploads = Task { await runUploads() } }
     }

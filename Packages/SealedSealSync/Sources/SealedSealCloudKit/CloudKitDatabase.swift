@@ -85,6 +85,29 @@ public struct CloudKitDatabase: CloudDatabase {
         }
     }
 
+    // MARK: Notifications
+
+    /// Only entries, because the upload of a file would otherwise send one for every chunk. The last change of a file is
+    /// that of its entry.
+    static func subscription() -> CKDatabaseSubscription {
+        let subscription = CKDatabaseSubscription(subscriptionID: "entries")
+        subscription.recordType = CloudKitRecords.entryType
+        let info = CKSubscription.NotificationInfo()
+        // Silent: without a text, a sound or a permission of the user.
+        info.shouldSendContentAvailable = true
+        subscription.notificationInfo = info
+        return subscription
+    }
+
+    public func subscribe() async throws {
+        let id = Self.subscription().subscriptionID
+        do {
+            try await request(.utility) { _ = try await $0.subscription(for: id) }
+        } catch CloudError.notFound {
+            try await request(.utility) { _ = try await $0.save(Self.subscription()) }
+        }
+    }
+
     // MARK: Records
 
     public func changes(in zone: CloudZone, since token: Data?) async throws -> CloudPage {

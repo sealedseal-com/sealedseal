@@ -1,0 +1,114 @@
+import Foundation
+import Observation
+
+/// The state of the sync for the status bar and the settings, and what the user can do about it.
+@MainActor @Observable
+final class SyncModel {
+    /// At most four changes a second reach the screen.
+    static let refreshInterval = Duration.milliseconds(250)
+
+    private(set) var state = SyncState()
+    private(set) var isUnlocked = false
+    /// Whether iCloud has a vault, while the open one is not synchronized. `nil` until it is known.
+    private(set) var cloud: CloudVaultState?
+    /// Turning the sync on or trying again.
+    private(set) var isWorking = false
+    private(set) var error: VaultError?
+    /// `nil` until it is known.
+    private(set) var keepsEverything: Bool?
+
+    /// Another device changed the catalog, or the vault began to synchronize. The next change waits until it returns.
+    @ObservationIgnored var onCatalogChange: () async -> Void = {}
+    /// Where the content of files is may have changed, but not the catalog. The next change waits until it returns.
+    @ObservationIgnored var onProgress: () async -> Void = {}
+    @ObservationIgnored private let service: any VaultService
+
+    init(
+        service: any VaultService,
+        sleep: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
+    ) {
+        self.service = service
+        // The stream keeps only the newest state, so nothing piles up during the sleep.
+        Task { [weak self, states = service.syncStates] in
+            for await state in states {
+                guard let change = self?.take(state) else { return }
+                let start = ContinuousClock.now
+                switch change {
+                case .none: break
+                case .catalog: await self?.onCatalogChange()
+                case .progress: await self?.onProgress()
+                }
+                // A large folder takes longer, and the vault must have time for other work.
+                await sleep(max(Self.refreshInterval, start.duration(to: .now) * 4))
+            }
+        }
+    }
+
+    private enum Change { case none, progress, catalog }
+
+    private func take(_ new: SyncState) -> Change {
+        guard new != state else { return .none }
+        let hasStarted = state.phase == .off && new.phase != .off
+        let hasNewCatalog = new.catalogVersion > state.catalogVersion
+        state = new
+        return hasStarted || hasNewCatalog ? .catalog : .progress
+    }
+
+    /// `nil` for a vault that is not synchronized.
+    var status: VaultSyncStatus? { VaultSyncStatus(state) }
+
+    func vaultDidOpen() { isUnlocked = true }
+
+    func vaultDidLock() {
+        isUnlocked = false
+        cloud = nil
+        error = nil
+    }
+
+    /// For the settings when they appear.
+    func refresh() async {
+        guard isUnlocked else { return }
+        keepsEverything = await service.keepsEverythingOnDevice()
+        guard status == nil else { return }
+        await askCloud()
+    }
+
+    private func askCloud() async {
+        let answer = (try? await service.cloudVault()) ?? .unknown
+        // After a lock it is asked again.
+        if isUnlocked { cloud = answer }
+    }
+
+    /// Connects the open vault with the account, unless iCloud already has another one: the connection is for good.
+    func turnOn() async {
+        await work {
+            await askCloud()
+            switch cloud {
+            case .none?: try await service.startSync()
+            case .unknown: throw VaultError.cloudUnavailable
+            case .noAccount: throw VaultError.noCloudAccount
+            case .found, nil: break
+            }
+        }
+    }
+
+    func tryAgain() async {
+        await work { try await service.syncNow() }
+    }
+
+    func setKeepsEverything(_ keeps: Bool) async {
+        await work { try await service.setKeepsEverythingOnDevice(keeps) }
+        keepsEverything = await service.keepsEverythingOnDevice()
+    }
+
+    private func work(_ action: () async throws -> Void) async {
+        guard isUnlocked, !isWorking else { return }
+        isWorking = true
+        error = nil
+        defer { isWorking = false }
+        do { try await action() } catch {
+            // After a lock there is nobody to tell.
+            if isUnlocked { self.error = VaultError(error) }
+        }
+    }
+}

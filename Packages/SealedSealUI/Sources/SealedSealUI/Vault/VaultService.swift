@@ -7,7 +7,7 @@ import SealedSealCore
 /// Methods throw `VaultError`. Only `importFile` can be cancelled: it then throws `CancellationError`. The other
 /// methods ignore the cancellation of the calling task, so a change either happens or throws a `VaultError`.
 /// Everything except `vaultExists`, `createVault`, the `unlock` methods, `biometricStatus`, `lock`, `cloudVault`, the
-/// `joinVault` methods and `syncStates` throws `VaultError.locked` while the vault is locked. A folder of `nil` is the top level of the vault.
+/// `joinVault` methods, `keepsEverythingOnDevice` and `syncStates` throws `VaultError.locked` while the vault is locked. A folder of `nil` is the top level of the vault.
 public protocol VaultService: Sendable {
     // MARK: Setup and lock
 
@@ -18,7 +18,8 @@ public protocol VaultService: Sendable {
     func createVault(password: String) async throws -> RecoveryKeyCode
     func unlock(password: String) async throws
     /// Unlocks the vault and replaces the forgotten password. When this fails, the vault stays locked and
-    /// the old password valid. The recovery key does not change.
+    /// the old password valid. The recovery key does not change. Works also without a connection; when another device
+    /// changed the password meanwhile, that one counts and `SyncState.keyNotice` is `.refused`.
     func unlock(recoveryKey: RecoveryKeyCode, newPassword: String) async throws
     /// Wipes keys from memory. Open readers and a running import end with `VaultError.locked`. Closes a prompt for
     /// biometrics; its answer is dropped.
@@ -52,6 +53,13 @@ public protocol VaultService: Sendable {
     func useCurrentAccount() async throws
     /// The files whose content is neither in iCloud nor complete on this device, sorted by name and without the trash.
     func itemsWithMissingContent() async throws -> [CatalogEntry]
+    /// Synchronizes now and waits for it. A full storage of iCloud is tried again too. Does nothing for a vault that is
+    /// not synchronized.
+    func syncNow() async throws
+    /// Whether the content of all files stays on this device. On until it is turned off; remembered on this device.
+    func keepsEverythingOnDevice() async -> Bool
+    /// Turned off, the content that is safely in iCloud follows `CacheLimit.mac`. After an error nothing changes.
+    func setKeepsEverythingOnDevice(_ keeps: Bool) async throws
     /// Every use starts with the current state. A slow reader gets only the newest one.
     nonisolated var syncStates: AsyncStream<SyncState> { get }
 
@@ -61,15 +69,19 @@ public protocol VaultService: Sendable {
     /// recovery key does not change. Returns only when the change is stored durably; on any error the old password
     /// stays valid. A wrong `current` is `.wrongPassword`.
     ///
-    /// For a synchronized vault this, `replaceRecoveryKey` and `unlock(recoveryKey:newPassword:)` throw
-    /// `.keysCannotChangeYet` until such a change can reach all devices (#134).
+    /// For a synchronized vault this and `replaceRecoveryKey` first save the change in iCloud. Without an answer from there
+    /// they throw `.cloudUnavailable` or `.noCloudAccount`, and `.keysChangedElsewhere` when another device was first.
+    /// When it is not certain that iCloud has the change, they succeed and `SyncState.keyNotice` is `.unconfirmed`.
     func changePassword(from current: String, to new: String) async throws
     /// Replaces the recovery key of the unlocked vault. Returns only when the change is stored durably; the old key
     /// then no longer works. On any error the old key stays valid. The returned key cannot be obtained again, so it
     /// is returned even when the vault was locked meanwhile.
     func replaceRecoveryKey(password: String) async throws -> RecoveryKeyCode
-    /// Whether the stored recovery part is visibly damaged, so that no recovery key opens the vault.
+    /// Whether the stored recovery part is visibly damaged, so that no recovery key opens the vault, or the user may not
+    /// have the last recovery key, because `confirmRecoveryKey` was not called.
     func needsNewRecoveryKey() async throws -> Bool
+    /// To be called when the user has saved the key from `replaceRecoveryKey`. Works also after a lock.
+    func confirmRecoveryKey() async throws
 
     // MARK: Biometrics
 

@@ -29,7 +29,7 @@ public final class KeySettingsModel {
         self.clipboard = clipboard
     }
 
-    /// Whether no recovery key opens the vault, so that the app offers a new one.
+    /// Whether the user has no recovery key that opens the vault, so that the app offers a new one.
     var isRecoveryKeyDamaged: Bool { isUnlocked && isDamageFound }
 
     // MARK: Lock
@@ -120,7 +120,14 @@ public final class KeySettingsModel {
     private func showRecoveryKey(_ key: RecoveryKeyCode) {
         isDamageFound = false
         screen = .recoveryKey(
-            RecoveryKeyModel(key: key, clipboard: clipboard) { [weak self] in self?.screen = .overview })
+            RecoveryKeyModel(key: key, clipboard: clipboard) { [weak self] in
+                self?.screen = .overview
+                Task {
+                    // When this fails, a new key is offered again.
+                    try? await self?.service.confirmRecoveryKey()
+                    await self?.checkRecoveryKey()
+                }
+            })
     }
 }
 

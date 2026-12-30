@@ -2,7 +2,16 @@ import SealedSealCore
 import SealedSealUI
 import Synchronization
 
+/// iCloud for tests and previews: it only answers what was set.
 extension InMemoryVaultService {
+    /// A new vault does not synchronize. States that need iCloud can be set also then.
+    public func setSynchronized(_ isSynchronized: Bool) { isInCloud = isSynchronized }
+
+    public func isSynchronized() throws -> Bool {
+        try checkUnlocked()
+        return isInCloud
+    }
+
     public func cloudVault() throws -> CloudVaultState {
         try failIfAsked(.cloud)
         return cloudState
@@ -32,7 +41,10 @@ extension InMemoryVaultService {
         try checkUnlocked()
         try failIfAsked(.cloud)
         guard syncing.withLock({ $0.state.pause }) == .removedFromCloud else { return }
-        guard uploadAgain else { return setSyncState(SyncState()) }
+        guard uploadAgain else {
+            isInCloud = false
+            return setSyncState(SyncState())
+        }
         for (id, state) in states where state == .onlyOnThisDevice { states[id] = .waitingForUpload }
         endPause()
     }
@@ -54,6 +66,19 @@ extension InMemoryVaultService {
         var state = syncing.withLock { $0.state }
         state.pause = nil
         setSyncState(state)
+    }
+
+    public func syncNow() throws {
+        try checkUnlocked()
+        syncCount += 1
+    }
+
+    public func keepsEverythingOnDevice() -> Bool { isKeepingEverything }
+
+    public func setKeepsEverythingOnDevice(_ keeps: Bool) throws {
+        try checkUnlocked()
+        try failIfAsked(.cloud)
+        isKeepingEverything = keeps
     }
 
     public nonisolated var syncStates: AsyncStream<SyncState> {
@@ -84,6 +109,7 @@ extension InMemoryVaultService {
     }
 
     private func startSyncing() {
+        isInCloud = true
         var state = syncing.withLock { $0.state }
         state.phase = .idle
         setSyncState(state)

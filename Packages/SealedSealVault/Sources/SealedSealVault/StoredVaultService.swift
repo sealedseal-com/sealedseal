@@ -15,31 +15,18 @@ public actor StoredVaultService: VaultService {
         URL.applicationSupportDirectory.appending(path: "SealedSeal/Vault", directoryHint: .isDirectory)
     }
 
-    /// How much content that is not pinned a synchronized vault keeps on an iPhone or iPad.
-    static let mobileCacheLimitBytes: Int64 = 5_000_000_000
-    /// The same on a Mac, when not everything is kept there.
-    static let macCacheLimitBytes: Int64 = 20_000_000_000
+    static let keepsEverythingKey = "keepsEverythingOnDevice"
 
-    /// Without iCloud everything must stay on the device, and on the Mac it stays there by default. An iPhone or iPad has
-    /// no such option, so a synchronized vault releases what was not used for the longest time and is safely in iCloud.
-    static func defaultConfiguration(isSynchronized: Bool, isMac: Bool) -> StorageConfiguration {
-        StorageConfiguration(
-            cacheLimitBytes: isMac ? macCacheLimitBytes : mobileCacheLimitBytes,
-            keepEverythingLocal: isMac || !isSynchronized)
-    }
-
-    #if os(macOS)
-    static let isMac = true
-    #else
-    static let isMac = false
-    #endif
-
-    private let root: URL
-    private let hasher: any PasswordHashing
+    let root: URL
+    let hasher: any PasswordHashing
     /// `nil` for the default one.
-    private let configuration: StorageConfiguration?
+    let configuration: StorageConfiguration?
     /// Which default configuration applies.
-    private let isMac: Bool
+    let isMac: Bool
+    /// What the user chose on a Mac.
+    var keepsEverything: Bool
+    /// `UserDefaults` is safe to use from any thread.
+    nonisolated(unsafe) let defaults: UserDefaults
     private let biometrics: BiometricKeys?
     /// The open prompt, so that a lock can close it.
     private var keyRequest: (any BiometricKeyRequest)?
@@ -63,18 +50,21 @@ public actor StoredVaultService: VaultService {
     /// device.
     public init(
         root: URL = StoredVaultService.defaultLocation, hasher: any PasswordHashing = Argon2idHasher(),
-        biometrics: BiometricKeys? = nil, cloud: (any CloudDatabase)? = nil
+        biometrics: BiometricKeys? = nil, cloud: (any CloudDatabase)? = nil, defaults: UserDefaults = .standard
     ) {
-        self.init(root: root, hasher: hasher, configuration: nil, biometrics: biometrics, cloud: cloud)
+        self.init(
+            root: root, hasher: hasher, configuration: nil, biometrics: biometrics, cloud: cloud, defaults: defaults)
     }
 
     /// For tests of another configuration or of the default one of another device.
     init(
         root: URL, hasher: any PasswordHashing, configuration: StorageConfiguration?, biometrics: BiometricKeys? = nil,
-        cloud: (any CloudDatabase)? = nil, isMac: Bool = StoredVaultService.isMac
+        cloud: (any CloudDatabase)? = nil, isMac: Bool = StoredVaultService.isMac, defaults: UserDefaults = .standard
     ) {
         self.root = root
         self.isMac = isMac
+        self.defaults = defaults
+        keepsEverything = defaults.object(forKey: Self.keepsEverythingKey) as? Bool ?? true
         self.hasher = hasher
         self.configuration = configuration
         self.biometrics = biometrics
@@ -108,14 +98,18 @@ public actor StoredVaultService: VaultService {
     }
 
     public func unlock(password: String) async throws {
-        try mappingErrors {
-            guard let header = try storedHeader() else { throw VaultError.vaultNotFound }
-            let vaultKey = try header.unlock(password: password, hasher: hasher)
-            biometrics?.forgetLostKey(of: header.vaultID)
+        let header = try mappingErrors {
+            let opened = try openHeader { try $0.unlock(password: password, hasher: hasher) }
+            biometrics?.forgetLostKey(of: opened.header.vaultID)
             // An open vault stays as it is; the password was only checked.
-            guard store == nil else { return }
-            store = try VaultStore.open(at: root, vaultKey: vaultKey, configuration: currentConfiguration())
+            if store == nil {
+                store = try VaultStore.open(
+                    at: root, vaultKey: opened.vaultKey, configuration: currentConfiguration())
+            }
+            return opened.header
         }
+        // When this fails, the next unlocking tries it again.
+        try? await store?.acceptReceivedHeader(header)
         await vaultDidOpen()
     }
 
@@ -123,17 +117,20 @@ public actor StoredVaultService: VaultService {
         let startedAt = lockCount
         await beginHeaderChange()
         defer { endHeaderChange() }
-        let (opened, newHeader) = try mappingErrors {
-            guard let header = try storedHeader() else { throw VaultError.vaultNotFound }
-            let vaultKey = try Self.vaultKey(of: header, recoveryKey: recoveryKey)
+        let (opened, header, newHeader) = try mappingErrors {
+            let (_, header, vaultKey) = try openHeader { try Self.vaultKey(of: $0, recoveryKey: recoveryKey) }
             let newHeader = try header.changingPassword(to: newPassword, vaultKey: vaultKey, hasher: hasher)
             // The catalog must open before the password changes, so a failure leaves the old password valid.
             return (
-                try VaultStore.open(at: root, vaultKey: vaultKey, configuration: currentConfiguration()), newHeader
+                try VaultStore.open(at: root, vaultKey: vaultKey, configuration: currentConfiguration()), header,
+                newHeader
             )
         }
         do {
-            try await opened.replaceHeader(newHeader)
+            do { try await opened.replaceHeader(newHeader) } catch StorageError.headerIsSynchronized {
+                // Works also offline: the password was forgotten. The next cycle sends it.
+                try await opened.setPendingHeader(newHeader, replacing: header, isValidHere: true)
+            }
         } catch {
             await opened.close()
             throw VaultError(mapping: error)
@@ -176,7 +173,7 @@ public actor StoredVaultService: VaultService {
     }
 
     public func replaceRecoveryKey(password: String) async throws -> RecoveryKeyCode {
-        try await changeHeader(password: password) { header, vaultKey in
+        try await changeHeader(password: password, hasNewRecoveryKey: true) { header, vaultKey in
             let (newHeader, recoveryKey) = try header.replacingRecoveryKey(vaultKey: vaultKey)
             // Before anything is stored: a key that cannot be shown must not replace the old one.
             guard let code = RecoveryKeyCode(rawBytes: recoveryKey.rawBytes) else { throw CoreError.invalidKeyLength }
@@ -186,26 +183,17 @@ public actor StoredVaultService: VaultService {
 
     public func needsNewRecoveryKey() throws -> Bool {
         _ = try openStore()
-        return try mappingErrors { try storedHeader()?.isRecoveryPartDamaged ?? false }
-    }
-
-    /// Checks the password, which also gives the vault key of exactly this header, and stores the changed header.
-    private func changeHeader<T: Sendable>(
-        password: String, _ change: (VaultHeader, VaultKey) throws -> (VaultHeader, T)
-    ) async throws -> T {
-        await beginHeaderChange()
-        defer { endHeaderChange() }
-        let store = try openStore()
-        let (newHeader, result) = try mappingErrors {
-            guard let header = try storedHeader() else { throw VaultError.vaultNotFound }
-            return try change(header, try header.unlock(password: password, hasher: hasher))
+        return try mappingErrors {
+            guard let headers = try storedHeaders() else { return false }
+            return headers.current.isRecoveryPartDamaged || headers.isRecoveryKeyUnseen
         }
-        // A lock may come during the `await`: the store then either has the new header, or refuses it as closed.
-        try await mappingErrors { try await store.replaceHeader(newHeader) }
-        return result
     }
 
-    private func beginHeaderChange() async {
+    public func confirmRecoveryKey() throws {
+        try mappingErrors { try VaultStore.confirmRecoveryKey(at: root) }
+    }
+
+    func beginHeaderChange() async {
         if isChangingHeader {
             await withCheckedContinuation { headerWaiters.append($0) }
         } else {
@@ -214,7 +202,7 @@ public actor StoredVaultService: VaultService {
     }
 
     /// Hands the turn over to the next waiting change, if there is one.
-    private func endHeaderChange() {
+    func endHeaderChange() {
         if headerWaiters.isEmpty { isChangingHeader = false } else { headerWaiters.removeFirst().resume() }
     }
 
@@ -232,10 +220,9 @@ public actor StoredVaultService: VaultService {
     public func turnOnBiometrics(password: String) throws {
         _ = try openStore()
         try mappingErrors {
-            guard let header = try storedHeader() else { throw VaultError.vaultNotFound }
-            let vaultKey = try header.unlock(password: password, hasher: hasher)
+            let opened = try openHeader { try $0.unlock(password: password, hasher: hasher) }
             guard let biometrics else { throw VaultError.biometricsUnavailable }
-            try biometrics.turnOn(vaultKey, for: header.vaultID)
+            try biometrics.turnOn(opened.vaultKey, for: opened.header.vaultID)
         }
     }
 
@@ -313,7 +300,7 @@ public actor StoredVaultService: VaultService {
         at source: URL, into parent: FileID?, progress: @escaping @Sendable (ImportStep) -> Void
     ) async throws -> CatalogEntry {
         let total = Atomic<Int64>(1)
-        return try await change { store in
+        let imported = try await change { store in
             try await store.importFile(at: source, into: parent) { sealedBytes in
                 progress(.encrypting(min(Double(sealedBytes) / Double(total.load(ordering: .relaxed)), 1)))
             } phase: { phase in
@@ -326,6 +313,8 @@ public actor StoredVaultService: VaultService {
                 }
             }
         }
+        await engine?.transferRequested()
+        return imported
     }
 
     public func export(_ id: FileID, to target: URL) async throws {
@@ -337,7 +326,10 @@ public actor StoredVaultService: VaultService {
 
     public func status(of id: FileID) async throws -> SealedSealUI.ItemStatus {
         let store = try openStore()
-        return try await mappingErrors { SealedSealUI.ItemStatus(try await store.status(of: id)) }
+        let transfers = engine?.transfers ?? [:]
+        return try await mappingErrors {
+            SealedSealUI.ItemStatus(try await store.status(of: id, transfers: transfers))
+        }
     }
 
     public func isSynchronized() async throws -> Bool {
@@ -347,11 +339,11 @@ public actor StoredVaultService: VaultService {
 
     public func setKeptOnDevice(_ isKept: Bool, _ id: FileID) async throws -> Int {
         let store = try openStore()
-        return try await mappingErrors {
-            guard isKept else { return try await store.release(id) }
-            try await store.pin(id)
-            return 0
-        }
+        guard isKept else { return try await mappingErrors { try await store.release(id) } }
+        try await mappingErrors { try await store.pin(id) }
+        // What is only in iCloud now waits to be downloaded.
+        await engine?.vaultChanged()
+        return 0
     }
 
     public func usage() async throws -> SealedSealUI.StorageUsage {
@@ -423,15 +415,7 @@ public actor StoredVaultService: VaultService {
         return result
     }
 
-    /// Without `isSynchronized` for the vault stored here. A vault that synchronizes belongs to an account; when that
-    /// cannot be told, everything stays.
-    private func currentConfiguration(isSynchronized: Bool? = nil) -> StorageConfiguration {
-        if let configuration { return configuration }
-        let isSynchronized = isSynchronized ?? (try? VaultStore.isSynchronized(at: root)) ?? false
-        return Self.defaultConfiguration(isSynchronized: isSynchronized, isMac: isMac)
-    }
-
-    private func openStore() throws -> VaultStore {
+    func openStore() throws -> VaultStore {
         guard let store else { throw VaultError.locked }
         return store
     }
@@ -441,6 +425,11 @@ public actor StoredVaultService: VaultService {
         if folderLock == nil { folderLock = try FolderLock(root) }
         guard folderLock != nil else { return nil }
         return try VaultStore.storedHeader(at: root)
+    }
+
+    /// Like `storedHeader`, with what waits for iCloud and what came from there.
+    func storedHeaders() throws -> StoredHeaders? {
+        try storedHeader() == nil ? nil : try VaultStore.storedHeaders(at: root)
     }
 }
 
@@ -550,14 +539,7 @@ extension StoredVaultService {
     /// that is not synchronized.
     private func connect() async {
         guard let cloud, let opened = store else { return }
-        do {
-            if engine == nil {
-                guard try VaultStore.isSynchronized(at: root) else { return }
-                let new = SyncEngine(store: try SyncStore(root: root), cloud: cloud)
-                engine = new
-                syncStatus.follow(new.states)
-            }
-        } catch {
+        do { try makeEngine(for: cloud) } catch {
             return syncStatus.update { $0.failure = VaultError(mapping: error) }
         }
         await engine?.attach(opened) { [syncStatus] _ in syncStatus.update { $0.catalogVersion += 1 } }
@@ -565,4 +547,30 @@ extension StoredVaultService {
         guard store === opened else { return await engine?.detach(opened) ?? () }
         await engine?.startCycle()
     }
+}
+
+/// For what happens outside the vault, also while it is locked.
+extension StoredVaultService: SyncTarget {
+    /// The states of the engine for the work in the background. Only one reader gets them.
+    public nonisolated var transfers: AsyncStream<SealedSealSync.SyncState> { syncStatus.transfers }
+
+    /// Needs no key, so a vault that was not unlocked since the start of the app synchronizes too.
+    private func makeEngine(for cloud: any CloudDatabase) throws {
+        guard engine == nil, try storedHeader() != nil, try VaultStore.isSynchronized(at: root) else { return }
+        let new = SyncEngine(store: try SyncStore(root: root), cloud: cloud)
+        engine = new
+        syncStatus.follow(new.states)
+    }
+
+    public func synchronize() async {
+        // The next unlocking says what is wrong with the vault.
+        if let cloud { try? makeEngine(for: cloud) }
+        await engine?.syncNow()
+    }
+
+    public func networkReturned() async { await engine?.networkReturned() }
+
+    public func pauseTransfers() async { await engine?.pauseTransfers() }
+
+    public func resumeTransfers() async { await engine?.resumeTransfers() }
 }

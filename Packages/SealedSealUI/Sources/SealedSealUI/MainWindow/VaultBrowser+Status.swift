@@ -18,6 +18,18 @@ extension VaultBrowser {
         currentStatuses.insert(id)
     }
 
+    func rowAppeared(_ id: FileID) { shownRows[id, default: 0] += 1 }
+
+    func rowDisappeared(_ id: FileID) { shownRows[id] = shownRows[id].flatMap { $0 > 1 ? $0 - 1 : nil } }
+
+    /// After a change of the content that is not a change of the catalog, such as a finished download.
+    func refreshShownStatuses() async {
+        guard isSynchronized else { return }
+        // The others are asked for again when somebody needs them.
+        currentStatuses.formIntersection(shownRows.keys)
+        for id in shownRows.keys { await loadStatus(of: id) }
+    }
+
     /// Only for the switch in the menu of the item, so not when it is known already or when there is no switch.
     func loadStatusForMenu(of id: FileID) async {
         guard isSynchronized, !currentStatuses.contains(id), !Task.isCancelled else { return }

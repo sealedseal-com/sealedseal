@@ -78,6 +78,8 @@ public final class VaultBrowser {
     @ObservationIgnored private var loadNumber = 0
     /// The items whose status is from after the last load.
     @ObservationIgnored var currentStatuses: Set<FileID> = []
+    /// How many times each item is on the screen with its status. More than once while the list changes to the grid.
+    @ObservationIgnored var shownRows: [FileID: Int] = [:]
     @ObservationIgnored var importQueue: [ImportJob] = []
     @ObservationIgnored var currentImport: Task<CatalogEntry, any Error>?
     /// The user has cancelled the current file, so it is not reported.

@@ -18,6 +18,7 @@ public actor InMemoryVaultService: VaultService {
     var password: String?
     var recoveryKey: RecoveryKeyCode?
     private var isRecoveryPartDamaged = false
+    private var isRecoveryKeyUnseen = false
     var isUnlocked = false
     /// Grows with every lock, so that readers and imports from before it stay closed.
     private var session = 0
@@ -29,7 +30,7 @@ public actor InMemoryVaultService: VaultService {
     /// How many first chunks of a file that is not whole are on the device.
     private var localChunks: [FileID: Int] = [:]
     private var pins: Set<FileID> = []
-    private var isInCloud = false
+    var isInCloud = false
     private var failures: [Operation: VaultError] = [:]
     private var biometrics = BiometricStatus.unavailable
     private var isHoldingPrompts = false
@@ -37,6 +38,9 @@ public actor InMemoryVaultService: VaultService {
     /// How many prompts have appeared.
     public private(set) var promptCount = 0
 
+    /// How many times `syncNow` was called.
+    public internal(set) var syncCount = 0
+    var isKeepingEverything = true
     var cloudState = CloudVaultState.noAccount
     var cloudKeys: (password: String?, recoveryKey: RecoveryKeyCode?)
     let syncing = Mutex((state: SyncState(), watchers: [AsyncStream<SyncState>.Continuation]()))
@@ -78,6 +82,9 @@ public actor InMemoryVaultService: VaultService {
     /// No recovery key opens the vault until it is replaced.
     public func damageRecoveryPart() { isRecoveryPartDamaged = true }
 
+    /// As if the app had ended before the user confirmed a new recovery key.
+    public func forgetConfirmation() { isRecoveryKeyUnseen = true }
+
     /// For `.found`, `password` and `recoveryKey` open the vault that is joined.
     public func setCloudVault(
         _ state: CloudVaultState, password: String? = nil, recoveryKey: RecoveryKeyCode? = nil
@@ -85,6 +92,8 @@ public actor InMemoryVaultService: VaultService {
         cloudState = state
         cloudKeys = (password, recoveryKey)
     }
+
+    public var isSyncing: Bool { syncing.withLock { $0.state.phase != .off } }
 
     public nonisolated func setSyncState(_ state: SyncState) {
         syncing.withLock {
@@ -176,8 +185,10 @@ public actor InMemoryVaultService: VaultService {
 
     public func needsNewRecoveryKey() throws -> Bool {
         try checkUnlocked()
-        return isRecoveryPartDamaged
+        return isRecoveryPartDamaged || isRecoveryKeyUnseen
     }
+
+    public func confirmRecoveryKey() { isRecoveryKeyUnseen = false }
 
     private func checkKeyChange(password: String) throws {
         try checkUnlocked()
@@ -474,18 +485,6 @@ public actor InMemoryVaultService: VaultService {
         entry.modifiedAt = now()
         entries[id] = entry
         return entry
-    }
-}
-
-// MARK: Sync
-
-extension InMemoryVaultService {
-    /// A new vault does not synchronize. States that need iCloud can be set also then.
-    public func setSynchronized(_ isSynchronized: Bool) { isInCloud = isSynchronized }
-
-    public func isSynchronized() throws -> Bool {
-        try checkUnlocked()
-        return isInCloud
     }
 }
 

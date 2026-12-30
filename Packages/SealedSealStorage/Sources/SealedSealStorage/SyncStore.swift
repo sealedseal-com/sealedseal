@@ -19,9 +19,9 @@ public struct ReceivedEntry: Sendable, Equatable {
 
 /// Changes of one zone received together, and the token from which the next fetch continues.
 public struct ReceivedPage: Sendable, Equatable {
-    /// Chunks are never listed, so they have no pages.
+    /// Chunks are never listed, so they have no pages. The header is as it came, because it may be damaged.
     public enum Changes: Sendable, Equatable {
-        case catalog(entries: [ReceivedEntry], header: VaultHeader?)
+        case catalog(entries: [ReceivedEntry], header: Data?)
         case thumbnails([FileID: Data])
     }
 
@@ -58,6 +58,8 @@ public actor SyncStore {
     let chunks: ChunkStore
     /// How many times confirmations were suspended or lost, for `confirm`.
     public internal(set) var suspensions = 0
+    /// How many times this header, as sealed data, was handed out to be sent. For `cancelPendingHeader`.
+    var headerSends: (header: Data, count: Int) = (Data(), 0)
 
     /// Throws `StorageError.vaultNotFound` when there is no vault.
     public init(root: URL) throws {
@@ -175,12 +177,7 @@ public actor SyncStore {
         try database.transaction {
             switch page.changes {
             case .catalog(let entries, let header):
-                if let header {
-                    guard try VaultStore.header(in: database)?.vaultID == header.vaultID else {
-                        throw StorageError.wrongVaultKey
-                    }
-                    try VaultStore.store(header, in: database)
-                }
+                if let header { try noteReceivedHeader(header) }
                 for entry in entries { try storeInInbox(entry) }
                 try setValue(page.token, of: Self.tokenKey(.catalog))
             case .thumbnails(let thumbnails):

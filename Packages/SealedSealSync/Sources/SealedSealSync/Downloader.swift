@@ -132,6 +132,7 @@ extension SyncEngine {
 extension SyncEngine {
     /// Downloads run next to the cycles. To be called by each cycle, which also tries again what failed.
     func startDownloads() {
+        guard !isPaused else { return }
         downloadState.failed = []
         resumeDownloads()
     }
@@ -197,6 +198,8 @@ extension SyncEngine {
     private func nextLoad() async throws -> Load? {
         while true {
             if let load = downloadState.nextRequested() { return load }
+            // Only what somebody waits for; the queue goes on after `resumeTransfers`.
+            if isPaused { return nil }
             if let item = downloadState.item, let index = downloadState.chunks.popFirst() {
                 let chunk = ChunkID(file: item.id, index: index)
                 if downloadState.loading.contains(chunk) || downloadState.failed.contains(chunk) { continue }
@@ -221,6 +224,7 @@ extension SyncEngine {
             downloadState.offlineAttempts[chunk] = nil
             downloadState.signal?.yield()
         }
+        publisher.setDownload(0, of: chunk.index, in: chunk.file)
         do {
             try await download(load)
             publisher.finishDownload(of: chunk.index, in: chunk.file)

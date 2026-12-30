@@ -56,6 +56,9 @@ public actor SyncEngine {
     var downloads: Task<Void, Never>?
     var needsDownloads = false
     var downloadState = DownloadState()
+    /// Set by `pauseTransfers`; the cycles go on.
+    var isPaused = false
+    private var isSubscribed = false
 
     /// Of the confirmations in the store when this cycle began.
     var suspensions = 0
@@ -67,7 +70,7 @@ public actor SyncEngine {
     /// The user or the app asked for the cycle, so a full storage is tried too.
     private var triesFullStorage = false
     /// A full storage is tried with one record.
-    private var isProbing = false
+    var isProbing = false
 
     /// `now`, `sleep` and `freeBytes` can be replaced in tests; `sleep` must end when its task is cancelled.
     public init(
@@ -86,6 +89,9 @@ public actor SyncEngine {
     }
 
     public nonisolated var states: AsyncStream<SyncState> { publisher.states }
+
+    /// For `VaultStore.status(of:transfers:)`. In parts of chunks, unlike the percents of whole files in `SyncState`.
+    public nonisolated var transfers: [FileID: Double] { publisher.transfers }
 
     /// The open vault, `nil` when it locks. `onChange` gets what other devices changed. Does not start a cycle.
     public func attach(_ vault: VaultStore?, onChange: @escaping @Sendable (CatalogChanges) -> Void = { _ in }) {
@@ -148,6 +154,7 @@ public actor SyncEngine {
         while needsCycle, !Task.isCancelled {
             needsCycle = false
             do { try await runCycle() } catch { await report(error) }
+            await publishNotice()
             await endDeletedUploads()
             let waiting = try? await store.waiting()
             publisher.update {
@@ -180,6 +187,8 @@ public actor SyncEngine {
         // Otherwise it has stopped the transfers too.
         guard try await checkAccount(), try await checkZones() else { return }
         publisher.setStop(nil)
+        // Before the fetch, so that no change falls between them. Without it changes come with the regular cycle.
+        if !isSubscribed { isSubscribed = (try? await cloud.subscribe()) != nil }
         try await fetchCatalog()
         publisher.update { $0.phase = .applying }
         try await applyInbox()
@@ -193,17 +202,18 @@ public actor SyncEngine {
         let isRetryDue = fullSince.map { now().timeIntervalSince($0) >= configuration.fullStorageRetry } ?? true
         var mayUpload = triesFullStorage || isRetryDue
         triesFullStorage = false
-        if mayUpload {
-            isProbing = isStorageFull
-            do {
-                try await sendHeader()
+        isProbing = isStorageFull
+        do {
+            // A change made on another device matters also when nothing can be saved.
+            try await exchangeHeaderIfNeeded(saves: mayUpload)
+            if mayUpload {
                 try await sendEntries()
                 try await sendThumbnails()
                 try await completeContents()
-            } catch CloudError.storageFull {
-                setStorageFull(true)
-                mayUpload = false
             }
+        } catch CloudError.storageFull {
+            setStorageFull(true)
+            mayUpload = false
         }
         try await sendDeletions()
         if try await removeDeletedContent(), !Task.isCancelled {
@@ -290,11 +300,11 @@ extension SyncEngine {
             self.publisher.update { $0.loadedItems = loaded }
         }
         try await fetch(.catalog, afterPage: afterPage) { records in
-            var header: VaultHeader?
+            var header: Data?
             var entries: [ReceivedEntry] = []
             for record in records {
                 if record.name == SyncStore.headerName {
-                    header = try JSONDecoder().decode(VaultHeader.self, from: record.sealed)
+                    header = record.sealed
                 } else if let entry = ReceivedEntry(record) {
                     entries.append(entry)
                 }
@@ -351,21 +361,6 @@ extension SyncEngine {
     private func limit(in zone: CloudZone) -> Int { isProbing ? 1 : batchLimit(in: zone) }
 
     func batchLimit(in zone: CloudZone) -> Int { min(batchLimits[zone] ?? .max, configuration.maxBatchRecords) }
-
-    private func sendHeader() async throws {
-        guard let header = try await store.nextHeader() else { return }
-        let answer = try await save([header], in: .catalog)
-        var confirmed = answer.saved
-        if let conflict = answer.conflicts[header.name] {
-            // The one in iCloud counts. A header of another vault is refused and ends the cycle before anything is sent.
-            let received = try JSONDecoder().decode(VaultHeader.self, from: conflict.sealed)
-            if let token = try await store.token(of: .catalog) {
-                try await store.receive(ReceivedPage(changes: .catalog(entries: [], header: received), token: token))
-            }
-            confirmed[header.name] = conflict.systemFields
-        }
-        try await store.confirm([header], systemFields: confirmed)
-    }
 
     private func sendEntries() async throws {
         var position: Int64 = 0
