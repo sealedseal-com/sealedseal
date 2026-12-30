@@ -189,7 +189,7 @@ A modern, minimalist interface with the emphasis on Mac, where there is room for
 
 - The full-screen player matters most on iPhone and iPad.
 - Video in the player runs edge to edge and up to the toolbar, with no frame.
-- The protection status is always visible: where a file is stored, that it is decrypted only in memory, that picture and sound stay on the device.
+- The protection status is always visible: where a file is stored, that it is decrypted only in memory, that picture and sound stay on the device. It never covers the content: an open file has it in the header, a full-screen video among the controls that hide.
 - Unlocking must be fast (biometrics) so that strict locking is not a nuisance.
 - Messages are clear and say what the user should do (storage full, unsupported type, sharing active).
 
