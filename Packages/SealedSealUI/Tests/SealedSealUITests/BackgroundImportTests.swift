@@ -83,10 +83,11 @@ import Testing
             guard number == 2 else { return }
             start.yield()
             let waiting = Task { for await _ in released { break } }
+            let tests = self  // Swift 6.3 does not let the handler use a weak variable.
             await withTaskCancellationHandler {
                 await waiting.value
             } onCancel: {
-                if self?.endsWhenCancelled.load(ordering: .sequentiallyConsistent) == true { release.yield() }
+                if tests?.endsWhenCancelled.load(ordering: .sequentiallyConsistent) == true { release.yield() }
             }
         }
         await model.start()
