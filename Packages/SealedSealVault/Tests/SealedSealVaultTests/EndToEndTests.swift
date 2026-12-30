@@ -66,7 +66,7 @@ import Testing
             contents[entry.id] = source.content
         }
         let total = Int64(sizes.reduce(0) { $0 + $1.1 })
-        #expect(try await service.usage() == StorageUsage(vaultBytes: total, localBytes: total))
+        #expect(try await service.usage() == SealedSealUI.StorageUsage(vaultBytes: total, localBytes: total))
         try expectNothingReadable(names: names)
         await service.lock()
         try expectNothingReadable(names: names)
@@ -77,7 +77,7 @@ import Testing
         #expect(Set(try await service.children(of: folder.id).map(\.id)) == Set(contents.keys))
         for (id, content) in contents {
             #expect(try await readAll(id, from: service) == content)
-            #expect(try await service.status(of: id) == ItemStatus(state: .onDevice))
+            #expect(try await service.status(of: id) == SealedSealUI.ItemStatus(state: .onDevice))
         }
         await service.lock()
 
@@ -106,6 +106,47 @@ import Testing
         try await service.deletePermanently(video.id)
         await #expect(throws: VaultError.itemNotFound) { try await service.openContent(video.id) }
         #expect(try await service.children(of: folder.id).count == 5)
+    }
+
+    /// There is no upload yet, so the only copy is here and even a cache limit of 0 must not delete anything.
+    @Test(arguments: [true, false])
+    func noCacheLimitDeletesAnything(keepEverythingLocal: Bool) async throws {
+        let service = StoredVaultService(
+            root: place.root, hasher: Argon2idHasher(),
+            configuration: StorageConfiguration(cacheLimitBytes: 0, keepEverythingLocal: keepEverythingLocal))
+        _ = try await service.createVault(password: password)
+        #expect(try await service.usage() == SealedSealUI.StorageUsage(vaultBytes: 0, localBytes: 0))
+        let folder = try await service.createFolder(named: "A", in: nil)
+        var contents: [FileID: Data] = [:]
+        for (name, length) in [("a.mov", 13 << 20), ("b.heic", 5 << 20), ("c.jpg", 300_000), ("d.txt", 0)] {
+            let source = try makeSource(name, length: length)
+            let entry = try await service.importFile(at: source.url, into: folder.id) { _ in }
+            contents[entry.id] = source.content
+        }
+        let total = Int64(contents.values.reduce(0) { $0 + $1.count })
+        let stored = try storedChunks()
+        // Four chunks of the video, two of the picture and one of each small file.
+        #expect(stored.count == 8)
+
+        // Twice, because the limit is applied when a vault is opened and when a reader or the trash lets go of a file.
+        for _ in 0..<2 {
+            await service.lock()
+            try await service.unlock(password: password)
+            for (id, content) in contents {
+                #expect(try await readAll(id, from: service) == content)
+                #expect(try await service.status(of: id) == SealedSealUI.ItemStatus(state: .onDevice))
+            }
+            try await service.moveToTrash(folder.id)
+            _ = try await service.restore(folder.id)
+            #expect(try await service.usage() == SealedSealUI.StorageUsage(vaultBytes: total, localBytes: total))
+        }
+        await service.lock()
+        #expect(try storedChunks() == stored)
+    }
+
+    private func storedChunks() throws -> Set<String> {
+        let chunks = place.root.appending(path: "chunks")
+        return Set(try FileManager.default.subpathsOfDirectory(atPath: chunks.path).filter { $0.contains("/") })
     }
 
     // MARK: Reading
@@ -147,7 +188,7 @@ import Testing
         try FileManager.default.removeItem(at: place.root.appending(path: "chunks"))
         #expect(try await reader.read(100..<200) == content[100..<200])
         await #expect(throws: VaultError.contentNotLocal) { try await reader.read((4 << 20)..<(4 << 20) + 1) }
-        #expect(try await service.status(of: entry.id) == ItemStatus(state: .missing))
+        #expect(try await service.status(of: entry.id) == SealedSealUI.ItemStatus(state: .missing))
 
         await service.lock()
         await #expect(throws: VaultError.locked) { try await reader.read(100..<200) }
@@ -201,7 +242,8 @@ import Testing
         await #expect(throws: VaultError.contentNotLocal) { try await service.export(entry.id, to: target) }
         #expect(try Data(contentsOf: target) == original)
         #expect(
-            try await service.status(of: entry.id) == ItemStatus(state: .partial(localChunks: 2, totalChunks: 3)))
+            try await service.status(of: entry.id)
+                == SealedSealUI.ItemStatus(state: .partial(localChunks: 2, totalChunks: 3)))
         let missing = place.directory.appending(path: "missing/export.mov")
         await #expect(throws: (any Error).self) { try await service.export(entry.id, to: missing) }
     }
@@ -211,27 +253,56 @@ import Testing
         _ = try await service.createVault(password: password)
         let source = try makeSource("a.mov", length: 13 << 20).url
 
-        let (started, continuation) = AsyncStream.makeStream(of: Void.self)
-        var iterator = started.makeAsyncIterator()
-        let importing = Task { try await service.importFile(at: source, into: nil) { _ in slowly(continuation) } }
-        await iterator.next()
+        let locked = HeldImport()
+        let importing = Task(executorPreference: locked) {
+            try await service.importFile(at: source, into: nil) { _ in locked.holdAtFirstChunk() }
+        }
+        await locked.waitUntilHeld()
         await service.lock()
+        locked.release()
         await #expect(throws: VaultError.locked) { try await importing.value }
 
         try await service.unlock(password: password)
-        let cancelled = Task { try await service.importFile(at: source, into: nil) { _ in slowly(continuation) } }
-        await iterator.next()
-        cancelled.cancel()
-        await #expect(throws: CancellationError.self) { try await cancelled.value }
+        let cancelled = HeldImport()
+        let cancelling = Task(executorPreference: cancelled) {
+            try await service.importFile(at: source, into: nil) { _ in cancelled.holdAtFirstChunk() }
+        }
+        await cancelled.waitUntilHeld()
+        cancelling.cancel()
+        cancelled.release()
+        await #expect(throws: CancellationError.self) { try await cancelling.value }
         #expect(try await service.children(of: nil).isEmpty)
-        #expect(try await service.usage() == StorageUsage(vaultBytes: 0, localBytes: 0))
+        #expect(try await service.usage() == SealedSealUI.StorageUsage(vaultBytes: 0, localBytes: 0))
     }
 }
 
-/// Gives the test time to act before the next chunk.
-private func slowly(_ continuation: AsyncStream<Void>.Continuation) {
-    continuation.yield()
-    Thread.sleep(forTimeInterval: 0.1)
+/// Runs one import on a thread of its own and holds it after the first chunk, until the test has acted.
+///
+/// Holding a thread of the cooperative pool instead could leave none for the test on a machine with few cores.
+private final class HeldImport: TaskExecutor {
+    private let queue = DispatchQueue(label: "EndToEndTests.import")
+    private let gate = DispatchSemaphore(value: 0)
+    private let (held, continuation) = AsyncStream.makeStream(of: Void.self)
+
+    func enqueue(_ job: consuming ExecutorJob) {
+        let job = UnownedJob(job)
+        queue.async { job.runSynchronously(on: self.asUnownedTaskExecutor()) }
+    }
+
+    /// To be called only from the progress of the import on this thread.
+    func holdAtFirstChunk() {
+        dispatchPrecondition(condition: .onQueue(queue))
+        continuation.yield()
+        gate.wait()
+        // The next chunks go through.
+        gate.signal()
+    }
+
+    func waitUntilHeld() async {
+        for await _ in held { return }
+    }
+
+    func release() { gate.signal() }
 }
 
 private final class ProgressRecorder: @unchecked Sendable {

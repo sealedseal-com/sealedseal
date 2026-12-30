@@ -1,0 +1,3 @@
+*.xcodeproj
+Generated/
+Config/*.local.xcconfig
