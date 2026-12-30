@@ -1,0 +1,3 @@
+// Identifiers of this test only, never those of the real app.
+SPIKE_BUNDLE_ID = com.sealedseal.share-spike
+// The team comes from the certificate, see build.sh. Never commit it.
