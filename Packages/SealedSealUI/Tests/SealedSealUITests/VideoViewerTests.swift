@@ -316,6 +316,7 @@ import Testing
         let autoLock = AutoLock(
             defaults: try #require(UserDefaults(suiteName: name)), minute: .seconds(60), now: { clock.now },
             onExpire: { model.beginLocking() })
+        model.autoLock = autoLock
         let center = NotificationCenter()
         let monitor = MacLockMonitor(
             model: model, autoLock: autoLock, workspaceCenter: NotificationCenter(),

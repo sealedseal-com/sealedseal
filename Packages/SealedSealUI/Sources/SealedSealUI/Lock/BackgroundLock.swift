@@ -10,10 +10,12 @@ public enum SceneState: Sendable {
 }
 
 /// Covers the content whenever the window is not active and locks after a time in the background. The time is a setting
-/// of this device; by default there is none and the vault locks at once.
+/// of this device; by default there is none and the vault locks at once. In the background it replaces the time of
+/// `AutoLock`, which starts again when the user returns.
 @MainActor @Observable
 public final class BackgroundLock {
-    static let choices = [0, 1, 2, 5, 10, 15, 30, 60]
+    static let choices = [0, 1, 2, 5]
+    private static let longest = 5
     private static let key = "backgroundLockMinutes"
 
     /// One of `choices`.
@@ -40,8 +42,8 @@ public final class BackgroundLock {
         self.defaults = defaults
         self.minute = minute
         self.now = now
-        // Zero, the default, also when nothing is stored.
-        let stored = defaults.integer(forKey: Self.key)
+        // Zero, the default, also when nothing is stored. Older versions offered longer times.
+        let stored = min(defaults.integer(forKey: Self.key), Self.longest)
         minutes = Self.choices.contains(stored) ? stored : 0
     }
 
@@ -52,6 +54,7 @@ public final class BackgroundLock {
         switch state {
         case .background:
             model.isCovered = true
+            model.autoLock?.pause()
             guard minutes > 0 else { return lock() }
             if leftAt == nil { leftAt = now() }
             return startWaiting()
@@ -63,6 +66,8 @@ public final class BackgroundLock {
             let locking = lockIfOver()
             stopWaiting()
             model.isCovered = false
+            // Not after a mere look at the Control Center, during which the time goes on.
+            if let autoLock = model.autoLock, !autoLock.isWaiting { autoLock.registerActivity() }
             return locking
         }
     }

@@ -162,12 +162,17 @@ The vault locks itself according to its settings and does not unlock while the d
 ### Auto-lock
 
 - Configured separately on each device: after a chosen number of minutes of inactivity, and optionally right when the phone or Mac is locked.
-- iPhone and iPad: by default the vault locks as soon as the app goes to the background; a delay in minutes can be set. The time in the background is measured by a clock that also runs during sleep and ignores changes of the system time, and it is checked before anything from the vault is shown again. While the system suspends the app, the vault can be locked only on return.
+- iPhone and iPad: by default the vault locks as soon as the app goes to the background; a delay of 1, 2 or 5 minutes can be set. The time in the background is measured by a clock that also runs during sleep and ignores changes of the system time, and it is checked before anything from the vault is shown again. While the system suspends the app, the vault can be locked only on return.
 - iPhone and iPad: locking the device locks the vault at once, whatever the delay is, when the app can find out. The system announces it only on a device with a passcode, some seconds later.
+- iPhone and iPad: the vault also locks after inactivity in the open app, by default after 5 minutes. Touches, scrolling, typing, a pointer, a hardware keyboard and moving through the screen with VoiceOver count as activity. In the background only the delay above counts, and returning to the app starts the time again.
 - Mac: by default the vault locks after 5 minutes of inactivity and always when the screen locks or the Mac sleeps.
 - A video that is really playing counts as activity, so the vault does not lock for inactivity. A paused, stalled or finished video does not count. All other reasons to lock work also during playback.
 - Manual locking with the Lock button.
 - On locking, keys and decrypted content are wiped from memory.
+
+### Keyboards
+
+- iPhone and iPad: the app does not allow keyboards of other developers, because they could read the password and the names. The system keyboard is used instead.
 
 ### Window cover
 

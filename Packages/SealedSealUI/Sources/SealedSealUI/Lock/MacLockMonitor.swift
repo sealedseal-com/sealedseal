@@ -17,7 +17,6 @@ public final class MacLockMonitor: NSObject {
     private let appCenter: NotificationCenter
     private let windows: () -> [NSWindow]
     private var isStarted = false
-    private var videoObserver: Task<Void, Never>?
     /// Windows above the cover are made transparent. The value is the transparency to return to.
     private var hiddenWindows: [NSWindow: CGFloat] = [:]
     /// Run while the app is covered, because a window can also be presented in the background.
@@ -42,8 +41,6 @@ public final class MacLockMonitor: NSObject {
         self.windows = windows
     }
 
-    deinit { videoObserver?.cancel() }
-
     /// Call it when the window appears; the monitor then works until the app ends.
     public func start() {
         guard !isStarted else { return }
@@ -60,11 +57,6 @@ public final class MacLockMonitor: NSObject {
     }
 
     func observe() {
-        videoObserver = Task { [model, autoLock] in
-            for await isRunning in Observations({ model.viewer?.isVideoRunning ?? false }) {
-                autoLock.videoChanged(isRunning: isRunning)
-            }
-        }
         if let center = distributedCenter as? DistributedNotificationCenter {
             // By default the notification would wait until the app is active again.
             center.addObserver(

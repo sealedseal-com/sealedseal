@@ -66,9 +66,16 @@ public final class AutoLock {
             isVideoRunning = true
         } else {
             isVideoRunning = false
+            // A running wait notices it by itself. In the background there is none, and none may start.
             lastActivity = now()
-            startWaiting()
         }
+    }
+
+    /// Stops the time until the next activity. Locks when the time is already over.
+    func pause() {
+        guard waiting != nil, !expireIfIdle() else { return }
+        waiting?.cancel()
+        waiting = nil
     }
 
     /// Returns whether the time is over.
@@ -87,10 +94,12 @@ public final class AutoLock {
     private func startWaiting() {
         waiting?.cancel()
         waiting = Task { [weak self] in
+            #if os(macOS)
             // Otherwise the system may delay the timer of an app that is not visible.
             let activity = ProcessInfo.processInfo.beginActivity(
                 options: .userInitiatedAllowingIdleSystemSleep, reason: "Waiting to lock the vault")
             defer { ProcessInfo.processInfo.endActivity(activity) }
+            #endif
             while !Task.isCancelled, let remaining = self?.remaining {
                 if remaining <= .zero {
                     self?.expireIfIdle()

@@ -245,7 +245,19 @@ import AppKit
             #expect(clock.expiredCount == 1)
             lock.videoChanged(isRunning: false)
             #expect(clock.expiredCount == 1)
+            #expect(!lock.isWaiting)
+        }
+    }
+
+    /// Covering pauses the video, but the player says so only after the app went to the background.
+    @Test func videoStoppedInBackgroundDoesNotStartTime() async throws {
+        try await withDefaults { defaults in
+            let lock = autoLock(defaults, Clock())
+            lock.videoChanged(isRunning: true)
             #expect(lock.isWaiting)
+            lock.pause()
+            lock.videoChanged(isRunning: false)
+            #expect(!lock.isWaiting)
         }
     }
 
