@@ -139,12 +139,43 @@ import Testing
         #expect(try database.value("PRAGMA user_version") == .int(3))
     }
 
+    /// A database of version 2 with state of the sync in it.
+    @Test func versionTwoIsMigrated() throws {
+        try makeVersionOne()
+        for statement in Schema.steps[1] { try database.run(statement) }
+        try database.run("PRAGMA user_version = 2")
+        try database.run("UPDATE entries SET base_sealed = x'02', system_fields = x'03', cloud_content = 1")
+        try database.run("UPDATE chunks SET uploaded = 1 WHERE idx = 0")
+        try database.run("INSERT INTO inbox VALUES ('a', x'04', x'05', 1)")
+        try database.run("INSERT INTO outbox (kind, key, operation) VALUES ('content', 'f2', 'delete')")
+        let tables = ["meta", "entries", "inbox", "thumbnails", "contents", "chunks", "pins"]
+        let before = try dump(tables)
+
+        try Schema.migrate(database)
+        #expect(try database.value("PRAGMA user_version") == .int(3))
+        #expect(try dump(tables) == before)
+        // Only content to upload leaves the outbox, not its deletion.
+        #expect(
+            try database.rows("SELECT sequence, kind, operation FROM outbox ORDER BY 1")
+                == [
+                    [.int(1), .text("entry"), .text("save")], [.int(3), .text("entry"), .text("save")],
+                    [.int(5), .text("entry"), .text("save")], [.int(7), .text("content"), .text("delete")],
+                ])
+        try database.run(
+            "INSERT INTO downloads (file_id, chunk_count, chunk_size, priority) VALUES ('f3', 1, 9, 0)")
+    }
+
     /// The fixture was written by the app before version 2, with chunks of 1024 bytes and the password of `TestVault`.
     /// If the sealed formats change before they are frozen, it has to be replaced.
-    @Test(arguments: [false, true]) func vaultOfVersionOneOpensWithNothingLost(syncOpensFirst: Bool) async throws {
+    @Test(arguments: [false, true], [1, 2])
+    func oldVaultOpensWithNothingLost(syncOpensFirst: Bool, version: Int) async throws {
         let fixture = try #require(Bundle.module.url(forResource: "Fixtures/vault-schema-1", withExtension: nil))
         let root = directory.url.appending(path: "Vault")
         try FileManager.default.copyItem(at: fixture, to: root)
+        if version == 2 {
+            for statement in Schema.steps[1] { _ = try rows(statement, at: root) }
+            _ = try rows("PRAGMA user_version = 2", at: root)
+        }
         let sealedBefore = try rows("SELECT record_name, sealed FROM entries ORDER BY 1", at: root)
         try #require(sealedBefore.count == 5)
 

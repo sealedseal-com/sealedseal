@@ -245,6 +245,66 @@ import Testing
         #expect(try queuedFiles().isEmpty)
     }
 
+    // MARK: Changes from other devices
+
+    private func receive(_ entry: CatalogEntry, content: Int, as name: String) async throws {
+        let sealed = try CatalogCipher(vaultKey: vault.vaultKey).seal(entry, recordName: name)
+        try await receive(sealed, content: content, as: name)
+    }
+
+    private func receive(_ sealed: Data, content: Int, as name: String) async throws {
+        let entry = ReceivedEntry(name: name, sealed: sealed, content: content, systemFields: Data([1]))
+        try await sync.receive(ReceivedPage(changes: .catalog(entries: [entry], header: nil), token: Data([1])))
+        _ = try await store.applyInbox()
+    }
+
+    @Test func receivedFileIsQueuedWhenComplete() async throws {
+        let folder = try await store.createFolder(named: "A", in: nil)
+        try await store.pin(folder.id)
+        let layout = ChunkLayout(chunkSize: 1024, plaintextLength: 5000)
+        let file = CatalogEntry(
+            id: FileID(), parentID: folder.id, name: "a.pdf", kind: .pdf, layout: layout, createdAt: Date(),
+            modifiedAt: Date())
+        let name = VaultStore.newRecordName()
+        let sealed = try CatalogCipher(vaultKey: vault.vaultKey).seal(file, recordName: name)
+        // The other device is still uploading it.
+        try await receive(sealed, content: 0, as: name)
+        #expect(try queuedFiles().isEmpty)
+        // The same entry, only the content is complete now.
+        try await receive(sealed, content: 1, as: name)
+        #expect(
+            try await sync.nextDownload()
+                == DownloadItem(id: file.id, chunkCount: 5, priority: .pinned, chunks: [0, 1, 2, 3, 4]))
+    }
+
+    @Test func receivedTrashLeavesQueue() async throws {
+        let file = try await cloudFile().entry
+        try await store.pin(file.id)
+        #expect(try queuedFiles() == [file.id.hex])
+        var trashed = file
+        trashed.trashedAt = Date()
+        trashed.modifiedAt += 1
+        try await receive(trashed, content: 1, as: try await store.recordName(of: file.id))
+        #expect(try await store.trash().map(\.id) == [file.id])
+        #expect(try queuedFiles().isEmpty)
+    }
+
+    @Test(arguments: [nil, TransferPriority.opened, .playback])
+    func receivedDeletionLeavesQueue(_ requested: TransferPriority?) async throws {
+        let file = try await cloudFile()
+        let other = try await cloudFile("b.pdf").entry
+        try await store.pin(file.entry.id)
+        if let requested { #expect(try await store.requestDownload(of: file.entry.id, priority: requested)) }
+        #expect(try await store.requestDownload(of: other.id, priority: .opened))
+        try await receive(
+            file.entry.tombstone(at: Date()), content: 1, as: try await store.recordName(of: file.entry.id))
+        #expect(try queuedFiles() == [other.id.hex])
+        // A chunk that was on the way.
+        await #expect(throws: StorageError.itemNotFound) { try await download(file.chunks[0], 0, of: file.entry) }
+    }
+
+    // MARK: Order and storing
+
     @Test func playbackGoesFirst() async throws {
         let pinned = try await cloudFile("a.pdf").entry
         let second = try await cloudFile("b.pdf").entry

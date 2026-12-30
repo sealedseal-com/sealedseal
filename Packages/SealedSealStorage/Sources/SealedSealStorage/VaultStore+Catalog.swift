@@ -74,7 +74,7 @@ extension VaultStore {
     func update(_ stored: StoredEntry, _ change: (inout CatalogEntry) -> Void) throws -> CatalogEntry {
         var stored = stored
         change(&stored.entry)
-        stored.entry.modifiedAt = now()
+        stored.entry.markModified(at: now())
         try save([stored]) { _ in }
         return stored.entry
     }
