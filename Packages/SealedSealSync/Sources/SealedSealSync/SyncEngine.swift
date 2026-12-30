@@ -221,7 +221,9 @@ public actor SyncEngine {
         case CloudError.storageFull: setStorageFull(true)
         case CloudError.notSignedIn: await stopSync(.noAccount)
         case CloudError.zoneMissing, CloudError.zoneDeletedByUser: await stopSync(.removedFromCloud)
-        case StorageError.wrongVaultKey: await stopSync(.otherVault)
+        case StorageError.wrongVaultKey:
+            await stopSync(.otherVault)
+            do { try await store.rejectFirstSync() } catch { publisher.update { $0.failure = .other } }
         case let error as CloudError: publisher.update { $0.failure = .cloud(code: error.code) }
         case let error as StorageError: publisher.update { $0.failure = .storage(error) }
         default: publisher.update { $0.failure = .other }

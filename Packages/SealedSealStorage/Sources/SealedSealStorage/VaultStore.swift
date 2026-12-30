@@ -92,10 +92,13 @@ public actor VaultStore {
 
     /// Stores the header after a change of the password or of the recovery key.
     ///
-    /// Throws `StorageError.wrongVaultKey` for a header of another vault, which could never unlock this one.
+    /// Throws `StorageError.wrongVaultKey` for a header of another vault, which could never unlock this one, and
+    /// `.headerIsSynchronized` when the change would not reach the other devices.
     public func replaceHeader(_ header: VaultHeader) throws {
         let database = try openDatabase()
         try database.transaction {
+            // Here, because the sync may start while the new header is being made.
+            guard try !Self.isHeaderSynchronized(in: database) else { throw StorageError.headerIsSynchronized }
             do {
                 guard try Self.header(in: database)?.vaultID == header.vaultID else {
                     throw StorageError.wrongVaultKey
