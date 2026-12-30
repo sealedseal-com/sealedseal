@@ -29,6 +29,10 @@ private struct InboxState {
     var index: CatalogIndex
     var unreadableRecords: Set<String>
     var changes: CatalogChanges
+    /// The permanent deletions made here that were not sent, read when first needed.
+    var deletions: [FileID: WaitingDeletion]?
+    /// Items whose files on this device are to be removed.
+    var deletedFiles: [FileID] = []
 }
 
 /// A waiting record together with what this device has under the same name.
@@ -40,6 +44,8 @@ private struct ReceivedRecord {
     let content: Int64
     let localSealed: Data?
     let baseSealed: Data?
+    /// What `content` was before, or what waits to be sent.
+    let localContent: SQLValue
     let waitingOperation: OutboxOperation?
 }
 
@@ -76,6 +82,8 @@ extension VaultStore {
                 }
                 return rows.count
             }
+            // What cannot be removed now is removed when the vault is opened again.
+            for id in state.deletedFiles { try? chunks.remove(id) }
             (index, unreadableRecords, unreportedChanges) = (state.index, state.unreadableRecords, state.changes)
             guard count == Self.inboxBatchSize else { break }
         }
@@ -96,11 +104,13 @@ extension VaultStore {
     private func apply(
         _ name: String, to state: inout InboxState, in database: Database, cipher: CatalogCipher
     ) throws {
-        // A permanent deletion that was not sent yet; the record must not bring the item back.
-        guard let record = try receivedRecord(name, in: database), record.waitingOperation != .delete else { return }
+        guard let record = try receivedRecord(name, in: database) else { return }
         guard let remote = try? cipher.open(record.sealed, recordName: name) else {
             state.unreadableRecords.insert(name)
             return
+        }
+        if record.waitingOperation == .delete {
+            return try applyToDeletion(record, remote: remote, state: &state, in: database, cipher: cipher)
         }
         let isQueued = record.waitingOperation == .save
         var local: CatalogEntry?
@@ -129,7 +139,11 @@ extension VaultStore {
             needsSending = try isUploadComplete(of: entry.id, in: database)
         }
 
-        try store(sealed, for: record, in: database)
+        // Neither the message that the content of a deleted file was removed.
+        let isRemoved = isQueued && entry.deletedAt != nil && record.localContent == .int(2) && record.content != 2
+        if isRemoved { needsSending = true }
+
+        try store(sealed, for: record, content: isRemoved ? 2 : record.content, in: database)
         if needsSending, !isQueued || sealed != record.localSealed {
             try enqueue(.entry, key: name, .save, in: database)
         } else if !needsSending, isQueued {
@@ -141,6 +155,7 @@ extension VaultStore {
         state.unreadableRecords.remove(name)
         let known = state.index[entry.id]
         if entry.deletedAt != nil {
+            if try Self.finishDeletion(entry, isOwn: false, in: database) { state.deletedFiles.append(entry.id) }
             guard known != nil else { return }
             state.index.remove(entry.id)
             state.changes.recordDeletion(of: entry.id)
@@ -151,6 +166,90 @@ extension VaultStore {
             if entry.kind == .folder, !wasInTrash, state.index.isInTrash(entry.id) {
                 try moveUnsentItems(outOf: entry.id, state: &state, in: database, cipher: cipher)
             }
+        }
+    }
+
+    /// A record of an item deleted here before iCloud learned about it. The deletion stays, unless the item was restored
+    /// there meanwhile.
+    private func applyToDeletion(
+        _ record: ReceivedRecord, remote: CatalogEntry, state: inout InboxState, in database: Database,
+        cipher: CatalogCipher
+    ) throws {
+        var deletions = try state.deletions ?? waitingDeletions(in: database, cipher: cipher)
+        // Not kept twice, so that it is not copied with every change.
+        state.deletions = nil
+        defer { state.deletions = deletions }
+        guard let deletion = deletions[remote.id], deletion.recordName == record.name else {
+            state.unreadableRecords.insert(record.name)
+            return
+        }
+        state.unreadableRecords.remove(record.name)
+        // A version this device sent before the deletion.
+        let isEcho = try !database.rows(
+            "SELECT 1 FROM sent WHERE record_name = ? AND sealed = ?", [.text(record.name), .blob(record.sealed)]
+        ).isEmpty
+        try database.run("DELETE FROM inbox WHERE record_name = ?", [.text(record.name)])
+        try database.run("DELETE FROM sent WHERE record_name = ?", [.text(record.name)])
+        // From a zone that was lost, so it says nothing about what is in iCloud now.
+        guard record.systemFields != nil else { return }
+
+        if remote.deletedAt != nil {
+            try store(record.sealed, for: record, content: record.content, in: database)
+            try database.run("DELETE FROM outbox WHERE kind = 'entry' AND key = ?", [.text(record.name)])
+            if try Self.finishDeletion(remote, isOwn: true, in: database) { state.deletedFiles.append(remote.id) }
+            deletions[remote.id] = nil
+            return
+        }
+        let isCancelled = !isEcho && isCancelled(deletion, by: remote, among: deletions, cipher: cipher)
+        try store(deletion.sealed, for: record, content: record.content, in: database)
+        deletions[remote.id]?.baseSealed = record.sealed
+        deletions[remote.id]?.content = record.content
+        if isCancelled { try revive(remote.id, from: &deletions, state: &state, in: database, cipher: cipher) }
+    }
+
+    /// Whether another device restored the item after it was deleted here. An expiration is cancelled by any change,
+    /// because nobody decided it.
+    private func isCancelled(
+        _ deletion: WaitingDeletion, by remote: CatalogEntry, among deletions: [FileID: WaitingDeletion],
+        cipher: CatalogCipher
+    ) -> Bool {
+        guard let base = deletion.base(cipher), !remote.hasSameState(as: base) else { return false }
+        if deletion.isExpiration { return true }
+        // Whether iCloud had it in the trash, itself or with a folder deleted together with it.
+        var trashedAt = base.trashedAt
+        var visited: Set<FileID> = [base.id]
+        var parent = base.parentID
+        while trashedAt == nil, let id = parent, visited.insert(id).inserted, let folder = deletions[id] {
+            guard folder.tombstone.deletedAt == deletion.tombstone.deletedAt, let entry = folder.base(cipher)
+            else { break }
+            (trashedAt, parent) = (entry.trashedAt, entry.parentID)
+        }
+        guard trashedAt != nil, let deletedAt = deletion.tombstone.deletedAt else { return false }
+        let isRestored = remote.trashedAt == nil && (base.trashedAt != nil || remote.parentID != base.parentID)
+        return isRestored && remote.modifiedAt > deletedAt
+    }
+
+    /// Returns the item and what was deleted with it inside to the version iCloud has. A file whose content is neither
+    /// complete in iCloud nor on this device stays deleted.
+    private func revive(
+        _ id: FileID, from deletions: inout [FileID: WaitingDeletion], state: inout InboxState,
+        in database: Database, cipher: CatalogCipher
+    ) throws {
+        guard let root = deletions[id] else { return }
+        let group = deletions.values.filter { $0.tombstone.deletedAt == root.tombstone.deletedAt }
+        let tree = CatalogIndex(group.map { StoredEntry(recordName: $0.recordName, entry: $0.tombstone) })
+        for id in [id] + tree.descendants(of: id).map(\.entry.id) {
+            guard let deletion = deletions[id], let base = deletion.base(cipher) else { continue }
+            let hasContent =
+                try base.kind == .folder || deletion.content == 1
+                || !database.rows("SELECT 1 FROM contents WHERE file_id = ?", [.text(id.hex)]).isEmpty
+            guard hasContent else { continue }
+            let name = SQLValue.text(deletion.recordName)
+            try database.run("UPDATE entries SET sealed = base_sealed WHERE record_name = ?", [name])
+            try database.run("DELETE FROM outbox WHERE kind = 'entry' AND key = ?", [name])
+            deletions[id] = nil
+            state.index.upsert(StoredEntry(recordName: deletion.recordName, entry: base))
+            state.changes.recordUpdate(of: id, isNew: true)
         }
     }
 
@@ -210,10 +309,7 @@ extension VaultStore {
             var stored = stored
             stored.entry.parentID = nil
             stored.entry.markModified(at: now())
-            let sealed = try cipher.seal(stored.entry, recordName: stored.recordName)
-            try database.run(
-                "UPDATE entries SET sealed = ? WHERE record_name = ?", [.blob(sealed), .text(stored.recordName)])
-            try enqueue(.entry, key: stored.recordName, .save, in: database)
+            try replace(stored, .save, in: database, cipher: cipher)
             state.index.upsert(stored)
             state.changes.recordUpdate(of: stored.entry.id, isNew: false)
         }
@@ -222,7 +318,8 @@ extension VaultStore {
     private func receivedRecord(_ name: String, in database: Database) throws -> ReceivedRecord? {
         let rows = try database.rows(
             """
-            SELECT inbox.sealed, inbox.system_fields, inbox.content, entries.sealed, base_sealed, operation
+            SELECT inbox.sealed, inbox.system_fields, inbox.content, entries.sealed, base_sealed, operation,
+                cloud_content
             FROM inbox LEFT JOIN entries ON entries.record_name = inbox.record_name
                 LEFT JOIN outbox ON kind = 'entry' AND key = inbox.record_name
             WHERE inbox.record_name = ?
@@ -235,7 +332,7 @@ extension VaultStore {
         if case .text(let text) = row[5] { operation = OutboxOperation(rawValue: text) }
         return ReceivedRecord(
             name: name, sealed: sealed, systemFields: data(row[1]), content: content, localSealed: data(row[3]),
-            baseSealed: data(row[4]), waitingOperation: operation)
+            baseSealed: data(row[4]), localContent: row[6], waitingOperation: operation)
     }
 
     /// What was sent since the last version iCloud confirmed.
@@ -249,7 +346,9 @@ extension VaultStore {
     }
 
     /// The received version becomes the base of later merges, unless its zone was lost.
-    private func store(_ sealed: Data, for record: ReceivedRecord, in database: Database) throws {
+    private func store(
+        _ sealed: Data, for record: ReceivedRecord, content: Int64, in database: Database
+    ) throws {
         guard let systemFields = record.systemFields else {
             return try database.run(
                 """
@@ -264,7 +363,7 @@ extension VaultStore {
                 system_fields = excluded.system_fields, cloud_content = excluded.cloud_content
             """,
             [
-                .text(record.name), .blob(sealed), .blob(record.sealed), .blob(systemFields), .int(record.content),
+                .text(record.name), .blob(sealed), .blob(record.sealed), .blob(systemFields), .int(content),
             ])
     }
 

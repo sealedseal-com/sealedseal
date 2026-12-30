@@ -207,6 +207,20 @@ public actor SyncStore {
             """, [.int(sequence), .int(Int64(limit))], maxBytes: maxBytes)
     }
 
+    /// Files whose thumbnail and chunks, all of them from 0, are to be deleted from iCloud. Their tombstones are already
+    /// there. `VaultStore.confirmContentRemoval` ends it.
+    public func contentToRemove() throws -> [(id: FileID, chunkCount: Int)] {
+        try database.rows(
+            "SELECT key, chunk_count FROM outbox WHERE kind = 'content' AND operation = 'delete' ORDER BY sequence"
+        ).compactMap { row in
+            // Without a count it was deleted before the vault could be synchronized.
+            guard case .text(let hex) = row[0], let id = FileID(hex: hex), case .int(let count) = row[1] else {
+                return nil
+            }
+            return (id, Int(count))
+        }
+    }
+
     /// To be called before the entries are sent. The response may be lost after the server stored them, and only this
     /// tells later that a received version is an own one, on which the entry may have changed since.
     public func willSend(_ records: [OutgoingRecord]) throws {
