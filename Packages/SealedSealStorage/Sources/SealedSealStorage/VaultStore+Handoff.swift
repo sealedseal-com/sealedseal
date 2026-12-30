@@ -26,6 +26,7 @@ extension VaultStore {
     /// A file is removed from the container only after it is durable in the vault, and taken over at most once even when
     /// it could not be removed. A file that cannot be taken over stays there and is reported. After an error, which means
     /// a cancellation, a closed vault or an unreadable container, the files taken over before it stay in the vault.
+    /// Two calls at once add no file twice, but one may report a file the other has just removed.
     public func takeOverHandoff(from container: URL) async throws -> HandoffReport {
         guard let header = try Self.header(in: openDatabase()) else { throw StorageError.vaultNotFound }
         let folder = HandoffFolder(container: container, vaultID: header.vaultID)
@@ -93,7 +94,8 @@ extension VaultStore {
     /// The directories named as `HandoffWriter` names them; no container is the same as an empty one.
     private func handoffNames(in ready: URL) throws -> [String] {
         do {
-            return try fileSystem.names(in: ready).filter { UUID(uuidString: $0)?.uuidString.lowercased() == $0 }.sorted()
+            return try fileSystem.names(in: ready).filter { UUID(uuidString: $0)?.uuidString.lowercased() == $0 }
+                .sorted()
         } catch StorageError.io(errno: ENOENT) {
             return []
         }
