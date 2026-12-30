@@ -92,7 +92,7 @@ struct MainWindowView: View {
             Text(.mainWindow("\(count) files were not imported. Import them again."))
         }
         .alert(
-            Text(.mainWindow("Something went wrong")),
+            Text(model.problem?.title ?? .mainWindow("Something went wrong")),
             isPresented: Binding(
                 get: {
                     prompt == nil && model.importOutcome == nil && model.notImportedCount == 0 && model.problem != nil
@@ -102,7 +102,7 @@ struct MainWindowView: View {
         ) { _ in
             Button(.common("OK")) { model.problem = nil }
         } message: { problem in
-            Text(problem.message)
+            if let message = problem.message { Text(message) }
         }
         #if os(macOS)
         // The panel shows the name of a file, so it must not outlive the window content after a lock.
@@ -189,8 +189,18 @@ enum Prompt {
 }
 
 extension BrowserProblem {
-    var message: LocalizedStringResource {
+    var title: LocalizedStringResource {
         switch self {
+        case .vault, .originalsKept: .mainWindow("Something went wrong")
+        case .filesStay(let count): .mainWindow("\(count) files stay until they are uploaded")
+        case .openFileDeleted: .mainWindow("The file was deleted on another device.")
+        }
+    }
+
+    /// `nil` when the title says everything.
+    var message: LocalizedStringResource? {
+        switch self {
+        case .filesStay, .openFileDeleted: nil
         case .vault(let error): error.message
         case .originalsKept(let count):
             .mainWindow("\(count) originals were not moved to the Trash. They changed or cannot be deleted.")

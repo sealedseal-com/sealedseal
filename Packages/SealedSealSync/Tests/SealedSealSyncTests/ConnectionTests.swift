@@ -1,0 +1,132 @@
+import Foundation
+import SealedSealCore
+import SealedSealFakeCloud
+import SealedSealStorage
+import Synchronization
+import Testing
+
+@testable import SealedSealSync
+
+private struct Devices {
+    let mac: Device
+    let phone: Device
+    let file: FileID
+}
+
+/// Downloads, deletions and the validity of confirmations meeting each other.
+@Suite(.timeLimit(.minutes(2))) struct ConnectionTests {
+    private let vaults: TestVaults
+    private let cloud = FakeCloud()
+
+    init() throws { vaults = try TestVaults() }
+
+    /// A file complete in iCloud and another device that knows only its entry.
+    private func devices(chunks: Int) async throws -> Devices {
+        let mac = try await Device("Mac", vaults, cloud)
+        let file = try await mac.importFile("a.mov", chunks: chunks, vaults)
+        await mac.sync()
+        let phone = try await Device("Phone", vaults, cloud)
+        await phone.sync()
+        return Devices(mac: mac, phone: phone, file: file.id)
+    }
+
+    private func delete(_ id: FileID, on device: Device) async throws {
+        try await device.vault.moveToTrash(id)
+        try await device.vault.deletePermanently(id)
+    }
+
+    /// Holds the loads of the device until the gate opens, and returns once one of them waits.
+    private func pinAndHoldLoads(of id: FileID, on phone: Device, _ gate: Gate) async throws {
+        await cloud.setBeforeCall { call in if call.operation == .loadChunk { await gate.wait() } }
+        try await phone.vault.pin(id)
+        await phone.engine.syncNow()
+        while await !cloud.calls.contains(where: { $0.operation == .loadChunk }) { await Task.yield() }
+    }
+
+    /// The device has not fetched the deletion yet, so all it sees is that the chunks are gone.
+    @Test func fileDeletedElsewhereIsNotDamaged() async throws {
+        let devices = try await devices(chunks: 3)
+        let (mac, phone, file) = (devices.mac, devices.phone, devices.file)
+        try await delete(file, on: mac)
+        await mac.sync()
+        #expect(await cloud.records(in: .chunks).isEmpty)
+
+        let deleted = Mutex<Set<FileID>>([])
+        await phone.engine.attach(phone.vault) { changes in deleted.withLock { $0.formUnion(changes.deleted) } }
+        await #expect(throws: StorageError.itemNotFound) {
+            try await phone.engine.requestChunks([1], of: file, priority: .playback)
+        }
+        #expect(try await phone.state.failure == nil)
+        #expect(try await phone.vault.children(of: nil).isEmpty)
+        #expect(deleted.withLock { $0 } == [file])
+    }
+
+    @Test(arguments: [false, true]) func pinnedFileDeletedElsewhereIsNotDamaged(isLocked: Bool) async throws {
+        let devices = try await devices(chunks: 5)
+        let (mac, phone, file) = (devices.mac, devices.phone, devices.file)
+        let gate = Gate()
+        try await pinAndHoldLoads(of: file, on: phone, gate)
+        if isLocked { await phone.engine.attach(nil) }
+        try await delete(file, on: mac)
+        await mac.sync()
+        gate.open()
+        await phone.engine.waitUntilIdle()
+        #expect(try await phone.state.failure == nil)
+
+        if isLocked { await phone.engine.attach(phone.vault) }
+        await phone.sync()
+        #expect(try await phone.vault.children(of: nil).isEmpty)
+        #expect(try await phone.state.failure == nil)
+        #expect(try await phone.state.downloadProgress.isEmpty)
+    }
+
+    @Test func fileDeletedHereWhileLoadingLeavesNothing() async throws {
+        let devices = try await devices(chunks: 5)
+        let (phone, file) = (devices.phone, devices.file)
+        let gate = Gate()
+        try await pinAndHoldLoads(of: file, on: phone, gate)
+        let reader = Task { try await phone.engine.requestChunks([4], of: file, priority: .playback) }
+        while await phone.engine.waitingRequests == 0 { await Task.yield() }
+        try await delete(file, on: phone)
+        // Removes the chunks from iCloud before the loads get to them.
+        await phone.engine.syncNow()
+        gate.open()
+        await phone.engine.waitUntilIdle()
+        await #expect(throws: StorageError.itemNotFound) { try await reader.value }
+        #expect(await cloud.records(in: .chunks).isEmpty)
+        for index in 0..<5 { #expect(try await !phone.store.isLocal(index, of: file)) }
+        #expect(try await phone.state.failure == nil)
+        #expect(try await phone.state.downloadProgress.isEmpty)
+        #expect(try await phone.vault.usage().localBytes == 0)
+    }
+
+    /// Nothing confirms any more that the chunk is in iCloud, so it must not be stored as confirmed.
+    @Test(arguments: [false, true]) func chunkOnItsWayDuringSignOutIsNotConfirmed(isPinned: Bool) async throws {
+        let devices = try await devices(chunks: 1)
+        let (phone, file) = (devices.phone, devices.file)
+        let isOpen = Mutex(false)
+        // The response is already here, so the end of the downloads does not stop it.
+        await cloud.setAfterCall { call in
+            while call.operation == .loadChunk, !isOpen.withLock({ $0 }) { await Task.yield() }
+        }
+        var reader: Task<Void, any Error>?
+        if isPinned {
+            try await phone.vault.pin(file)
+            await phone.engine.syncNow()
+        } else {
+            reader = Task { try await phone.engine.requestChunks([0], of: file, priority: .opened) }
+        }
+        while await !cloud.calls.contains(where: { $0.operation == .loadChunk }) { await Task.yield() }
+        phone.cloud.signIn(to: nil)
+        await phone.engine.syncNow()
+        #expect(try await phone.state.pause == .noAccount)
+        isOpen.withLock { $0 = true }
+        await phone.engine.waitUntilIdle()
+        if let reader { await #expect(throws: CloudError.notSignedIn) { try await reader.value } }
+        #expect(try await phone.vault.chunkCounts(of: file) == (0, 1))
+    }
+}
+
+extension SyncEngine {
+    fileprivate var waitingRequests: Int { downloadState.waitingRequests }
+}

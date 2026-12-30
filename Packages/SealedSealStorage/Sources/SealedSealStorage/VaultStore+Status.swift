@@ -136,7 +136,9 @@ extension VaultStore {
                 content, chunkCount: chunkCount, layout: layout, cloudContent: unfinished?[file.recordName],
                 transfer: (transfers[id], queued.contains(.text(id.hex))))
         }
-        return ItemStatus(state: summary.state(isSynchronized: try Self.isSynchronized(database)), pin: pin)
+        // What was removed from iCloud waits for the user, not for an upload.
+        let isSynchronized = try Self.isSynchronized(database) && Self.lossState(in: database) != .lost
+        return ItemStatus(state: summary.state(isSynchronized: isSynchronized), pin: pin)
     }
 
     /// The files whose status is `missing`, by name. Without those in the trash.
@@ -188,8 +190,6 @@ extension VaultStore {
         return result
     }
 
-    /// Whether the vault belongs to an iCloud account and was not removed from there.
-    private static func isSynchronized(_ database: Database) throws -> Bool {
-        try !database.rows("SELECT 1 FROM meta WHERE key = 'account'").isEmpty && lossState(in: database) != .lost
-    }
+    /// Whether the vault belongs to an iCloud account.
+    public func isSynchronized() throws -> Bool { try Self.isSynchronized(try openDatabase()) }
 }

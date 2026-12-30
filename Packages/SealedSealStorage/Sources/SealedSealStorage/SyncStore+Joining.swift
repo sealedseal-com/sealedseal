@@ -46,7 +46,11 @@ extension VaultStore {
     public static func isSynchronized(at root: URL) throws -> Bool {
         let database = try openDatabase(at: root)
         defer { database.close() }
-        return try !database.rows("SELECT 1 FROM meta WHERE key = 'account'").isEmpty
+        return try isSynchronized(database)
+    }
+
+    static func isSynchronized(_ database: Database) throws -> Bool {
+        try !database.rows("SELECT 1 FROM meta WHERE key = 'account'").isEmpty
     }
 
     /// An account alone is not enough: it may have another vault. From the first cycle on the header may be there.

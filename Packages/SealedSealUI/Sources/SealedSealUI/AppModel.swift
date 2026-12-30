@@ -214,7 +214,19 @@ public final class AppModel {
                 // The view of an older viewer may disappear after a new one is open, which is not closed.
                 if case .closed = self?.viewer?.content { self?.viewer = nil }
             },
-            onLocked: { [weak self] in self?.beginLocking() })
+            onLocked: { [weak self] in self?.beginLocking() },
+            onDeleted: { [weak self, weak browser] in
+                if case .closed = self?.viewer?.content { self?.viewer = nil }
+                browser?.problem = .openFileDeleted
+            })
+    }
+
+    /// Call it when a change from another device was applied to the vault. Shows the new state; when the open file is
+    /// gone, its viewer closes with a message.
+    public func vaultDidChange() async {
+        guard case .unlocked(let browser) = phase else { return }
+        await browser.reload()
+        await viewer?.refresh()
     }
 
     private func showLocked() {
