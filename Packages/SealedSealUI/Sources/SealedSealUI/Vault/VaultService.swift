@@ -1,0 +1,150 @@
+import Foundation
+import SealedSealCore
+
+/// Everything the interface needs from the vault. The interface never touches storage or keys directly.
+///
+/// Implementations do their work outside the main actor, so every method may be called from it.
+/// Methods throw `VaultError`. Only `importFile` can be cancelled: it then throws `CancellationError`. The other
+/// methods ignore the cancellation of the calling task, so a change either happens or throws a `VaultError`.
+/// Everything except `vaultExists`, `createVault`, the `unlock` methods, `biometricStatus` and `lock` throws `VaultError.locked`
+/// while the vault is locked. A folder of `nil` is the top level of the vault.
+public protocol VaultService: Sendable {
+    // MARK: Setup and lock
+
+    /// This one, `createVault` and both `unlock` methods throw `VaultError.inUse` while another instance of the app
+    /// works with the vault.
+    func vaultExists() async throws -> Bool
+    /// Creates a vault and leaves it unlocked. The returned recovery key cannot be obtained again.
+    func createVault(password: String) async throws -> RecoveryKeyCode
+    func unlock(password: String) async throws
+    /// Unlocks the vault and replaces the forgotten password. When this fails, the vault stays locked and
+    /// the old password valid. The recovery key does not change.
+    func unlock(recoveryKey: RecoveryKeyCode, newPassword: String) async throws
+    /// Wipes keys from memory. Open readers and a running import end with `VaultError.locked`. Closes a prompt for
+    /// biometrics; its answer is dropped.
+    func lock() async
+
+    // MARK: Keys
+
+    /// Replaces the password of the unlocked vault, which stays unlocked. The files are not encrypted again and the
+    /// recovery key does not change. Returns only when the change is stored durably; on any error the old password
+    /// stays valid. A wrong `current` is `.wrongPassword`.
+    func changePassword(from current: String, to new: String) async throws
+    /// Replaces the recovery key of the unlocked vault. Returns only when the change is stored durably; the old key
+    /// then no longer works. On any error the old key stays valid. The returned key cannot be obtained again, so it
+    /// is returned even when the vault was locked meanwhile.
+    func replaceRecoveryKey(password: String) async throws -> RecoveryKeyCode
+    /// Whether the stored recovery part is visibly damaged, so that no recovery key opens the vault.
+    func needsNewRecoveryKey() async throws -> Bool
+
+    // MARK: Biometrics
+
+    /// Whether this device can open the vault with biometrics. Never shows a prompt.
+    func biometricStatus() async throws -> BiometricStatus
+    /// Keeps a copy of the key of the unlocked vault on this device, readable only after the user is recognized. The
+    /// password is checked first; a wrong one is `.wrongPassword` and nothing is stored.
+    func turnOnBiometrics(password: String) async throws
+    /// Deletes the copy of the key.
+    func turnOffBiometrics() async throws
+    /// Shows a prompt with `reason` and unlocks the vault. Throws `.biometricKeyLost` when it cannot work any more; the
+    /// status then stays lost until the vault is unlocked with the password or the recovery key.
+    func unlockWithBiometrics(reason: String) async throws
+
+    // MARK: Browsing
+
+    func item(_ id: FileID) async throws -> CatalogEntry
+    /// Sorted by name, without items in the trash.
+    func children(of folder: FileID?) async throws -> [CatalogEntry]
+    /// The folders above an item, from the top level down, without the item itself.
+    func path(to id: FileID) async throws -> [CatalogEntry]
+    func status(of id: FileID) async throws -> ItemStatus
+    func usage() async throws -> StorageUsage
+
+    // MARK: Changes
+
+    func createFolder(named name: String, in parent: FileID?) async throws -> CatalogEntry
+    /// Allows a name that a sibling already has.
+    func rename(_ id: FileID, to name: String) async throws -> CatalogEntry
+    func move(_ id: FileID, into parent: FileID?) async throws -> CatalogEntry
+    /// Returns only when the file is stored durably, so the original may be deleted afterwards.
+    /// On any error nothing is left in the vault. A name already used in the folder gets a number.
+    ///
+    /// The caller holds the access to a security-scoped `source` for the whole call.
+    /// A `source` that is only in the cloud is downloaded first by the service it belongs to.
+    /// `progress` is called on any thread. It gets `.encrypting(0)` once the file is on the device; a successful import
+    /// stored the file exactly as it is during this call.
+    func importFile(
+        at source: URL, into parent: FileID?, progress: @escaping @Sendable (ImportStep) -> Void
+    ) async throws -> CatalogEntry
+    /// Writes the readable content of one file to `target`, which it replaces. A folder is `.itemNotFound`.
+    func export(_ id: FileID, to target: URL) async throws
+
+    // MARK: Trash
+
+    func moveToTrash(_ id: FileID) async throws
+    /// Items moved to the trash, newest first. The content of a trashed folder is not listed separately.
+    func trash() async throws -> [CatalogEntry]
+    /// Returns the item to its folder, or to the top level when the folder is in the trash or gone.
+    func restore(_ id: FileID) async throws -> CatalogEntry
+    /// Only for an item listed in `trash()`; anything else is `.itemNotFound`.
+    func deletePermanently(_ id: FileID) async throws
+
+    // MARK: Content
+
+    /// Opens a file for reading. A folder is `.itemNotFound`.
+    func openContent(_ id: FileID) async throws -> any ContentReader
+}
+
+/// What an import of a file is doing.
+public enum ImportStep: Sendable, Equatable {
+    /// The file is only in the cloud and is being downloaded. The finished part is from 0 to 1, `nil` if not known.
+    case downloading(Double?)
+    /// The finished part from 0 to 1, never falling.
+    case encrypting(Double)
+}
+
+/// Random access to the content of one file, decrypted only into memory. Release it when the viewer closes.
+public protocol ContentReader: Sendable {
+    var entry: CatalogEntry { get }
+    /// `range` must lie within `0..<length`; otherwise `VaultError.invalidRange`.
+    /// Throws `VaultError.locked` once the vault is locked and `.contentDamaged` for a damaged chunk.
+    func read(_ range: Range<Int64>) async throws -> Data
+}
+
+extension ContentReader {
+    /// The size of the content in bytes.
+    public var length: Int64 { entry.layout?.plaintextLength ?? 0 }
+}
+
+/// Where the content of an item is stored.
+public enum LocalState: Sendable, Equatable {
+    case onDevice
+    case partial(localChunks: Int, totalChunks: Int)
+    case inCloudOnly
+    /// The content is neither on this device nor in iCloud: a damage the user must see.
+    case missing
+}
+
+public struct ItemStatus: Sendable, Equatable {
+    public let state: LocalState
+    public let isPinned: Bool
+    public let isWaitingForUpload: Bool
+
+    public init(state: LocalState, isPinned: Bool = false, isWaitingForUpload: Bool = false) {
+        self.state = state
+        self.isPinned = isPinned
+        self.isWaitingForUpload = isWaitingForUpload
+    }
+}
+
+public struct StorageUsage: Sendable, Equatable {
+    /// The size of all files in the vault, including the trash.
+    public let vaultBytes: Int64
+    /// How much of it is stored on this device.
+    public let localBytes: Int64
+
+    public init(vaultBytes: Int64, localBytes: Int64) {
+        self.vaultBytes = vaultBytes
+        self.localBytes = localBytes
+    }
+}

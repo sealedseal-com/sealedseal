@@ -17,12 +17,19 @@ public struct CatalogEntry: Codable, Equatable, Sendable {
     public var layout: ChunkLayout?
     public var createdAt: Date
     public var modifiedAt: Date
+    /// When the photo was taken or the document made, before it was added to the vault. Always `nil` for a folder and
+    /// for an entry stored before this property existed.
+    public var originalDate: Date?
     /// When the entry was moved to the trash; `nil` when it is not there.
     public var trashedAt: Date?
+    /// When the item was permanently deleted; `nil` for an existing item and for an entry stored before this property
+    /// existed. A deleted item keeps only what `tombstone(at:)` leaves.
+    public var deletedAt: Date?
 
     public init(
         id: FileID, parentID: FileID?, name: String, kind: EntryKind, layout: ChunkLayout?,
-        createdAt: Date, modifiedAt: Date, trashedAt: Date? = nil
+        createdAt: Date, modifiedAt: Date, originalDate: Date? = nil, trashedAt: Date? = nil,
+        deletedAt: Date? = nil
     ) {
         self.id = id
         self.parentID = parentID
@@ -31,12 +38,24 @@ public struct CatalogEntry: Codable, Equatable, Sendable {
         self.layout = layout
         self.createdAt = createdAt
         self.modifiedAt = modifiedAt
+        self.originalDate = originalDate
         self.trashedAt = trashedAt
+        self.deletedAt = deletedAt
+    }
+
+    /// What stays of the entry after a permanent deletion, so that the item does not come back from another device.
+    ///
+    /// Without the name, the original date and the time of trashing. The layout stays because it says how many chunks
+    /// there are to delete, the parent because it says which items were deleted together.
+    public func tombstone(at time: Date) -> CatalogEntry {
+        CatalogEntry(
+            id: id, parentID: parentID, name: "", kind: kind, layout: layout,
+            createdAt: createdAt, modifiedAt: time, deletedAt: time)
     }
 
     fileprivate var isValid: Bool {
-        guard let layout else { return true }
-        return kind != .folder && layout.isValid
+        if kind == .folder { return layout == nil && originalDate == nil }
+        return layout?.isValid ?? true
     }
 }
 

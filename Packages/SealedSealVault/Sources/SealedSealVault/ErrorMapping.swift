@@ -1,0 +1,71 @@
+import Foundation
+import SealedSealCore
+import SealedSealStorage
+import SealedSealUI
+
+/// Runs the work and turns the errors of the lower packages into `VaultError`. A cancelled work stays cancelled.
+func mappingErrors<T>(_ body: () throws -> T) throws -> T {
+    do { return try body() } catch { throw VaultError(mapping: error) }
+}
+
+func mappingErrors<T: Sendable>(_ body: @Sendable () async throws -> T) async throws -> T {
+    do { return try await body() } catch let error as CancellationError { throw error } catch {
+        throw VaultError(mapping: error)
+    }
+}
+
+extension VaultError {
+    init(errno code: Int32) {
+        self = code == ENOSPC || code == EDQUOT ? .diskFull : .storage(code: code)
+    }
+
+    /// An unexpected error keeps nothing of its description, which could contain a name or a path.
+    init(mapping error: any Error) {
+        self =
+            switch error {
+            case let error as VaultError: error
+            case let error as StorageError: Self.mapped(error)
+            case let error as CoreError: Self.mapped(error)
+            default: .storage(code: -1)
+            }
+    }
+
+    // swiftlint:disable:next cyclomatic_complexity
+    private static func mapped(_ error: StorageError) -> VaultError {
+        switch error {
+        case .vaultNotFound: .vaultNotFound
+        case .vaultAlreadyExists: .vaultAlreadyExists
+        // The key came from the header of this vault, so the header and the catalog do not belong together.
+        case .wrongVaultKey: .vaultDamaged
+        case .closed: .locked
+        case .newerDatabase: .newerVersion
+        case .database(let code): .storage(code: code)
+        case .io(let code): .init(errno: code)
+        case .diskFull: .diskFull
+        case .unsupportedType: .unsupportedType
+        case .notARegularFile: .notARegularFile
+        case .sourceUnreadable: .sourceUnreadable
+        case .sourceDownloadFailed: .sourceDownloadFailed
+        case .sourceChanged: .sourceChanged
+        case .itemNotFound: .itemNotFound
+        case .notAFolder: .notAFolder
+        case .invalidName: .invalidName
+        case .wouldCreateCycle: .wouldCreateCycle
+        case .contentNotLocal: .contentNotLocal
+        case .contentDamaged(let chunk): .contentDamaged(chunk: chunk)
+        // The interface cannot pin anything yet.
+        case .pinnedByFolder: .storage(code: -1)
+        }
+    }
+
+    private static func mapped(_ error: CoreError) -> VaultError {
+        switch error {
+        case .wrongPassword: .wrongPassword
+        case .unsupportedVersion: .newerVersion
+        case .corruptedHeader, .authenticationFailed: .vaultDamaged
+        // Argon2id did not get enough memory.
+        case .kdfFailed: .storage(code: ENOMEM)
+        case .invalidKeyLength, .invalidFileID, .malformed: .storage(code: -1)
+        }
+    }
+}

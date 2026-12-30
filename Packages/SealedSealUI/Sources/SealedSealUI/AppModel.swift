@@ -1,0 +1,227 @@
+import Foundation
+import Observation
+import SealedSealCore
+
+/// Which screen the app shows. It owns the models of the screens before unlocking.
+@MainActor @Observable
+public final class AppModel {
+    public enum Phase {
+        case loading
+        /// It is not known whether a vault exists. Setup must not be offered then.
+        case failed(VaultError)
+        case setup(SetupModel)
+        case recoveryKey(RecoveryKeyModel)
+        case locked(UnlockModel)
+        case recovery(RecoveryModel)
+        case unlocked(VaultBrowser)
+    }
+
+    public private(set) var phase = Phase.loading
+    /// The open file; it covers the main window of the unlocked vault.
+    public private(set) var viewer: ViewerModel?
+    /// Whether the settings of iPhone and iPad take the place of the main window. The Mac has a window for them.
+    private(set) var isShowingSettings = false
+    /// Whether the content of the window is hidden because the app is not active. A video stops then and stays paused
+    /// after the return.
+    public internal(set) var isCovered = false {
+        didSet {
+            if isCovered { viewer?.pause() } else if oldValue { userDidReturn() }
+        }
+    }
+    /// Whether the locked screen may show the prompt for biometrics without a button: once after a start or a lock of
+    /// an open vault, but not after a lock by hand.
+    @ObservationIgnored private var mayAskByItself = true
+    public let service: any VaultService
+    /// The part of the settings about the password and the recovery key.
+    public let keys: KeySettingsModel
+    /// Locks after inactivity; the app sets it when it starts. Call its `registerActivity` for a use of the app that is
+    /// not an event of the system.
+    public var autoLock: AutoLock? {
+        didSet { observeVideo() }
+    }
+    @ObservationIgnored private var videoObserver: Task<Void, Never>?
+
+    /// Lets an import finish in the background. Only iPhone and iPad set it, when the app starts.
+    var backgroundImport: BackgroundImport?
+
+    let sharing: SharingGuard
+    private let gate: VaultGate
+    private let clipboard: RecoveryKeyClipboard
+
+    /// Create it before the first window, so that no change of the sharing is missed.
+    public convenience init(service: any VaultService, sharingSource: any SharingSource) {
+        self.init(service: service, sharingSource: sharingSource, clipboard: RecoveryKeyClipboard())
+    }
+
+    init(service: any VaultService, sharingSource: any SharingSource, clipboard: RecoveryKeyClipboard) {
+        self.service = service
+        self.clipboard = clipboard
+        let sharing = SharingGuard(source: sharingSource)
+        self.sharing = sharing
+        gate = VaultGate(service: service) { sharing.refresh() }
+        keys = KeySettingsModel(service: service, clipboard: clipboard)
+        sharing.start { [weak self] in self?.beginLocking() }
+    }
+
+    /// Finds out whether there is a vault. Called when the app starts and after a failure.
+    public func start() async {
+        switch phase {
+        case .loading, .failed: break
+        default: return
+        }
+        phase = .loading
+        do {
+            if try await service.vaultExists() {
+                showLocked()
+                userDidReturn()
+            } else {
+                showSetup()
+            }
+        } catch {
+            phase = .failed(VaultError(error))
+        }
+    }
+
+    public func lock() async {
+        await beginLocking().value
+    }
+
+    /// Hides everything at once and wipes the keys outside the main actor; the task ends when they are wiped.
+    ///
+    /// Typed passwords and recovery keys are dropped too. Only a new recovery key stays on the screen until the user
+    /// confirms it, because it cannot be shown again.
+    @discardableResult
+    public func beginLocking(isByHand: Bool = false) -> Task<Void, Never> {
+        let locking = gate.lock()
+        // Locking a locked vault again, for example in the background, must not allow another prompt.
+        if case .unlocked = phase { mayAskByItself = !isByHand }
+        keys.vaultDidLock()
+        isShowingSettings = false
+        switch phase {
+        case .unlocked(let browser):
+            browser.close()
+            showLocked()
+        case .locked, .recovery: showLocked()
+        // A running creation already has its own copy of the password.
+        case .setup(let setup): setup.newPassword = NewPassword()
+        case .recoveryKey, .loading, .failed: break
+        }
+        return locking
+    }
+
+    /// Tells `autoLock` when a video plays.
+    private func observeVideo() {
+        videoObserver?.cancel()
+        guard let autoLock else { return }
+        let changes = Observations { [weak self] in self?.viewer?.isVideoRunning ?? false }
+        videoObserver = Task { [weak autoLock] in
+            for await isRunning in changes { autoLock?.videoChanged(isRunning: isRunning) }
+        }
+    }
+
+    /// A sign that somebody uses the app, from the monitor of the Mac or of iPhone and iPad.
+    func registerActivity() {
+        autoLock?.registerActivity()
+        // Second, because the first may find out that the time is over.
+        userDidReturn()
+    }
+
+    /// The app is in front of the user again, or the user did something in it. Cheap enough for every event. A lock
+    /// itself does not call it, because the user may be away.
+    /// The task ends when a possible prompt is answered.
+    @discardableResult
+    public func userDidReturn() -> Task<Void, Never>? {
+        guard mayAskByItself, !isCovered, !sharing.isSharing, case .locked(let unlock) = phase else { return nil }
+        return Task {
+            await unlock.refreshBiometrics()
+            // Things may have changed meanwhile; from here to the start of the unlocking nothing can.
+            guard mayAskByItself, !isCovered, !sharing.refresh(), case .locked(let current) = phase,
+                current === unlock
+            else { return }
+            mayAskByItself = false
+            await unlock.unlockWithBiometrics()
+        }
+    }
+
+    /// Whether a new recovery key waits for the confirmation that it is written down.
+    var hasUnconfirmedRecoveryKey: Bool {
+        if case .recoveryKey = phase { return true }
+        if case .recoveryKey = keys.screen { return true }
+        return false
+    }
+
+    func openSettings() {
+        guard case .unlocked = phase, viewer == nil else { return }
+        isShowingSettings = true
+    }
+
+    func closeSettings() {
+        keys.cancel()
+        isShowingSettings = false
+    }
+
+    private func showSetup() {
+        phase = .setup(
+            SetupModel(gate: gate) { [weak self] key in
+                self?.showRecoveryKey(key)
+            })
+    }
+
+    private func showRecoveryKey(_ key: RecoveryKeyCode) {
+        phase = .recoveryKey(
+            RecoveryKeyModel(key: key, clipboard: clipboard) { [weak self] in self?.showOpenVault() })
+    }
+
+    /// The one step into the unlocked vault. After a lock that came meanwhile it asks for the password.
+    private func showOpenVault() {
+        // Confirming the recovery key may come long after the vault was opened.
+        guard !sharing.refresh(), gate.isOpen else { return showLocked() }
+        let browser = VaultBrowser(
+            service: service, onOpenFile: { [weak self] in self?.openViewer(for: $0) },
+            // The Lock button.
+            onLocked: { [weak self] in self?.beginLocking(isByHand: true) })
+        browser.backgroundImport = backgroundImport
+        phase = .unlocked(browser)
+        keys.vaultDidOpen()
+        // The vault can be opened without an event that counts as activity, for example with VoiceOver.
+        autoLock?.registerActivity()
+    }
+
+    private func openViewer(for entry: CatalogEntry) {
+        guard case .unlocked(let browser) = phase else { return }
+        viewer?.close()
+        viewer = ViewerModel(
+            service: service, entry: entry, folderItems: browser.items,
+            folderName: browser.currentFolder?.entry.name,
+            onClose: { [weak self] in
+                // The view of an older viewer may disappear after a new one is open, which is not closed.
+                if case .closed = self?.viewer?.content { self?.viewer = nil }
+            },
+            onLocked: { [weak self] in self?.beginLocking() })
+    }
+
+    private func showLocked() {
+        viewer?.close()
+        viewer = nil
+        let unlock = UnlockModel(
+            gate: gate, onUnlock: { [weak self] in self?.showOpenVault() },
+            onForgottenPassword: { [weak self] in self?.showRecovery() })
+        phase = .locked(unlock)
+        Task { await unlock.refreshBiometrics() }
+    }
+
+    private func showRecovery() {
+        phase = .recovery(
+            RecoveryModel(
+                gate: gate, onUnlock: { [weak self] in self?.showOpenVault() },
+                onCancel: { [weak self] in self?.showLocked() }))
+    }
+}
+
+extension VaultError {
+    /// Any error of a `VaultService`; one it should not throw becomes `.storage` without its description,
+    /// which could contain a name or a path.
+    init(_ error: any Error) {
+        self = error as? VaultError ?? .storage(code: -1)
+    }
+}

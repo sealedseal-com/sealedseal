@@ -1,0 +1,169 @@
+import SwiftUI
+
+/// The path, the actions on the selection, the list/grid switch and Import.
+struct HeaderView: View {
+    let model: VaultBrowser
+    @Binding var layout: MainWindowView.ItemLayout
+    let onPrompt: (Prompt) -> Void
+    let onImport: () -> Void
+    @Environment(\.isTouch) private var isTouch
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                let path = model.currentPath
+                if !path.isEmpty {
+                    Text(verbatim: path.map(\.entry.name).joined(separator: " / "))
+                        .font(Theme.Fonts.caption)
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .truncationMode(.head)
+                }
+                model.title.font(Theme.Fonts.title).tracking(-0.22).accessibilityAddTraits(.isHeader)
+            }
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+
+            let selected = model.selectedItems
+            if !selected.isEmpty {
+                Menu {
+                    ItemMenu(
+                        model: model, entries: selected, isInTrash: model.location == .trash, onPrompt: onPrompt)
+                } label: {
+                    HeaderIcon(name: "ellipsis")
+                }
+                .menuStyle(.button)
+                .menuIndicator(.hidden)
+                .buttonStyle(.themeSecondary)
+                .fixedSize()
+                .accessibilityLabel(Text(.mainWindow("Actions")))
+                .help(Text(.mainWindow("Actions")))
+            }
+            if model.location != .trash {
+                Button {
+                    onPrompt(.newFolder)
+                } label: {
+                    HeaderIcon(name: "folder.badge.plus")
+                }
+                .buttonStyle(.themeSecondary)
+                .keyboardShortcut("n", modifiers: [.command, .shift])
+                .accessibilityLabel(Text(.mainWindow("New Folder")))
+                .help(Text(.mainWindow("New Folder")))
+            }
+            HStack(spacing: 0) {
+                switchPart(.list, title: .mainWindow("List"))
+                switchPart(.grid, title: .mainWindow("Grid"))
+            }
+            .padding(3)
+            .background(Theme.Colors.control, in: RoundedRectangle(cornerRadius: Theme.Metrics.controlRadius))
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(Text(.mainWindow("View")))
+            if model.location != .trash, !isTouch {
+                Button(action: onImport) {
+                    Label {
+                        Text(.mainWindow("Import"))
+                    } icon: {
+                        Image(systemName: "plus")
+                    }
+                }
+                .buttonStyle(.themePrimary)
+                .keyboardShortcut("i")
+            }
+        }
+        .padding(.horizontal, 28)
+        .padding(.vertical, 16)
+    }
+
+    private func switchPart(_ part: MainWindowView.ItemLayout, title: LocalizedStringResource) -> some View {
+        let isSelected = layout == part
+        let shape = RoundedRectangle(cornerRadius: Theme.Metrics.smallRadius)
+        return Button {
+            layout = part
+        } label: {
+            Text(title)
+                .foregroundStyle(isSelected ? Theme.Colors.textPrimary : Theme.Colors.textSecondary)
+                .padding(.horizontal, 14)
+                .frame(minHeight: Theme.Metrics.controlHeight)
+                .background(isSelected ? Theme.Colors.controlBorder : .clear, in: shape)
+                .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+extension VaultBrowser {
+    /// The name of what is open.
+    var title: Text { title(of: location) }
+
+    func title(of location: VaultLocation) -> Text {
+        switch location {
+        case .trash: Text(.mainWindow("Trash"))
+        case .folder(let id):
+            id.flatMap(folder).map { Text(verbatim: $0.entry.name) } ?? Text(.mainWindow("Vault"))
+        }
+    }
+}
+
+struct HeaderIcon: View {
+    let name: String
+
+    var body: some View {
+        Image(systemName: name).frame(width: 16)
+    }
+}
+
+/// What the running import does and how far it is.
+struct ImportStatus: View {
+    let progress: ImportProgress
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if progress.isDownloading {
+                Text(.mainWindow("Downloading the file…")).fixedSize()
+            } else {
+                let number = min(progress.finishedFiles + 1, progress.totalFiles)
+                Text(.mainWindow("Importing \(number) of \(progress.totalFiles)")).fixedSize()
+            }
+            Text(verbatim: progress.fileName).lineLimit(1).truncationMode(.middle)
+            if let part = progress.shown {
+                ThinProgressBar(value: part, height: 3).frame(width: 120)
+            } else {
+                ProgressView().controlSize(.mini)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(
+            progress.shown.map { Text($0, format: .percent.precision(.fractionLength(0))) } ?? Text(verbatim: ""))
+    }
+}
+
+/// The number of items and the work in progress.
+struct StatusBar: View {
+    let model: VaultBrowser
+    @Environment(AutoLock.self) private var autoLock: AutoLock?
+
+    var body: some View {
+        HStack(spacing: 20) {
+            Text(.mainWindow("\(model.items.count) items")).opacity(model.isLoaded ? 1 : 0)
+            if let progress = model.importProgress {
+                ImportStatus(progress: progress)
+                Button(.common("Cancel")) { model.cancelImport() }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Theme.Colors.accent)
+            }
+            if model.isExporting { Text(.mainWindow("Exporting…")) }
+            Spacer(minLength: 0)
+            if let autoLock {
+                HStack(spacing: 6) {
+                    Image(systemName: "lock").accessibilityHidden(true)
+                    Text(.mainWindow("Locks after \(autoLock.minutes) minutes of inactivity"))
+                }
+                .fixedSize()
+            }
+        }
+        .font(Theme.Fonts.caption)
+        .foregroundStyle(Theme.Colors.textSecondary)
+        .padding(.horizontal, 28)
+        .frame(minHeight: 41)
+    }
+}

@@ -24,13 +24,16 @@ export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 
 - `make test` – tests of all packages; one package: `make test TEST_PACKAGES=Packages/<Package>`.
 - `make lint` – SwiftLint and swift-format; `make format` fixes the formatting.
-- Run every other build or test through `scripts/safetest.sh <command>`, which stops it above 8 GB of memory or after 30 minutes. If it kills something (exit code 137), stop and report it.
+- `make build-macos` – generates `SealedSeal.xcodeproj` from `project.yml` with XcodeGen and builds the Mac app, unsigned. To sign, copy `Config/Local.xcconfig.example` to `Config/Local.xcconfig`. `make generate` only generates the project; it is never committed.
+- `make build-ios` – builds the iPhone and iPad app for the simulator SDK, unsigned. It does not start a simulator.
+- `make package-macos` – builds the Release app, signs it with a Developer ID, packs it into `build/package/SealedSeal-<version>-<build>.dmg` (the build is the number of commits) and checks the result; it never starts the app. The identity is `DEVELOPER_ID_IDENTITY` (name or hash) from the environment or `Config/Local.xcconfig`. Notarization, the only step that uploads anything, runs only when `NOTARY_PROFILE` is set. Options: `PACKAGE_FLAGS="--ad-hoc"` for a build without an identity, `PACKAGE_FLAGS="--label alpha"` for a label in the file name. Touch ID needs a Developer ID provisioning profile: set `PROVISIONING_PROFILE` to its file (environment or `Config/Local.xcconfig`, never in the repository); the script checks it, embeds it and adds the application identifier and the Keychain access group with the team from it. Without a profile and in an ad hoc build the app does not offer Touch ID. A new entitlement must also be added to the check in `scripts/package-macos.sh`.
+- Run every other build or test through `scripts/safetest.sh <command>`, which stops it above 8 GB of memory or after 30 minutes. If it kills something (exit code 137), stop and report it. After a failed `swift test` it also says whether macOS probably killed a process during a coordinated file access; that is not a failure of a test, see #96.
 
 The repository is public. Never commit a Team ID, personal data, absolute home paths or a personal e-mail address; commit with a GitHub noreply address.
 
 ## Security rules
 
-- Readable data and keys never go to disk, logs, error messages, the clipboard or a temporary file. In tests only made-up data may be written.
+- Readable data and keys never go to disk, logs, error messages, the clipboard or a temporary file. In tests only made-up data may be written. The single exception, approved by the owner: the user can copy a newly created recovery key with a button, only through `RecoveryKeyClipboard` and with the protection described in `docs/specification.md`, section 3.
 - Cryptography only as described in the specification and the plans. Do not invent formats, parameters or shortcuts; if something does not fit, stop and ask.
 - Format strings, byte layouts and frozen test vectors do not change without a new format version.
 - No new dependency beyond those in `docs/build-plan.md` without the owner's approval.

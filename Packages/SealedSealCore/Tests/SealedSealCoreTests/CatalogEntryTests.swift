@@ -22,6 +22,12 @@ private func fileEntry(name: String = "Nájemní smlouva.pdf") throws -> Catalog
         trashedAt: Date(timeIntervalSince1970: 1_700_000_200))
 }
 
+private func datedEntry() throws -> CatalogEntry {
+    var entry = try fileEntry()
+    entry.originalDate = Date(timeIntervalSince1970: 1_600_000_000.25)
+    return entry
+}
+
 private func folderEntry(name: String = "Doklady") -> CatalogEntry {
     CatalogEntry(
         id: FileID(), parentID: nil, name: name, kind: .folder, layout: nil,
@@ -45,12 +51,42 @@ private func sealRaw(_ json: String) throws -> Data {
     #expect(try c.open(c.seal(entry, recordName: record), recordName: record) == entry)
 }
 
+@Test func originalDateRoundTrips() throws {
+    let c = try catalogCipher()
+    let entry = try datedEntry()
+    #expect(try c.open(c.seal(entry, recordName: record), recordName: record) == entry)
+}
+
 @Test func folderRoundTrips() throws {
     let c = try catalogCipher()
     let entry = folderEntry()
     let opened = try c.open(c.seal(entry, recordName: record), recordName: record)
     #expect(opened == entry)
     #expect(opened.layout == nil)
+}
+
+@Test func tombstoneRoundTrips() throws {
+    let c = try catalogCipher()
+    let entry = try datedEntry()
+    let time = Date(timeIntervalSince1970: 1_700_000_300.5)
+    let tombstone = entry.tombstone(at: time)
+    // Everything a deleted file leaves behind.
+    let expected = CatalogEntry(
+        id: entry.id, parentID: entry.parentID, name: "", kind: .pdf, layout: entry.layout,
+        createdAt: entry.createdAt, modifiedAt: time, originalDate: nil, trashedAt: nil, deletedAt: time)
+    #expect(tombstone == expected)
+
+    let opened = try c.open(c.seal(tombstone, recordName: record), recordName: record)
+    #expect(opened == tombstone)
+    #expect(opened.layout?.chunkCount == entry.layout?.chunkCount)
+}
+
+@Test func folderTombstoneRoundTrips() throws {
+    let c = try catalogCipher()
+    let tombstone = folderEntry().tombstone(at: Date(timeIntervalSince1970: 1_700_000_300))
+    #expect(tombstone.name.isEmpty)
+    #expect(tombstone.kind == .folder)
+    #expect(try c.open(c.seal(tombstone, recordName: record), recordName: record) == tombstone)
 }
 
 @Test(arguments: ["", "a/b \"c\" \\ \n.pdf", String(repeating: "👩‍👩‍👧", count: 1000) + ".pdf"])
@@ -143,9 +179,18 @@ func unusualNamesRoundTrip(name: String) throws {
     file.layout = ChunkLayout(chunkSize: 0, plaintextLength: 1)
     var undated = try fileEntry()
     undated.createdAt = Date(timeIntervalSince1970: .nan)
-    for entry in [folder, file, undated] {
+    var datedFolder = folderEntry()
+    datedFolder.originalDate = Date(timeIntervalSince1970: 0)
+    var nonsensicallyDated = try fileEntry()
+    nonsensicallyDated.originalDate = Date(timeIntervalSince1970: .infinity)
+    for entry in [folder, file, undated, datedFolder, nonsensicallyDated] {
         #expect(throws: CoreError.malformed) { try c.seal(entry, recordName: record) }
     }
+}
+
+@Test func deletionDateMustBeFinite() throws {
+    let tombstone = try fileEntry().tombstone(at: Date(timeIntervalSince1970: .infinity))
+    #expect(throws: CoreError.malformed) { try catalogCipher().seal(tombstone, recordName: record) }
 }
 
 /// The errors of `JSONDecoder` can quote the content, so they must not get out.
@@ -155,26 +200,62 @@ func unusualNamesRoundTrip(name: String) throws {
     #"{"createdAt":0,"id":{"bytes":"AQEBAQEBAQEBAQEBAQEBAQ=="},"kind":"secret","modifiedAt":0,"name":"a"}"#,
     #"{"createdAt":0,"id":{"bytes":"AQEBAQEBAQEBAQEBAQEBAQ=="},"kind":"folder","#
         + #""layout":{"chunkSize":1,"plaintextLength":1},"modifiedAt":0,"name":"a"}"#,
+    #"{"createdAt":0,"id":{"bytes":"AQEBAQEBAQEBAQEBAQEBAQ=="},"kind":"folder","modifiedAt":0,"name":"a","#
+        + #""originalDate":0}"#,
 ])
 func unreadableContentIsMalformed(json: String) throws {
     let sealed = try sealRaw(json)
     #expect(throws: CoreError.malformed) { try catalogCipher().open(sealed, recordName: record) }
 }
 
-/// Pins the byte layout and the JSON: decrypts an entry with plain AES-GCM according to the documented format.
-@Test func sealedEntryHasTheDocumentedLayout() throws {
-    let sealed = try catalogCipher().seal(fileEntry(), recordName: record)
-    #expect(sealed[0] == 1)
+/// Decrypts an entry with plain AES-GCM according to the documented format.
+private func openRaw(_ sealed: Data) throws -> String? {
     let key = try VaultKey(rawBytes: Data(repeating: 7, count: 32)).catalogKey()
     let box = try AES.GCM.SealedBox(
         nonce: AES.GCM.Nonce(data: sealed[1..<13]), ciphertext: sealed[13..<(sealed.count - 16)],
         tag: sealed.suffix(16))
-    let json = try AES.GCM.open(box, using: key, authenticating: authenticatedData(record))
+    return String(bytes: try AES.GCM.open(box, using: key, authenticating: authenticatedData(record)), encoding: .utf8)
+}
+
+/// Pins the byte layout and the JSON. An entry without `originalDate` is the same as before the property was added.
+@Test func sealedEntryHasTheDocumentedLayout() throws {
+    let sealed = try catalogCipher().seal(fileEntry(), recordName: record)
+    #expect(sealed[0] == 1)
     let expected =
         #"{"createdAt":1700000000,"id":{"bytes":"AQEBAQEBAQEBAQEBAQEBAQ=="},"kind":"pdf","#
         + #""layout":{"chunkSize":4194304,"plaintextLength":10000000},"modifiedAt":1700000100.5,"#
         + #""name":"Nájemní smlouva.pdf","parentID":{"bytes":"AgICAgICAgICAgICAgICAg=="},"trashedAt":1700000200}"#
-    #expect(String(bytes: json, encoding: .utf8) == expected)
+    #expect(try openRaw(sealed) == expected)
+    // As sealed by a version that does not know `originalDate`.
+    #expect(try catalogCipher().open(sealRaw(expected), recordName: record) == fileEntry())
+}
+
+@Test func originalDateHasTheDocumentedLayout() throws {
+    let expected =
+        #"{"createdAt":1700000000,"id":{"bytes":"AQEBAQEBAQEBAQEBAQEBAQ=="},"kind":"pdf","#
+        + #""layout":{"chunkSize":4194304,"plaintextLength":10000000},"modifiedAt":1700000100.5,"#
+        + #""name":"Nájemní smlouva.pdf","originalDate":1600000000.25,"#
+        + #""parentID":{"bytes":"AgICAgICAgICAgICAgICAg=="},"trashedAt":1700000200}"#
+    #expect(try openRaw(catalogCipher().seal(datedEntry(), recordName: record)) == expected)
+}
+
+/// `sealedEntryHasTheDocumentedLayout` pins the whole JSON of an entry that was not deleted.
+@Test func entryWithoutDeletionIsUnchanged() throws {
+    let json = try #require(try openRaw(catalogCipher().seal(fileEntry(), recordName: record)))
+    #expect(!json.contains("deletedAt"))
+    // As sealed by a version that does not know `deletedAt`.
+    let opened = try catalogCipher().open(sealRaw(json), recordName: record)
+    #expect(opened.deletedAt == nil)
+    #expect(try opened == fileEntry())
+}
+
+@Test func tombstoneHasTheDocumentedLayout() throws {
+    let tombstone = try datedEntry().tombstone(at: Date(timeIntervalSince1970: 1_700_000_300.5))
+    let expected =
+        #"{"createdAt":1700000000,"deletedAt":1700000300.5,"id":{"bytes":"AQEBAQEBAQEBAQEBAQEBAQ=="},"#
+        + #""kind":"pdf","layout":{"chunkSize":4194304,"plaintextLength":10000000},"modifiedAt":1700000300.5,"#
+        + #""name":"","parentID":{"bytes":"AgICAgICAgICAgICAgICAg=="}}"#
+    #expect(try openRaw(catalogCipher().seal(tombstone, recordName: record)) == expected)
 }
 
 @Test(arguments: [

@@ -1,0 +1,12 @@
+// Copy to Local.xcconfig, which git ignores, and fill in your team. Never commit a Team ID.
+CODE_SIGNING_ALLOWED = YES
+CODE_SIGN_STYLE = Automatic
+CODE_SIGN_IDENTITY = Apple Development
+DEVELOPMENT_TEAM = YOUR_TEAM_ID
+
+// Only for make package-macos: name (or its beginning) or SHA-1 hash of the identity for distribution.
+// DEVELOPER_ID_IDENTITY = Developer ID Application
+// Optional: Developer ID provisioning profile of the app, needed for Touch ID. Keep it outside the repository.
+// PROVISIONING_PROFILE = /path/to/SealedSeal.provisionprofile
+// Optional: keychain profile of notarytool; the package is then uploaded to Apple for notarization.
+// NOTARY_PROFILE = profile-name

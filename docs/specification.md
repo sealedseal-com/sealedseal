@@ -42,14 +42,19 @@ All data is encrypted with one random 256-bit vault key that never leaves a devi
 1.  Vault key: 256 random bits, created when the vault is set up.
 2.  Separate keys for the catalog, the thumbnails and each individual file are derived from it.
 3.  The vault key is stored wrapped twice: with a key derived from the password and with the recovery key. Both wrapped forms live in CloudKit.
-4.  Recovery key: 256 random bits, shown once at setup to be written down or printed.
-5.  Each device also keeps a copy of the vault key in its Keychain, not synced, bound to the current biometric enrollment and the device passcode.
+4.  Recovery key: 256 random bits, shown once at setup to be written down, printed or copied. In the settings it can be replaced by a new one after entering the password; the old one then stops working. The app offers this by itself when the stored recovery part is damaged.
+5.  Each device can also keep a copy of the vault key in its Keychain, not synced, bound to the current biometric enrollment and the device passcode. It is stored only when the user turns on unlocking with biometrics, one for each vault.
 
 ### Unlocking
 
-- Normally with biometrics (Face ID or Touch ID, depending on the device).
+- Normally with biometrics (Face ID or Touch ID, depending on the device). It is off until the user turns it on in the settings of the device and confirms it with the password; turning it off deletes the copy of the key.
+- The locked screen asks for biometrics once by itself, when the user starts the app or returns to it, but not after a manual lock. After a lock for inactivity it waits for the first touch, key or movement of the pointer. After a cancel only a button asks again. The password can always be used instead.
+- When the copy of the key is lost, the app says why (a changed enrollment, a removed passcode, a missing key) and biometrics must be turned on again.
+- A lock closes an open prompt and its answer is dropped. While the screen or audio is shared, biometrics are not offered.
 - With the password on a new device, after the biometric enrollment changes, after the device passcode is removed, and on a Mac without a fingerprint reader.
 - With the recovery key when the password is forgotten, followed by setting a new password.
+- A password has at least 12 characters.
+- The password can be changed in the settings after entering the current one. The files are not encrypted again.
 - Losing both the password and the recovery key means the data is lost for good. The app says so plainly at setup.
 
 ### Encryption
@@ -62,8 +67,16 @@ All data is encrypted with one random 256-bit vault key that never leaves a devi
 
 ### What must never happen
 
-- Readable data or a key anywhere outside the running app's memory: temporary files, system previews, the clipboard, logs.
+- Readable data or a key anywhere outside the running app's memory: temporary files, system previews, the clipboard, logs. The single exception is copying a new recovery key, described below.
 - Readable file names, folder names or thumbnails on the iCloud side.
+
+**Copying a new recovery key:** a button next to a newly created recovery key, at setup and after a replacement, copies it to the clipboard, for example for a password manager. Contents, names and the password never get there.
+
+- The copy stays on this device and is not passed on by Universal Clipboard.
+- It is removed after 60 seconds: on iPhone and iPad by the system, on Mac by the app, also when it quits, and only when nothing else was copied meanwhile. Locking the vault or closing the window does not stop the removal.
+- On Mac it is marked as a secret (`org.nspasteboard.ConcealedType`), so that clipboard managers that respect the mark do not store it.
+- The shown key cannot be selected, because an ordinary copy would not have this protection.
+- It does not protect against another app that reads the clipboard during that minute, against a clipboard manager that ignores the mark, or, on Mac, against a crash or a forced quit before the removal.
 
 **What Apple can still see:** the number of records, their approximate size and the times they changed.
 
@@ -74,7 +87,7 @@ CloudKit serves only as storage for opaque blocks; all logic and encryption live
 ### What is stored in CloudKit
 
 - Vault record: the wrapped keys and the password derivation parameters.
-- Catalog records: one encrypted entry per file or folder, with a random identifier.
+- Catalog records: one encrypted entry per file or folder, with a random identifier. The entry of a permanently deleted item stays, still encrypted, without its name and with the time of the deletion.
 - Chunk records: an encrypted chunk of a file.
 - Thumbnail records: an encrypted thumbnail.
 
@@ -97,6 +110,12 @@ Local copies are stored in the same encrypted form as in CloudKit and are decryp
 - When iCloud storage is full, the app says so clearly and pauses uploading; nothing is discarded.
 - An interrupted sync must never lead to silent data loss.
 
+### On the device or only in iCloud
+
+- Every file and folder has a switch: kept on this device, or only in iCloud. It applies to one device.
+- The local copy can be removed while the file stays in iCloud, but only after the server has confirmed the whole file. Until then the app refuses and says why. In a folder with mixed content only the confirmed files are removed.
+- It is visible on every file whether it is already in iCloud, with the progress of the transfer.
+
 ### Offline
 
 - Browsing the catalog with thumbnails always works.
@@ -104,6 +123,8 @@ Local copies are stored in the same encrypted form as in CloudKit and are decryp
 - Imported files are queued and uploaded once the device is back online.
 
 **Concurrent changes:** for renames and moves, the newer change wins. Deleting on one device moves the item to the trash on all of them.
+
+**Permanent deletion:** when an item is deleted permanently, its copies on all other devices are deleted by themselves the next time the vault is open there and connected. A device that was offline, for however long, must not bring the item back.
 
 ## 5. Features
 
@@ -114,7 +135,7 @@ The vault is a tree of folders holding files of four types; each type opens in a
 - Folders as in a file system, nested to any depth.
 - A folder is shown as a list or as a grid of thumbnails.
 - Actions on an item: open, pin to the device or release, rename, move, export, delete.
-- Status on every item: on device, pinned, in iCloud only, transfer in progress with a percentage.
+- Status on every item: on device, pinned, in iCloud only, waiting for upload, transfer in progress with a percentage.
 - Vault trash: deleted items are removed permanently after 30 days.
 
 ### Viewers
@@ -128,12 +149,16 @@ The vault is a tree of folders holding files of four types; each type opens in a
 
 Everything is displayed from memory; no readable form is ever written to disk.
 
+**Damaged video:** the healthy part plays and a message says that a part of the file is damaged. The player skips the time that depends on the damaged data, up to the next key frame. A chunk that fails authentication is never used. When the index of the video is damaged, nothing can be played and only a message is shown.
+
 ### Importing into the vault
 
 - iPhone and iPad: pick from Photos, pick from Files, and a "Save to vault" item in other apps' share sheet.
 - Mac: drag and drop into the window, and a file picker.
 - After an import the app asks whether to delete the original. For Photos it reminds the user that the picture stays in Recently Deleted for 30 days.
+- The vault remembers the original date: when a photo or video was taken or a PDF made, otherwise when the file was last changed.
 - An unsupported file type is refused with a clear message.
+- iPhone and iPad: when the app goes to the background with a lock delay, a running import continues for as long as the system allows, usually well under a minute. If that is not enough, the import stops by itself, no unfinished file stays in the vault, and after the return the app lists the files that were not imported. When the vault locks, the import ends at once, as on the Mac.
 
 ### Exporting from the vault
 
@@ -149,14 +174,23 @@ The vault locks itself according to its settings and does not unlock while the d
 ### Auto-lock
 
 - Configured separately on each device: after a chosen number of minutes of inactivity, and optionally right when the phone or Mac is locked.
-- iPhone and iPad: by default the vault locks as soon as the app goes to the background; a delay in minutes can be set.
+- iPhone and iPad: by default the vault locks as soon as the app goes to the background; a delay of 1, 2 or 5 minutes can be set. The time in the background is measured by a clock that also runs during sleep and ignores changes of the system time, and it is checked before anything from the vault is shown again. While the system suspends the app, the vault can be locked only on return.
+- iPhone and iPad: locking the device locks the vault at once, whatever the delay is, when the app can find out. The system announces it only on a device with a passcode, some seconds later.
+- iPhone and iPad: the vault also locks after inactivity in the open app, by default after 5 minutes. Touches, scrolling, typing, a pointer, a hardware keyboard and moving through the screen with VoiceOver count as activity. In the background only the delay above counts, and returning to the app starts the time again.
 - Mac: by default the vault locks after 5 minutes of inactivity and always when the screen locks or the Mac sleeps.
+- A video that is really playing counts as activity, so the vault does not lock for inactivity. A paused, stalled or finished video does not count. All other reasons to lock work also during playback.
 - Manual locking with the Lock button.
 - On locking, keys and decrypted content are wiped from memory.
 
-### Window blur
+### Keyboards
 
-- As soon as the app stops being active, its window is blurred. This applies on iPhone, iPad and Mac, even when a lock delay is set.
+- iPhone and iPad: the app does not allow keyboards of other developers, because they could read the password and the names. The system keyboard is used instead.
+
+### Window cover
+
+- As soon as the app stops being active, an opaque cover hides the content of its window. This applies on iPhone, iPad and Mac, even when a lock delay is set.
+- Covering the content pauses a video, picture and sound, also in full screen. After the return it stays paused at the same place until the user continues.
+- On Mac sheets, alerts, panels and menus are hidden while the app is not active, including those that appear only then; they show again when the app becomes active.
 - On iPhone and iPad the content is therefore not visible in the app switcher, and on Mac not when switching to another app.
 
 ### Screen and audio sharing
@@ -167,9 +201,12 @@ The vault locks itself according to its settings and does not unlock while the d
 - The vault can be unlocked only after sharing ends. The app does not turn sharing off or reroute it by itself.
 - The video player has external playback of the picture turned off, and the app has no AirPlay button.
 - The device speaker and headphones (wired or Bluetooth) do not count as sharing.
-- Mac: same behavior; the fallback for audio is a fixed output device on the player.
+- Mac: same behavior for mirroring and AirPlay, but see the accepted gaps; the fallback for audio is a fixed output device on the player.
 
-**Accepted gap:** the app cannot detect iPhone Mirroring to a Mac. This is left as is, because it involves the user's own Mac.
+**What the app does not protect against** (accepted gaps):
+
+- On Mac the app cannot reliably detect that another app records the screen or shares it, for example in a video call. The vault then stays open and whoever sees the recording or the call sees its content. Lock the vault before sharing the screen.
+- The app cannot detect iPhone Mirroring to a Mac. This is left as is, because it involves the user's own Mac.
 
 ## 7. UX and visual design
 
@@ -185,7 +222,7 @@ A modern, minimalist interface with the emphasis on Mac, where there is room for
 
 - The full-screen player matters most on iPhone and iPad.
 - Video in the player runs edge to edge and up to the toolbar, with no frame.
-- The protection status is always visible: where a file is stored, that it is decrypted only in memory, that picture and sound stay on the device.
+- The protection status is always visible: where a file is stored, that it is decrypted only in memory, that picture and sound stay on the device. It never covers the content: an open file has it in the header, a full-screen video among the controls that hide.
 - Unlocking must be fast (biometrics) so that strict locking is not a nuisance.
 - Messages are clear and say what the user should do (storage full, unsupported type, sharing active).
 
@@ -237,7 +274,7 @@ The previews show the Czech localization. File names and numbers in them are sam
 | Moving gigabytes through CloudKit             | Uploading and downloading 5 GB, network interruptions, going to the background, full storage | Smaller chunks, uploading only in the foreground |
 | First sync of a new device                    | A catalog of 10,000 items with thumbnails                                                    | Catalog in batches, thumbnails on demand         |
 | Detecting the audio target and screen sharing | iPhone, iPad and Mac with AirPlay, mirroring and screen recording                            | A fixed audio output on Mac                      |
-| Window blur on Mac                            | Whether it also shows in Mission Control previews                                            | Lock as soon as the window loses focus           |
+| Window cover on Mac                           | Whether it also shows in Mission Control previews                                            | Lock as soon as the window loses focus           |
 
 ### Not verified
 

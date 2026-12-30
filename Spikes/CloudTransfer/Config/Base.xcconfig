@@ -1,0 +1,7 @@
+// The App ID and the container of this test only, never those of the real app. A container can be neither renamed nor
+// deleted, so change the names, if at all, before the first signed build.
+SPIKE_BUNDLE_ID = com.sealedseal.cloudkit-test
+CLOUD_CONTAINER = iCloud.com.sealedseal.cloudkit-test
+
+// DEVELOPMENT_TEAM comes from the same ignored file as for the real app.
+#include? "../../../Config/Local.xcconfig"

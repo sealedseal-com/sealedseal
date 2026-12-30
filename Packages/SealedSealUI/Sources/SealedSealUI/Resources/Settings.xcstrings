@@ -1,0 +1,316 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Anyone whose fingerprint or face is set up on this device will be able to open the vault." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trezor bude moct otevřít každý, kdo má v tomto zařízení uložený otisk prstu nebo obličej."
+          }
+        }
+      }
+    },
+    "The key of the vault stays only on this device. Turn this on again after you add or remove a fingerprint or face." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klíč trezoru zůstává jen v tomto zařízení. Po přidání nebo odebrání otisku prstu či obličeje je potřeba odemykání znovu zapnout."
+          }
+        }
+      }
+    },
+    "Turn on" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zapnout"
+          }
+        }
+      }
+    },
+    "Unlock with %@" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odemykat pomocí %@"
+          }
+        }
+      }
+    },
+    "Unlocking" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odemykání"
+          }
+        }
+      }
+    },
+    "Change Password…" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Změnit heslo…"
+          }
+        }
+      }
+    },
+    "Change password" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Změnit heslo"
+          }
+        }
+      }
+    },
+    "Change the password" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Změna hesla"
+          }
+        }
+      }
+    },
+    "Create a new recovery key" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vytvořit nový obnovovací klíč"
+          }
+        }
+      }
+    },
+    "Create key" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vytvořit klíč"
+          }
+        }
+      }
+    },
+    "Current password" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Současné heslo"
+          }
+        }
+      }
+    },
+    "Immediately" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ihned"
+          }
+        }
+      }
+    },
+    "Language" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jazyk"
+          }
+        }
+      }
+    },
+    "Lock after inactivity" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zamknout po nečinnosti"
+          }
+        }
+      }
+    },
+    "Lock after leaving the app" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zamknout po opuštění aplikace"
+          }
+        }
+      }
+    },
+    "Locking" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zamykání"
+          }
+        }
+      }
+    },
+    "New Recovery Key…" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nový obnovovací klíč…"
+          }
+        }
+      }
+    },
+    "Open Settings…" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otevřít nastavení…"
+          }
+        }
+      }
+    },
+    "Open System Settings" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otevřít Nastavení systému"
+          }
+        }
+      }
+    },
+    "Open the Settings App" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otevřít aplikaci Nastavení"
+          }
+        }
+      }
+    },
+    "Password and recovery key" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heslo a obnovovací klíč"
+          }
+        }
+      }
+    },
+    "Settings" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nastavení"
+          }
+        }
+      }
+    },
+    "The app uses the language of the system. If the device has more languages, choose another one in the Settings app." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aplikace používá jazyk systému. Pokud má zařízení víc jazyků, můžete jiný zvolit v aplikaci Nastavení."
+          }
+        }
+      }
+    },
+    "The app uses the language of the system. You can choose another one in System Settings, under Language & Region." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aplikace používá jazyk systému. Jiný můžete zvolit v Nastavení systému v části Jazyk a oblast."
+          }
+        }
+      }
+    },
+    "The content is hidden at once. Locking the device locks the vault without waiting, if the system tells the app." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obsah se skryje hned. Když zamknete zařízení a systém to aplikaci oznámí, trezor se zamkne bez čekání."
+          }
+        }
+      }
+    },
+    "The new key replaces the old one, which stops working at once." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nový klíč nahradí starý, který hned přestane platit."
+          }
+        }
+      }
+    },
+    "The password was changed." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heslo bylo změněno."
+          }
+        }
+      }
+    },
+    "The recovery key stays the same." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obnovovací klíč zůstane stejný."
+          }
+        }
+      }
+    },
+    "The stored recovery key is damaged and cannot open the vault. Create a new one." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uložený obnovovací klíč je poškozený a trezor neotevře. Vytvořte nový."
+          }
+        }
+      }
+    },
+    "The vault also locks when the screen locks and when the Mac goes to sleep." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trezor se zamkne také při zamčení obrazovky a při uspání Macu."
+          }
+        }
+      }
+    },
+    "Unlock the vault to change the password or the recovery key." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heslo a obnovovací klíč můžete změnit po odemčení trezoru."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

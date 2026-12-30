@@ -1,0 +1,306 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "The fingerprints or the face on this device have changed. Unlock with the password." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otisky prstů nebo obličej uložené v tomto zařízení se změnily. Odemkněte trezor heslem."
+          }
+        }
+      }
+    },
+    "The key for Touch ID or Face ID is no longer on this device. Unlock with the password." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klíč pro Touch ID nebo Face ID už v tomto zařízení není. Odemkněte trezor heslem."
+          }
+        }
+      }
+    },
+    "The passcode of this device was removed. Unlock with the password." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kód tohoto zařízení byl odstraněn. Odemkněte trezor heslem."
+          }
+        }
+      }
+    },
+    "Touch ID or Face ID cannot be used now. Use the password." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Touch ID nebo Face ID teď nelze použít. Použijte heslo."
+          }
+        }
+      }
+    },
+    "Unlocking with Touch ID or Face ID was cancelled." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odemknutí pomocí Touch ID nebo Face ID bylo zrušeno."
+          }
+        }
+      }
+    },
+    "You were not recognized. Try again or use the password." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ověření se nepodařilo. Zkuste to znovu nebo použijte heslo."
+          }
+        }
+      }
+    },
+    "A folder cannot be moved into itself." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Složku nelze přesunout do ní samé."
+          }
+        }
+      }
+    },
+    "Items can only be moved into a folder." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Položky lze přesunout jen do složky."
+          }
+        }
+      }
+    },
+    "Only files can be imported, not folders." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vložit lze jen soubory, ne složky."
+          }
+        }
+      }
+    },
+    "The content of the file is damaged." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obsah souboru je poškozený."
+          }
+        }
+      }
+    },
+    "The content of the file is not on this device." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obsah souboru není v tomto zařízení."
+          }
+        }
+      }
+    },
+    "The data needed to unlock the vault is damaged." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Data potřebná k odemčení trezoru jsou poškozená."
+          }
+        }
+      }
+    },
+    "The file changed while it was being imported. Try again." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soubor se během vkládání změnil. Zkuste to znovu."
+          }
+        }
+      }
+    },
+    "The file could not be downloaded from the cloud. Check your connection and your sign-in to the service." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soubor se nepodařilo stáhnout z cloudu. Zkontrolujte připojení a přihlášení ke cloudové službě."
+          }
+        }
+      }
+    },
+    "The file could not be exported." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soubor se nepodařilo exportovat."
+          }
+        }
+      }
+    },
+    "The file could not be read." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soubor se nepodařilo přečíst."
+          }
+        }
+      }
+    },
+    "The import stopped because the app was in the background for too long. Import the file again." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vkládání se zastavilo, protože aplikace byla příliš dlouho na pozadí. Vložte soubor znovu."
+          }
+        }
+      }
+    },
+    "The item is no longer in the vault." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Položka už v trezoru není."
+          }
+        }
+      }
+    },
+    "The password is not correct." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heslo není správné."
+          }
+        }
+      }
+    },
+    "The storage of the vault reported an error (code %d)." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Úložiště trezoru ohlásilo chybu (kód %d)."
+          }
+        }
+      }
+    },
+    "The vault does not open while the screen or audio is shared. Stop sharing and try again." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trezor se při sdílení obrazovky nebo zvuku neotevře. Ukončete sdílení a zkuste to znovu."
+          }
+        }
+      }
+    },
+    "The vault is already open in another copy of SealedSeal. Quit it and try again." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trezor už je otevřený v jiné spuštěné kopii SealedSeal. Ukončete ji a zkuste to znovu."
+          }
+        }
+      }
+    },
+    "The vault is locked." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trezor je zamčený."
+          }
+        }
+      }
+    },
+    "The vault was created by a newer version of SealedSeal. Update the app." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trezor vytvořila novější verze aplikace SealedSeal. Aktualizujte aplikaci."
+          }
+        }
+      }
+    },
+    "There already is a vault on this device." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "V tomto zařízení už trezor je."
+          }
+        }
+      }
+    },
+    "There is no vault on this device." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "V tomto zařízení není žádný trezor."
+          }
+        }
+      }
+    },
+    "There is not enough free space on this device. Free some space and try again." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "V zařízení není dost volného místa. Uvolněte místo a zkuste to znovu."
+          }
+        }
+      }
+    },
+    "This file type is not supported. You can import JPG, HEIC, MP4, MOV, PDF and TXT files." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tento typ souboru není podporovaný. Vložit můžete soubory JPG, HEIC, MP4, MOV, PDF a TXT."
+          }
+        }
+      }
+    },
+    "This name cannot be used. It must not be empty, too long or contain a slash." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tento název nelze použít. Nesmí být prázdný, příliš dlouhý ani obsahovat lomítko."
+          }
+        }
+      }
+    },
+    "This recovery key does not open the vault." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tento obnovovací klíč trezor neotevírá."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}
