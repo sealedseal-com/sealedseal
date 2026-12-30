@@ -1,7 +1,10 @@
 import Foundation
 import SealedSealCore
+import SealedSealKeychain
 import SealedSealStorage
 import Synchronization
+
+@testable import SealedSealShare
 
 /// A made-up vault with its key and a shared container, removed when the instance goes away.
 final class TestPlace: Sendable {
@@ -65,4 +68,68 @@ final class Box<Value: Sendable>: Sendable {
         set { content.withLock { $0 = newValue } }
     }
     func change(_ body: @Sendable (inout Value) -> Void) { content.withLock { body(&$0) } }
+}
+
+/// Delivers a file from the disk, if asked only after `gate` opens.
+struct FakeItem: SharedItem {
+    let url: URL
+    var isSupported = true
+    var gate: Gate?
+    var parts: [Double?] = []
+    var name: String? { url.lastPathComponent }
+
+    func withFile(
+        progress: @escaping @Sendable (Double?) -> Void, _ body: @escaping @Sendable (URL) async throws -> Void
+    ) async throws {
+        for part in parts { progress(part) }
+        await gate?.wait()
+        try Task.checkCancellation()
+        try await body(url)
+    }
+}
+
+/// Answers with the key or an error. With `isHeld` only after it is cancelled or `answer` is called.
+final class FakePrompt: BiometricKeyRequest {
+    private let result: Result<VaultKey, KeyStoreError>
+    private let gate = Gate()
+    private let isHeld: Bool
+    let count = Mutex(0)
+    let cancelCount = Mutex(0)
+
+    init(_ result: Result<VaultKey, KeyStoreError>, isHeld: Bool = false) {
+        self.result = result
+        self.isHeld = isHeld
+    }
+
+    func key() async throws -> VaultKey {
+        count.withLock { $0 += 1 }
+        if isHeld { await gate.wait() }
+        return try result.get()
+    }
+
+    func answer() { gate.open() }
+
+    func cancel() {
+        cancelCount.withLock { $0 += 1 }
+        gate.open()
+    }
+}
+
+final class FakeCapture: CaptureSource {
+    private var onChange: (@MainActor @Sendable () -> Void)?
+    var isCaptured = false { didSet { onChange?() } }
+    func observe(_ onChange: @escaping @MainActor @Sendable () -> Void) { self.onChange = onChange }
+}
+
+final class FakeActivity: ExpiringActivity {
+    private let expiration = Mutex<(@Sendable () -> Void)?>(nil)
+    let isRunning = Mutex(false)
+
+    func begin(onExpiration: @escaping @Sendable () -> Void) {
+        expiration.withLock { $0 = onExpiration }
+        isRunning.withLock { $0 = true }
+    }
+
+    func end() { isRunning.withLock { $0 = false } }
+    func expire() { expiration.withLock { $0 }?() }
 }

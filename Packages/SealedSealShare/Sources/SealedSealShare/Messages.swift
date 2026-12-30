@@ -1,0 +1,55 @@
+import Foundation
+import SealedSealStorage
+
+/// Why a file was not saved. It never carries a name or a path.
+public enum FileProblem: Equatable, Sendable, CaseIterable {
+    case unsupportedType, unreadable, changed, notDownloaded, diskFull, other
+
+    init(_ error: any Error) {
+        self =
+            switch error as? StorageError {
+            case .unsupportedType: .unsupportedType
+            case .sourceUnreadable, .notARegularFile, .invalidName: .unreadable
+            case .sourceChanged: .changed
+            case .sourceDownloadFailed: .notDownloaded
+            case .diskFull: .diskFull
+            default: .other
+            }
+    }
+
+    var message: LocalizedStringResource {
+        switch self {
+        case .unsupportedType: .share("Not supported. The vault takes JPG, HEIC, MP4, MOV, PDF and TXT files.")
+        case .unreadable: .share("The file could not be read.")
+        case .changed: .share("The file changed while it was being saved.")
+        case .notDownloaded: .share("The file could not be downloaded.")
+        case .diskFull: .share("There is not enough free space on this device.")
+        case .other: .share("The file could not be saved.")
+        }
+    }
+}
+
+extension ShareModel.StopReason {
+    var message: LocalizedStringResource {
+        switch self {
+        case .captured:
+            .share("Files cannot be saved while the screen is recorded or mirrored, or the audio goes to AirPlay.")
+        case .noVault: .share("Open SealedSeal and unlock the vault first. Then share the files again.")
+        case .biometricsOff:
+            .share("Turn on Face ID or Touch ID in the settings of SealedSeal. Then share the files again.")
+        case .nothingSupported: .share("Not supported. The vault takes JPG, HEIC, MP4, MOV, PDF and TXT files.")
+        case .promptCancelled: .share("Nothing was saved, because Face ID or Touch ID was cancelled.")
+        case .notRecognized: .share("You were not recognized. Nothing was saved.")
+        case .keyUnavailable:
+            .share("The vault cannot be used now. Open SealedSeal and unlock it, then share the files again.")
+        case .cancelled: .share("Saving was cancelled.")
+        case .expired: .share("The system stopped the saving. Share the remaining files again.")
+        }
+    }
+}
+
+extension LocalizedStringResource {
+    static func share(_ key: String.LocalizationValue) -> LocalizedStringResource {
+        LocalizedStringResource(key, table: "Share", bundle: .module)
+    }
+}
