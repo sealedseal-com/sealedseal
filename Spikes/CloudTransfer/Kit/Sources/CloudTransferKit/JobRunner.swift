@@ -38,16 +38,19 @@ public struct JobRunner: Sendable {
         try journal.save(job)
         onEvent(.progress(job))
 
+        let retries = RetryCounter(job.retries)
         let clock = ContinuousClock()
         var lastTime = clock.now
         func addTime() {
             let now = clock.now
             job.seconds += (now - lastTime) / .seconds(1)
             lastTime = now
+            job.retries = retries.value
         }
 
         do {
-            try await runUnits(of: job.work, pending: (0..<job.unitCount).filter { !job.done.contains($0) }) { unit in
+            let pending = (0..<job.unitCount).filter { !job.done.contains($0) }
+            try await runUnits(of: job.work, pending: pending, retries: retries) { unit in
                 job.done.insert(unit)
                 addTime()
                 try journal.save(job)
@@ -55,7 +58,7 @@ public struct JobRunner: Sendable {
             }
             if case .upload(let plan) = job.work {
                 // Only now may other devices see the file as complete.
-                try await retrying("manifest") { try await store.saveManifest(plan) }
+                try await retrying("manifest", retries) { try await store.saveManifest(plan) }
             }
         } catch {
             addTime()
@@ -69,13 +72,15 @@ public struct JobRunner: Sendable {
         return job
     }
 
-    private func runUnits(of work: Job.Work, pending: [Int], onDone: (Int) throws -> Void) async throws {
+    private func runUnits(
+        of work: Job.Work, pending: [Int], retries: RetryCounter, onDone: (Int) throws -> Void
+    ) async throws {
         var remaining = pending.makeIterator()
         try await withThrowingTaskGroup(of: Int.self) { group in
             func addNext() {
                 guard let unit = remaining.next() else { return }
                 group.addTask {
-                    try await perform(unit, of: work)
+                    try await perform(unit, of: work, retries: retries)
                     return unit
                 }
             }
@@ -87,14 +92,16 @@ public struct JobRunner: Sendable {
         }
     }
 
-    private func perform(_ unit: Int, of work: Job.Work) async throws {
+    private func perform(_ unit: Int, of work: Job.Work, retries: RetryCounter) async throws {
         switch work {
         case .upload(let plan):
             let data = plan.chunk(unit)
-            try await retrying("chunk \(unit)") { try await store.saveChunk(data, name: plan.name(ofChunk: unit)) }
+            try await retrying("chunk \(unit)", retries) {
+                try await store.saveChunk(data, name: plan.name(ofChunk: unit))
+            }
         case .download(let plan):
             let expected = SHA256.hash(data: plan.chunk(unit))
-            try await retrying("chunk \(unit)") {
+            try await retrying("chunk \(unit)", retries) {
                 let data = try await store.loadChunk(name: plan.name(ofChunk: unit))
                 guard SHA256.hash(data: data) == expected else {
                     throw StoreError.damaged("chunk \(unit) does not match its hash")
@@ -103,13 +110,19 @@ public struct JobRunner: Sendable {
         case .createCatalog(let plan):
             let batch = plan.batch(unit)
             let records = batch.items.map { plan.record(batch.kind, $0) }
-            try await retrying("\(batch.kind.rawValue) \(batch.items)") {
+            try await retrying("\(batch.kind.rawValue) \(batch.items)", retries) {
                 try await store.saveRecords(records, kind: batch.kind)
             }
         }
     }
 
-    private func retrying(_ what: String, _ operation: @Sendable () async throws -> Void) async throws {
-        try await retry.run(onRetry: { onEvent(.retrying(what: what, $0, delay: $1)) }, operation)
+    private func retrying(
+        _ what: String, _ retries: RetryCounter, _ operation: @Sendable () async throws -> Void
+    ) async throws {
+        try await retry.run(
+            onRetry: {
+                retries.add($0)
+                onEvent(.retrying(what: what, $0, delay: $1))
+            }, operation)
     }
 }
