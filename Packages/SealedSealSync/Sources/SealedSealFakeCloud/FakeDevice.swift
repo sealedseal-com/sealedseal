@@ -19,8 +19,8 @@ public final class FakeDevice: CloudDatabase {
         state = Mutex(State(account: account))
     }
 
-    var account: String? { state.withLock { $0.account } }
-    var isOffline: Bool { state.withLock { $0.isOffline } }
+    public var account: String? { state.withLock { $0.account } }
+    public var isOffline: Bool { state.withLock { $0.isOffline } }
 
     /// Every call fails with `offline` until the network returns.
     public func setOffline(_ isOffline: Bool) { state.withLock { $0.isOffline = isOffline } }

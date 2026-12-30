@@ -9,6 +9,8 @@ final class SyncStatus: Sendable {
     private struct Content {
         var state = SealedSealUI.SyncState()
         var watchers: [UUID: AsyncStream<SealedSealUI.SyncState>.Continuation] = [:]
+        /// Of the engine whose states are taken over.
+        var source: UUID?
     }
 
     private let content = Mutex(Content())
@@ -39,8 +41,12 @@ final class SyncStatus: Sendable {
         return stream
     }
 
-    func update(_ change: (inout SealedSealUI.SyncState) -> Void) {
+    func update(_ change: (inout SealedSealUI.SyncState) -> Void) { update(from: nil, change) }
+
+    /// Nothing from a `source` that is no longer followed.
+    private func update(from source: UUID?, _ change: (inout SealedSealUI.SyncState) -> Void) {
         content.withLock {
+            guard source == nil || source == $0.source else { return }
             let before = $0.state
             change(&$0.state)
             guard $0.state != before else { return }
@@ -50,11 +56,24 @@ final class SyncStatus: Sendable {
 
     /// Takes over the states of an engine until it goes away.
     func follow(_ states: AsyncStream<SealedSealSync.SyncState>) {
+        let source = UUID()
+        content.withLock { $0.source = source }
         Task { [weak self, transfersContinuation] in
             for await state in states {
-                self?.update { $0.take(state) }
+                self?.update(from: source) { $0.take(state) }
                 transfersContinuation.yield(state)
             }
+        }
+    }
+
+    /// The vault is no longer synchronized.
+    func turnOff() {
+        content.withLock { $0.source = nil }
+        update {
+            var state = SealedSealUI.SyncState()
+            // The status of every item may have changed.
+            state.catalogVersion = $0.catalogVersion + 1
+            $0 = state
         }
     }
 }

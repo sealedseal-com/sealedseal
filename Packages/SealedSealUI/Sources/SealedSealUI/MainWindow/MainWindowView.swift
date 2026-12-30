@@ -36,7 +36,7 @@ struct MainWindowView: View {
                 ItemsView(model: model, layout: layout, onPrompt: show)
                     .dropsIntoFolder(currentFolder, of: model, isEnabled: model.canImport)
                 Theme.Colors.border.frame(height: 1)
-                StatusBar(model: model)
+                StatusBar(model: model, onSettings: onSettings)
             }
         }
         .font(Theme.Fonts.body)

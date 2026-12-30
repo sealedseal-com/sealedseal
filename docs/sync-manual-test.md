@@ -1,0 +1,67 @@
+# Manual test of the sync
+
+For the owner: one Mac and one iPhone with real iCloud. It takes about two hours of work, plus waiting for transfers. The automatic tests use an imitation of iCloud, so only this test shows that the real one behaves in the same way. Phase 3 is finished when all steps pass.
+
+**Use only made-up files.** Nothing you would miss may be in the vault, and the originals stay outside it during the whole test.
+
+The texts of the app are given in English, with the Czech ones in brackets.
+
+## Before the start
+
+1. The schema is deployed to production of the container `iCloud.com.sealedseal.app` (issue #154). Without it nothing can be saved.
+2. Both apps are the same version, built with `SYNC_ENABLED = YES`, signed with a profile that allows iCloud and push notifications.
+3. Both devices are signed in to the same Apple Account, best a test one, with at least 3 GB free in iCloud. iCloud must not contain a vault that matters to you.
+4. On the Mac prepare a folder with: 5 photos, a PDF, a text file, a video of about 100 MB and one of about 1 GB. Put one more made-up photo into the Files app of the iPhone. For a comparison note the output of `shasum -a 256` for the two videos and the PDF.
+5. Write down for each step the time, the result and the exact text and number of any error. **If a file is missing or does not open, stop**, change nothing on either device and report it.
+
+## Steps
+
+| # | Do | Expect |
+| --- | --- | --- |
+| 1 | **Mac:** create a vault (Vytvořit trezor), save the recovery key. In the settings choose **Turn On Sync** (Zapnout synchronizaci) | After a while **Synchronized** (Synchronizováno) |
+| 2 | **Mac:** make the folder `Test`, in it `Inner`. Import everything except the 1 GB video, a part into each folder | Files go from **Waiting for upload** (Čeká na nahrání) through a percentage to **Pinned on device** or **On device** (Připnuto v zařízení, V zařízení) |
+| 3 | **iPhone:** start the app | **Your vault was found in iCloud** (V iCloudu je váš trezor), not an offer to create a new one |
+| 4 | **iPhone:** enter a wrong password, then the right one | The wrong one is refused. After the right one the same folders and names appear, then the thumbnails; files are **In iCloud only** (Jen v iCloudu) |
+| 5 | **iPhone:** play the 100 MB video and at once move to its end | It starts within a few seconds, also at the end |
+| 6 | **iPhone:** turn on **Keep on This Device** (Uchovávat v tomto zařízení) for the PDF, wait, turn on airplane mode and open it. Then try a photo you have not opened yet | The PDF opens, the photo says that it is not available offline |
+| 7 | **iPhone:** still offline, rename the PDF and move it into `Inner`. **Mac:** rename the folder `Test`. Turn airplane mode off | Within a minute both devices show all three changes |
+| 8 | **iPhone:** turn off **Keep on This Device** for the PDF, then open it again | First **In iCloud only**, then it opens |
+| 9 | **Both, at the same time:** rename the same photo, each differently | Both end with the same name, the later one |
+| 10 | **iPhone:** airplane mode on. **Mac:** move the text file to the trash and delete it permanently (Smazat natrvalo). **iPhone:** rename the same file, then airplane mode off | The file disappears from the iPhone and does not come back on the Mac |
+| 11 | **Mac:** import the 1 GB video. At about 30 % turn Wi-Fi off for 2 minutes | **Waiting for a connection** or **Offline** (Čeká se na připojení, Zařízení je offline), then it continues by itself |
+| 12 | **Mac:** at about 60 % force quit the app (⌥⌘Esc), start it and unlock | The upload continues from about the same percentage, not from zero |
+| 13 | **iPhone:** when the video is complete, turn on **Keep on This Device** for it, go to the home screen and lock the iPhone for 10 minutes | The download went on, or it goes on after the return; no error stays |
+| 14 | **iPhone:** import the photo from the Files app. **Mac:** the app is running, do not touch it | The photo appears on the Mac without any action. Note the time |
+| 15 | **Mac:** change the password. **iPhone:** lock the vault after a minute and unlock it with the new one, then try the old one | The new password works, the old one does not |
+| 16 | **iPhone:** in the system settings sign out of iCloud, start the app and unlock | The files on the device still open, the app says that **iCloud is not available** (iCloud není dostupný). Nothing disappeared |
+| 17 | **iPhone:** sign in to the same account again | **Synchronized** again. Files that iCloud has not been checked for may refuse to be removed from the device for a while |
+| 18 | **Mac:** turn off **Keep everything on this Mac** (Ponechat vše v tomto Macu) and use **Remove from This Device** (Odebrat z tohoto zařízení) for both videos. Then export both videos and the PDF and compare `shasum -a 256` with step 4 of the preparation | All three are the same |
+
+## Full iCloud
+
+Only with a test account, because it fills its storage.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| 19 | Fill iCloud Drive with a large file until about 300 MB is free. **Mac:** import a copy of the 1 GB video under another name | **iCloud storage is full** (Úložiště na iCloudu je plné). The video stays on the Mac and cannot be removed from there |
+| 20 | While it is full: rename a photo on the Mac. Then delete permanently another photo | Note whether each of the two reaches the iPhone. The answer decides how the app treats a full storage |
+| 21 | Delete the large file from iCloud Drive, also from its Recently Deleted, and choose **Try Again** (Zkusit znovu) | The upload continues. Note how long after freeing the space it began |
+
+## Vault removed from iCloud and another account
+
+Only with a test account. Step 22 deletes the vault from iCloud, so start only after all the other steps, when both videos and the PDF are whole on the Mac.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| 22 | In the system settings of the Mac delete the data of SealedSeal from iCloud. Wait a minute with both apps open | Both say **Removed from iCloud** (Odstraněno z iCloudu). No file disappeared and nothing is uploaded |
+| 23 | **Mac:** in the settings of the sync choose **Upload Again** (Nahrát znovu) and confirm. Wait until it is **Synchronized**, then unlock the iPhone | The iPhone does not ask and synchronizes too. Files that were whole on neither device are listed as missing |
+| 24 | **iPhone:** open the PDF. **Mac:** remove one of the videos from the device and open it again | Both open |
+| 25 | With a second test account: sign the Mac in to it and start the app | **Another Apple Account** (Jiný účet Apple). Nothing is uploaded and no video can be removed from the device |
+| 26 | Choose **Use This Account Instead** (Použít tento účet), read the text and cancel. Sign in to the original account again | **Synchronized** again, without a new upload of the videos |
+
+## At the end
+
+- Delete the made-up files permanently on one device and check that they are gone from the other one.
+- Send the notes and the version of the app. Before you share a screenshot, check that it shows no e-mail address and no recovery key.
+
+**Not tested here:** a real move of the vault to another account and the trash that empties itself after 30 days.

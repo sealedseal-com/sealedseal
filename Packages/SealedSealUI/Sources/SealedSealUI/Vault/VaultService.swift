@@ -43,6 +43,19 @@ public protocol VaultService: Sendable {
     /// When the account already has another vault, nothing is sent and `syncStates` says so. Does nothing for a vault that
     /// is already synchronized.
     func startSync() async throws
+    /// The decision about a vault in the state `SyncState.Pause.removedFromCloud`; does nothing in another one. With
+    /// `uploadAgain` what is on this device is sent again and the other devices with the vault add what they have, without
+    /// a question. Otherwise the vault is not synchronized any more. Nothing is removed from this device.
+    func resolveRemovedVault(uploadAgain: Bool) async throws
+    /// The decision to use the account that is signed in now, in the state `SyncState.Pause.otherAccount`; does nothing in
+    /// another one. The vault leaves its account, where it stays, and is uploaded from this device again. Throws
+    /// `.cloudVaultExists` when there already is a vault. Tell the user `incompleteFileCount` first.
+    func useCurrentAccount() async throws
+    /// The files whose content is neither in iCloud nor complete on this device, sorted by name and without the trash.
+    func itemsWithMissingContent() async throws -> [CatalogEntry]
+    /// The number of files that are not complete on this device, although iCloud or another device may have the rest.
+    /// Without `itemsWithMissingContent` and the trash.
+    func incompleteFileCount() async throws -> Int
     /// Synchronizes now and waits for it. A full storage of iCloud is tried again too. Does nothing for a vault that is
     /// not synchronized.
     func syncNow() async throws

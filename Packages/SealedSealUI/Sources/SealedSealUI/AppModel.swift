@@ -188,6 +188,21 @@ public final class AppModel {
         return false
     }
 
+    struct SyncSettingsID: Equatable {
+        let isUnlocked: Bool
+        let revision: Int?
+        let pause: SyncState.Pause?
+        let isIdle: Bool
+    }
+
+    /// Changes with what `SyncModel.refresh` reads for the settings, but not with every step of a transfer.
+    var syncSettingsID: SyncSettingsID {
+        let revision: Int? = if case .unlocked(let browser) = phase { browser.revision } else { nil }
+        return SyncSettingsID(
+            isUnlocked: sync.isUnlocked, revision: revision, pause: sync.state.pause,
+            isIdle: sync.state.phase == .idle)
+    }
+
     func openSettings() {
         guard case .unlocked = phase, viewer == nil else { return }
         isShowingSettings = true

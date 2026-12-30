@@ -73,8 +73,8 @@ private struct StatusSummary {
         totalChunks += layout.chunkCount
         let isComplete = chunkCount >= layout.chunkCount
         if let content, !content.isUploaded {
-            // Nothing can complete it, so not even a part is only `.partial`.
-            guard isComplete else { return isMissing = true }
+            // Nothing can complete it, so not even a part is only `.partial`. Unless iCloud has the rest.
+            guard isComplete || content.isChecked else { return isMissing = true }
             uploads.add(content.confirmedBytes, running: transfer.running, of: layout)
             if transfer.running == nil { isWaiting = true } else { isUploading = true }
         } else if !isComplete {
@@ -136,7 +136,40 @@ extension VaultStore {
                 content, chunkCount: chunkCount, layout: layout, cloudContent: unfinished?[file.recordName],
                 transfer: (transfers[id], queued.contains(.text(id.hex))))
         }
-        return ItemStatus(state: summary.state(isSynchronized: try Self.isSynchronized(database)), pin: pin)
+        // What was removed from iCloud waits for the user, not for an upload.
+        let isSynchronized = try Self.isSynchronized(database) && Self.lossState(in: database) != .lost
+        return ItemStatus(state: summary.state(isSynchronized: isSynchronized), pin: pin)
+    }
+
+    /// The files whose status is `missing`, by name. Without those in the trash.
+    public func itemsWithMissingContent() throws -> [CatalogEntry] {
+        try incompleteFiles().filter(\.isMissing).map(\.entry).sorted { $0.name < $1.name }
+    }
+
+    /// The number of files that are not complete on this device, although iCloud or another device has or may yet
+    /// upload the rest. Without `itemsWithMissingContent` and those in the trash.
+    public func incompleteFileCount() throws -> Int {
+        try incompleteFiles().count { !$0.isMissing }
+    }
+
+    /// Only by the database, not by the disk.
+    private func incompleteFiles() throws -> [(entry: CatalogEntry, isMissing: Bool)] {
+        let catalog = try catalog()
+        let database = try openDatabase()
+        let files = catalog.all.filter { $0.entry.kind != .folder && !catalog.isInTrash($0.entry.id) }
+        let contents = try Self.localContents(in: database)
+        let contentByID = Dictionary(uniqueKeysWithValues: contents.map { ($0.id, $0) })
+        let unfinished = try Self.unfinishedInCloud(files, in: database)
+        return files.compactMap { file in
+            let content = contentByID[file.entry.id]
+            let chunkCount = content?.chunkCount ?? 0
+            guard let layout = file.entry.layout, chunkCount < layout.chunkCount else { return nil }
+            var summary = StatusSummary()
+            summary.add(
+                content, chunkCount: chunkCount, layout: layout, cloudContent: unfinished[file.recordName],
+                transfer: (nil, false))
+            return (file.entry, summary.state(isSynchronized: true) == .missing)
+        }
     }
 
     /// How many chunks of a file are on this device and how many it has. A folder is `StorageError.itemNotFound`.

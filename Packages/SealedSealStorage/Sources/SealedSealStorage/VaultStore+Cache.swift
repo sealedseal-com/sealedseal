@@ -77,7 +77,10 @@ extension VaultStore {
             if !isFolder, let content = contents.first {
                 // Undoes also the removal of the pin.
                 guard content.isUploaded else { throw StorageError.notInCloudYet(files: 1) }
-                guard content.isChecked else { throw StorageError.cloudNotChecked }
+                guard content.isChecked else {
+                    refusedReleases.insert(id)
+                    throw StorageError.cloudNotChecked
+                }
             }
             guard !configuration.keepEverythingLocal else { return [] }
 

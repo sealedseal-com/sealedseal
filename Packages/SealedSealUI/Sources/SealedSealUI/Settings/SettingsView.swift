@@ -62,7 +62,7 @@ public struct SettingsView: View {
                 }
             }
         }
-        .task(id: model.sync.isUnlocked) { await model.sync.refresh() }
+        .task(id: model.syncSettingsID) { await model.sync.refresh() }
         .font(Theme.Fonts.body)
         .foregroundStyle(Theme.Colors.textPrimary)
         .padding(28)

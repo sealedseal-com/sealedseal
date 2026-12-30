@@ -57,6 +57,8 @@ public actor VaultStore {
     var unreadableRecords: Set<String>
     /// Changes applied by an `applyInbox` that then failed.
     var unreportedChanges = CatalogChanges()
+    /// Files the user wanted to release before they were checked, which are then checked first.
+    var refusedReleases: Set<FileID> = []
     private var database: Database?
     private var key: VaultKey?
 

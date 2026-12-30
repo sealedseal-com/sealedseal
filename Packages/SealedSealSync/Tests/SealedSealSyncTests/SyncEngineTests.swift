@@ -29,7 +29,9 @@ struct SyncEngineTests {
         let calls = await cloud.calls
         #expect(
             calls.map(\.operation) == [
-                .accountID, .zoneIDs, .createZones, .zoneIDs, .record, .changes, .changes, .record, .save, .save,
+                .accountID, .zoneIDs, .createZones, .zoneIDs, .record, .changes, .changes, .record, .save, .accountID,
+                .save,
+                .accountID,
             ])
         // The catalog is first, and in it the header, without which no device could join.
         #expect(calls.compactMap(\.zone) == [.catalog, .catalog, .thumbnails, .catalog, .catalog, .catalog])

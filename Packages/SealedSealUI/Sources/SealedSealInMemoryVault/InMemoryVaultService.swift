@@ -22,11 +22,11 @@ public actor InMemoryVaultService: VaultService {
     var isUnlocked = false
     /// Grows with every lock, so that readers and imports from before it stay closed.
     private var session = 0
-    private var entries: [FileID: CatalogEntry] = [:]
+    var entries: [FileID: CatalogEntry] = [:]
     private var contents: [FileID: Data] = [:]
     private var thumbnails: [FileID: Data] = [:]
     private var damagedChunks: [FileID: Set<Int>] = [:]
-    private var states: [FileID: ItemState] = [:]
+    var states: [FileID: ItemState] = [:]
     /// How many first chunks of a file that is not whole are on the device.
     private var localChunks: [FileID: Int] = [:]
     private var pins: Set<FileID> = []
@@ -452,7 +452,7 @@ public actor InMemoryVaultService: VaultService {
         guard !isInTrash(id) else { throw VaultError.itemNotFound }
     }
 
-    private func isInTrash(_ id: FileID) -> Bool {
+    func isInTrash(_ id: FileID) -> Bool {
         guard let entry = entries[id] else { return true }
         return entry.trashedAt != nil || ancestors(of: id).contains { $0.trashedAt != nil }
     }

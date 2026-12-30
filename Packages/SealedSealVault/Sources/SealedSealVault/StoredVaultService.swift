@@ -525,6 +525,37 @@ extension StoredVaultService {
         await connect()
     }
 
+    public func resolveRemovedVault(uploadAgain: Bool) async throws {
+        let store = try openStore()
+        guard let engine else { return }
+        if uploadAgain { return try await mappingErrors { try await engine.uploadAgain() } }
+        guard try await mappingErrors({ try await engine.leaveCloud() }) else { return }
+        self.engine = nil
+        syncStatus.turnOff()
+        // From here on it is a vault that is only on this device, whatever happens; the next unlock applies the same.
+        try? await store.setConfiguration(currentConfiguration())
+        _ = try? await store.applyInbox()
+        _ = try? await store.removeExpiredTrash()
+    }
+
+    public func useCurrentAccount() async throws {
+        _ = try openStore()
+        guard let engine else { return }
+        guard try await mappingErrors({ try await engine.useCurrentAccount() }) else {
+            throw VaultError.cloudVaultExists
+        }
+    }
+
+    public func itemsWithMissingContent() async throws -> [CatalogEntry] {
+        let store = try openStore()
+        return try await mappingErrors { try await store.itemsWithMissingContent() }
+    }
+
+    public func incompleteFileCount() async throws -> Int {
+        let store = try openStore()
+        return try await mappingErrors { try await store.incompleteFileCount() }
+    }
+
     /// Hands the open vault to the engine, which is made at the first use, and starts a cycle. Does nothing for a vault
     /// that is not synchronized.
     private func connect() async {

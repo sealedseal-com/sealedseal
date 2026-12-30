@@ -126,6 +126,52 @@ private struct Devices {
         #expect(try await phone.vault.chunkCounts(of: file) == (0, 1))
     }
 
+    // MARK: Before the only copy may be released
+
+    /// The uploads go on for hours between two checks of the account, and the other one has zones of the same names.
+    @Test func chunkSentToOtherAccountIsNotConfirmed() async throws {
+        let mac = try await Device("Mac", vaults, cloud)
+        await mac.sync()
+        try await cloud.device(account: "other").createZones(Set(CloudZone.allCases))
+        let file = try await mac.importFile("a.mov", chunks: 12, vaults).id
+        await cloud.setBeforeCall { call in
+            if call.operation == .saveChunk, call.names[0].hasSuffix("-8") { mac.cloud.signIn(to: "other") }
+        }
+        await mac.sync()
+        #expect(try await mac.state.pause == .otherAccount)
+        #expect(await !cloud.records(in: .chunks, account: "other").isEmpty)
+        await cloud.setBeforeCall(nil)
+
+        mac.cloud.signIn(to: FakeCloud.defaultAccount)
+        await mac.sync()
+        #expect(await cloud.contents().values.first == 1)
+        #expect(await cloud.records(in: .chunks).count == 12)
+        try await mac.vault.release(file)
+        try await mac.engine.requestChunks(Array(0..<12), of: file, priority: .opened)
+    }
+
+    /// Whatever the reason: what the server does not have when the file is to be completed is sent again, but not in a
+    /// loop without an end when it says the same afterwards.
+    @Test func missingChunkIsFoundBeforeCompletion() async throws {
+        let mac = try await Device("Mac", vaults, cloud)
+        let file = try await mac.importFile("a.mov", chunks: 5, vaults).id
+        await cloud.setBeforeCall { [cloud] call in
+            guard call.operation == .existing else { return }
+            try? await cloud.device().delete(["\(file.hex)-3"], in: .chunks)
+        }
+        await mac.sync()
+        #expect(await cloud.contents().values.first == 0)
+        #expect(await cloud.sentChunks().count == 6)
+        await #expect(throws: StorageError.notInCloudYet(files: 1)) { try await mac.vault.release(file) }
+
+        await cloud.setBeforeCall(nil)
+        await mac.sync()
+        await mac.sync()
+        #expect(await cloud.contents().values.first == 1)
+        #expect(await cloud.records(in: .chunks).count == 5)
+        try await mac.vault.release(file)
+    }
+
     // MARK: The status of files
 
     private func state(of id: FileID, on device: Device) async throws -> ItemState {
@@ -173,8 +219,15 @@ private struct Devices {
         let mac = try await Device("Mac", vaults, cloud, retry: retry)
         await mac.sync()
         let file = try await mac.importFile("a.mov", chunks: 10, vaults).id
+        let gate = Gate()
+        // The first six go together. None returns, and so no other one starts, before the connection is lost.
         await cloud.setAfterCall { [cloud] call in
-            if call.operation == .saveChunk, await cloud.sentChunks().count == 6 { mac.cloud.setOffline(true) }
+            guard call.operation == .saveChunk else { return }
+            if await cloud.sentChunks().count == 6 {
+                mac.cloud.setOffline(true)
+                gate.open()
+            }
+            await gate.wait()
         }
         await mac.engine.syncNow()
         while try await mac.state.pause != .offline { await Task.yield() }

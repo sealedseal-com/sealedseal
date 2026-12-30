@@ -74,6 +74,7 @@ extension SyncEngine {
                 batchLimits[zone] = batch.count / 2
             }
         }
+        if !names.isEmpty { try await checkAccountCounts() }
     }
 
     private func unlessLocked(_ work: () async throws -> Void) async throws {

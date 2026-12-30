@@ -125,7 +125,9 @@ private actor FakeTarget: SyncTarget {
         return engine
     }
 
-    private func cycles() async -> Int { await cloud.calls.filter { $0.operation == .accountID }.count }
+    private func cycles() async -> Int {
+        await cloud.calls.filter { $0.operation == .changes && $0.zone == .catalog }.count
+    }
 
     // MARK: Events
 

@@ -1,11 +1,11 @@
 import Foundation
 import SealedSealCore
 import SealedSealFakeCloud
-import SealedSealSync
 import Synchronization
 import Testing
 
 @testable import SealedSealStorage
+@testable import SealedSealSync
 
 /// Every image gets the same made-up thumbnail; other files get none.
 private struct FixedThumbnail: ThumbnailRendering {
@@ -120,6 +120,16 @@ struct Device: Sendable {
         get async throws {
             var states = engine.states.makeAsyncIterator()
             return try #require(await states.next())
+        }
+    }
+
+    /// Nothing is left to do and nothing is wrong. How many thumbnails have arrived does not matter.
+    var isSettled: Bool {
+        get async throws {
+            var expected = SyncState()
+            let state = try await state
+            expected.thumbnailVersion = state.thumbnailVersion
+            return state == expected
         }
     }
 }

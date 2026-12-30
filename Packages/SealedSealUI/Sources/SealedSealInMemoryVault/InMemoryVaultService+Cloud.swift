@@ -36,6 +36,49 @@ extension InMemoryVaultService {
         startSyncing()
     }
 
+    /// Files with content on this device then wait for the upload, or are only here.
+    public func resolveRemovedVault(uploadAgain: Bool) throws {
+        try checkUnlocked()
+        try failIfAsked(.cloud)
+        guard syncing.withLock({ $0.state.pause }) == .removedFromCloud else { return }
+        guard uploadAgain else {
+            isInCloud = false
+            return setSyncState(SyncState())
+        }
+        for (id, state) in states where state == .onlyOnThisDevice { states[id] = .waitingForUpload }
+        endPause()
+    }
+
+    public func useCurrentAccount() throws {
+        try checkUnlocked()
+        try failIfAsked(.cloud)
+        guard syncing.withLock({ $0.state.pause }) == .otherAccount else { return }
+        guard cloudState != .found else { throw VaultError.cloudVaultExists }
+        endPause()
+    }
+
+    public func itemsWithMissingContent() throws -> [CatalogEntry] {
+        try checkUnlocked()
+        return entries.values.filter { states[$0.id] == .missing && !isInTrash($0.id) }.sorted { $0.name < $1.name }
+    }
+
+    public func incompleteFileCount() throws -> Int {
+        try checkUnlocked()
+        return entries.keys.count { id in
+            guard !isInTrash(id) else { return false }
+            return switch states[id] {
+            case .notUploadedYet, .downloading, .partial, .inCloudOnly: true
+            default: false
+            }
+        }
+    }
+
+    private func endPause() {
+        var state = syncing.withLock { $0.state }
+        state.pause = nil
+        setSyncState(state)
+    }
+
     public func syncNow() throws {
         try checkUnlocked()
         syncCount += 1

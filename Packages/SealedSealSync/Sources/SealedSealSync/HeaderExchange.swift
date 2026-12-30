@@ -89,6 +89,8 @@ extension SyncEngine {
                     throw error
                 }
                 isProbing = false
+                // For the user the account was compared just before.
+                if repeats { try await checkAccountCounts() }
                 if try await store.takeCloudHeader(header, seen: seen) == .done { return }
             }
         }
