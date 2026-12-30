@@ -103,6 +103,8 @@ import Testing
         try #require(chunks[name]).sealed.write(to: files[0])
         try #require(chunks["\(phone.id.hex)-1"]).sealed.write(to: files[1])
         try await phone.cloud.saveChunk(files[1], name: name) { _ in }
+        // Before anything is read, because a wrong chunk puts the whole file in the queue.
+        try await phone.cloud.delete(["\(phone.id.hex)-2"], in: .chunks)
         // The right one is back after the first download.
         let device = phone.cloud
         let isForged = Mutex(true)
@@ -118,7 +120,6 @@ import Testing
         await phone.engine.stop()
 
         await cloud.setAfterCall(nil)
-        try await phone.cloud.delete(["\(phone.id.hex)-2"], in: .chunks)
         let reader = try await phone.reader()
         await #expect(throws: VaultError.contentDamaged(chunk: 2)) {
             try await reader.read((8 << 20)..<(8 << 20) + 1)
