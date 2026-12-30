@@ -39,6 +39,7 @@ extension VaultError {
         case .vaultAlreadyExists: .vaultAlreadyExists
         // The key came from the header of this vault, so the header and the catalog do not belong together.
         case .wrongVaultKey: .vaultDamaged
+        case .headerIsSynchronized: .keysCannotChangeYet
         case .closed: .locked
         case .newerDatabase: .newerVersion
         case .database(let code): .storage(code: code)

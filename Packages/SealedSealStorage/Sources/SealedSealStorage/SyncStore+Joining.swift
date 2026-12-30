@@ -26,6 +26,16 @@ extension SyncStore {
         }
     }
 
+    /// To be called when the account turns out to have another vault. Unless this one was already accepted there, it goes
+    /// back to the state before its first cycle and drops what it received of the other one.
+    public func rejectFirstSync() throws {
+        try database.transaction {
+            guard try !database.rows("SELECT 1 FROM outbox WHERE kind = 'header'").isEmpty else { return }
+            try database.run("DELETE FROM meta WHERE key LIKE 'zone.%' OR key LIKE 'token.%'")
+            try database.run("DELETE FROM inbox")
+        }
+    }
+
     public func vaultID() throws -> UUID? { try VaultStore.header(in: database)?.vaultID }
 }
 
@@ -37,6 +47,11 @@ extension VaultStore {
         let database = try openDatabase(at: root)
         defer { database.close() }
         return try !database.rows("SELECT 1 FROM meta WHERE key = 'account'").isEmpty
+    }
+
+    /// An account alone is not enough: it may have another vault. From the first cycle on the header may be there.
+    static func isHeaderSynchronized(in database: Database) throws -> Bool {
+        try !database.rows("SELECT 1 FROM meta WHERE key = ? OR key LIKE 'zone.%'", [.text(joiningKey)]).isEmpty
     }
 
     static func joiningState(in database: Database) throws -> JoiningState? {

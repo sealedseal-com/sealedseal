@@ -211,6 +211,13 @@ private struct UploadedVault {
         await phone.waitForState { $0.pause == .otherVault }
         #expect(await cloud.records(in: .catalog) == before)
         #expect(try await phone.names() == ["Mine"])
+
+        // It was not accepted, so its keys belong only to this device.
+        try await phone.service.changePassword(from: password, to: newPassword)
+        let key = try await phone.service.replaceRecoveryKey(password: newPassword)
+        await phone.service.lock()
+        try await phone.service.unlock(recoveryKey: key, newPassword: password)
+        #expect(await cloud.records(in: .catalog) == before)
     }
 
     @Test func fullStorageIsTriedAgainAtOnce() async throws {

@@ -115,7 +115,6 @@ public actor StoredVaultService: VaultService {
         let (opened, newHeader) = try mappingErrors {
             guard let header = try storedHeader() else { throw VaultError.vaultNotFound }
             let vaultKey = try Self.vaultKey(of: header, recoveryKey: recoveryKey)
-            try checkKeysCanChange()
             let newHeader = try header.changingPassword(to: newPassword, vaultKey: vaultKey, hasher: hasher)
             // The catalog must open before the password changes, so a failure leaves the old password valid.
             return (
@@ -221,9 +220,6 @@ public actor StoredVaultService: VaultService {
         _ = try openStore()
         guard let cloud else { throw VaultError.noCloudAccount }
         let account = try await mappingErrors { try await cloud.accountID() }
-        // A change of the keys that is running must not end after the vault belongs to the account.
-        await beginHeaderChange()
-        defer { endHeaderChange() }
         if try mappingErrors({ try !VaultStore.isSynchronized(at: root) }) {
             let syncStore = try mappingErrors { try SyncStore(root: root) }
             try await mappingErrors { try await syncStore.bindAccount(account) }
@@ -282,18 +278,11 @@ public actor StoredVaultService: VaultService {
         let store = try openStore()
         let (newHeader, result) = try mappingErrors {
             guard let header = try storedHeader() else { throw VaultError.vaultNotFound }
-            let vaultKey = try header.unlock(password: password, hasher: hasher)
-            try checkKeysCanChange()
-            return try change(header, vaultKey)
+            return try change(header, try header.unlock(password: password, hasher: hasher))
         }
         // A lock may come during the `await`: the store then either has the new header, or refuses it as closed.
         try await mappingErrors { try await store.replaceHeader(newHeader) }
         return result
-    }
-
-    /// The change would stay on this device and the next one from iCloud would undo it.
-    private func checkKeysCanChange() throws {
-        guard try !VaultStore.isSynchronized(at: root) else { throw VaultError.keysCannotChangeYet }
     }
 
     private func beginHeaderChange() async {
