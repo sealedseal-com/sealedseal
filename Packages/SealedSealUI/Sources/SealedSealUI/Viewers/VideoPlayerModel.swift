@@ -18,21 +18,30 @@ final class VideoPlayerModel {
 
     private(set) var isReady = false
     /// Also while the player waits for data.
-    private(set) var isPlaying = false
+    private(set) var isPlaying = false { didSet { controls.isPlaying = isPlaying } }
     /// Whether the video really moves on.
     private(set) var isRunning = false
-    private(set) var isDamaged = false
+    private(set) var isDamaged = false { didSet { if isDamaged, !oldValue { controls.show() } } }
     /// The player gave up although nothing is wrong with the file, for example because the Mac plays no sound now.
     /// The video stays open at its place and `togglePlayback()` tries again, also when it has never been ready.
-    private(set) var isStuck = false
+    private(set) var isStuck = false { didSet { if isStuck { controls.show() } } }
     /// Seconds; during a seek already the target.
     private(set) var time = 0.0
     private(set) var duration = 0.0
     var volume: Float = 1 {
         didSet { player.volume = volume }
     }
+    /// On iPhone and iPad, where the volume belongs to the system.
+    var isMuted = false {
+        didSet { player.isMuted = isMuted }
+    }
+    let controls: FullScreenControls
 
     @ObservationIgnored let player: AVPlayer
+    @ObservationIgnored private let session: (any PlaybackSession)?
+    @ObservationIgnored private let isSharing: @MainActor () -> Bool
+    /// From the first start until the content is covered or closed.
+    @ObservationIgnored private var usesSession = false
     @ObservationIgnored private let loader: VideoLoader
     @ObservationIgnored private let onFailure: @MainActor (any Error) -> Void
     @ObservationIgnored private let layout: ChunkLayout?
@@ -64,12 +73,18 @@ final class VideoPlayerModel {
     /// `onFailure` gets an error of the vault, `ViewerProblem.unreadable` when the content cannot be decoded, or
     /// `ViewerProblem.notPlayable` when the player refuses the video for another reason. It may be called more than
     /// once. Damage is a failure only when nothing of the video can be played.
+    /// `isSharing` is asked right before every start, because the sound may begin to go elsewhere only then. When it
+    /// returns `true`, the video does not start; it may already be closed by the lock.
     init(
-        reader: any ContentReader, player: AVPlayer = AVPlayer(),
+        reader: any ContentReader, player: AVPlayer = AVPlayer(), session: (any PlaybackSession)? = nil,
+        controls: FullScreenControls = FullScreenControls(), isSharing: @escaping @MainActor () -> Bool = { false },
         makeItem: @escaping @MainActor (AVAsset) -> AVPlayerItem = { AVPlayerItem(asset: $0) },
         onFailure: @escaping @MainActor (any Error) -> Void
     ) {
         self.player = player
+        self.session = session
+        self.controls = controls
+        self.isSharing = isSharing
         self.makeItem = makeItem
         self.onFailure = onFailure
         layout = reader.entry.layout
@@ -99,6 +114,8 @@ final class VideoPlayerModel {
             }
         }
         damage.onChunk = { [weak self] in self?.chunkIsDamaged($0) }
+        // The system pauses the player too, but it could also continue by itself.
+        session?.onInterruption = { [weak self] in self?.pause() }
         openItem()
     }
 
@@ -157,6 +174,19 @@ final class VideoPlayerModel {
         isPlaying = false
         isRunning = false
         isStuck = false
+        releaseSession()
+    }
+
+    /// Stops playback and lets other apps use the sound, when the content is covered.
+    func suspend() {
+        pause()
+        releaseSession()
+    }
+
+    private func releaseSession() {
+        guard usesSession else { return }
+        usesSession = false
+        session?.deactivate()
     }
 
     func pause() {
@@ -180,7 +210,17 @@ final class VideoPlayerModel {
     private func play() {
         lateContent?.cancel()
         lateContent = nil
+        startedAt = nil
+        if let session {
+            usesSession = true
+            do { try session.activate() } catch {
+                // For example during a call. It says nothing about the file.
+                isStuck = true
+                return
+            }
+        }
         isStuck = false
+        guard !isSharing() else { return }
         startedAt = player.currentTime().seconds
         player.play()
     }

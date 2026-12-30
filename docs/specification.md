@@ -211,6 +211,7 @@ The vault locks itself according to its settings and does not unlock while the d
 
 - As soon as the app stops being active, an opaque cover hides the content of its window. This applies on iPhone, iPad and Mac, even when a lock delay is set.
 - Covering the content pauses a video, picture and sound, also in full screen. After the return it stays paused at the same place until the user continues.
+- On iPhone and iPad a video is heard also in silent mode. The app takes over the sound only when the user starts a video, and lets other apps continue once the video is closed or covered or the vault locks. After an interruption (a call, Siri) the video stays paused until the user continues.
 - On Mac sheets, alerts, panels and menus are hidden while the app is not active, including those that appear only then; they show again when the app becomes active.
 - On iPhone and iPad the content is therefore not visible in the app switcher, and on Mac not when switching to another app.
 
@@ -218,6 +219,7 @@ The vault locks itself according to its settings and does not unlock while the d
 
 - While the screen is being mirrored or recorded, or the device's audio is routed to AirPlay (HomePod, Apple TV), the app does not unlock.
 - Instead of content it shows a warning, "Careful, you are sharing your screen" or "Careful, audio is going to another device", with the target's name when the system provides it.
+- A video checks the target of the sound right before it starts, because it may change only then.
 - If sharing starts while the vault is unlocked, the app locks immediately, stops playback and shows the same warning.
 - The vault can be unlocked only after sharing ends. The app does not turn sharing off or reroute it by itself.
 - The video player has external playback of the picture turned off, and the app has no AirPlay button.
@@ -243,7 +245,9 @@ A modern, minimalist interface with the emphasis on Mac, where there is room for
 
 - The full-screen player matters most on iPhone and iPad.
 - Video in the player runs edge to edge and up to the toolbar, with no frame.
-- The protection status is always visible: where a file is stored, that it is decrypted only in memory, that picture and sound stay on the device. It never covers the content: an open file has it in the header, a full-screen video among the controls that hide.
+- Full screen on iPhone and iPad starts with the video alone. A tap shows the controls over the picture and another tap hides them; the size of the video never changes with them. During playback they hide by themselves after 3 seconds without a touch, but not while a slider is held or with VoiceOver on. The volume is the one of the system.
+- Outside full screen the header and the controls of a video have one row each on an iPhone in landscape.
+- An open file shows in the header where it is stored. It never covers the content, and a full-screen video does not show it.
 - Unlocking must be fast (biometrics) so that strict locking is not a nuisance.
 - Messages are clear and say what the user should do (storage full, unsupported type, sharing active).
 

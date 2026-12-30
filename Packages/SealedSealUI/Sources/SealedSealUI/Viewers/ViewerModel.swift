@@ -19,7 +19,10 @@ public final class ViewerModel {
     public private(set) var entry: CatalogEntry
     private(set) var content = Content.loading
     var zoom = PhotoZoom()
-    var isFullScreen = false
+    /// Always starts with the video alone.
+    var isFullScreen = false {
+        didSet { if case .video(let video) = content { video.controls.hide() } }
+    }
     /// `nil` until it is known and in a vault that does not synchronize.
     private(set) var status: ItemStatus?
     private(set) var keepSwitch: KeepSwitch?
@@ -32,6 +35,8 @@ public final class ViewerModel {
     @ObservationIgnored private let onClose: () -> Void
     @ObservationIgnored private let onLocked: () -> Void
     @ObservationIgnored private let onDeleted: () -> Void
+    @ObservationIgnored private let isSharing: @MainActor () -> Bool
+    @ObservationIgnored private let playbackSession: (any PlaybackSession)?
     @ObservationIgnored private var loading: Task<DecodedContent, any Error>?
     @ObservationIgnored private var loadNumber = 0
 
@@ -42,9 +47,12 @@ public final class ViewerModel {
     ///   - onClose: The user leaves the viewer or its view disappears; the content is already released.
     ///   - onLocked: The vault turned out to be locked; the content is already released.
     ///   - onDeleted: The file is no longer in the vault; the content is already released.
-    public init(
+    ///   - isSharing: Whether the picture or sound leaves the device right now; asked before a video starts.
+    init(
         service: any VaultService, entry: CatalogEntry, folderItems: [CatalogEntry], folderName: String?,
-        onClose: @escaping () -> Void, onLocked: @escaping () -> Void, onDeleted: @escaping () -> Void = {}
+        onClose: @escaping () -> Void, onLocked: @escaping () -> Void, onDeleted: @escaping () -> Void = {},
+        isSharing: @escaping @MainActor () -> Bool = { false },
+        playbackSession: (any PlaybackSession)? = PlaybackSessions.system()
     ) {
         self.service = service
         self.entry = entry
@@ -52,6 +60,8 @@ public final class ViewerModel {
         self.onClose = onClose
         self.onLocked = onLocked
         self.onDeleted = onDeleted
+        self.isSharing = isSharing
+        self.playbackSession = playbackSession
         photos = entry.kind == .photo ? folderItems.filter { $0.kind == .photo } : []
     }
 
@@ -75,7 +85,7 @@ public final class ViewerModel {
         case .success(.text(let text)): content = .text(text)
         case .success(.video(let reader)):
             content = .video(
-                VideoPlayerModel(reader: reader) { [weak self] error in
+                VideoPlayerModel(reader: reader, session: playbackSession, isSharing: isSharing) { [weak self] error in
                     guard let self, number == self.loadNumber else { return }
                     self.fail(error)
                 })
@@ -138,9 +148,9 @@ public final class ViewerModel {
         if case .video(let video) = content { video.isRunning } else { false }
     }
 
-    /// Stops a video; the content stays open.
+    /// Stops a video when the content is covered; it stays open.
     func pause() {
-        if case .video(let video) = content { video.pause() }
+        if case .video(let video) = content { video.suspend() }
     }
 
     /// Releases the decrypted content for good.
