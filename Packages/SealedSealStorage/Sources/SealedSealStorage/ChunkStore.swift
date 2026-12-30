@@ -166,6 +166,22 @@ struct ChunkStore: Sendable {
         staging.unlock()
     }
 
+    /// Removes the staging directories nobody holds that were last changed before `date`. Without a database this keeps a
+    /// directory that another process has just created and not locked yet.
+    func removeStaging(before date: Date) throws {
+        for name in try names(in: staging) {
+            let directory = staging.appending(path: name)
+            var info = stat()
+            guard lstat(directory.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR,
+                Date(timeIntervalSince1970: TimeInterval(info.st_mtimespec.tv_sec)) < date
+            else { continue }
+            do {
+                guard let area = try StagingArea(locking: directory) else { continue }
+                discard(area)
+            } catch StorageError.io(errno: ENOENT) {}
+        }
+    }
+
     /// Removes what an interrupted import, release or deletion left behind: every chunk that is not in `known` and
     /// every staging directory nobody holds.
     func removeLeftovers(known: [FileID: Set<Int>]) throws {

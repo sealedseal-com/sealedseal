@@ -284,6 +284,8 @@ private final class LockCheckingFileSystem: FileSystem {
     func sync(_ file: URL) throws { try base.sync(file) }
     func flush(_ directory: URL) throws { try base.flush(directory) }
     func move(_ source: URL, to target: URL) throws { try base.move(source, to: target) }
+    func clone(_ file: URL, to target: URL) throws -> Bool { try base.clone(file, to: target) }
+    func copy(_ file: URL, to target: URL) throws { try base.copy(file, to: target) }
     func read(_ url: URL) throws -> Data { try base.read(url) }
     func names(in directory: URL) throws -> [String] { try base.names(in: directory) }
     func availableCapacity(at url: URL) throws -> Int64 { try base.availableCapacity(at: url) }
