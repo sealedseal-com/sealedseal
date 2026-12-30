@@ -206,7 +206,7 @@ import UniformTypeIdentifiers
 
     private struct CoverFollowing: ViewModifier {
         let model: AppModel
-        func body(content: Content) -> some View { content.modifier(PrivacyCover(isCovered: model.isCovered)) }
+        func body(content: Content) -> some View { content.modifier(PrivacyCover(model: model)) }
     }
 
     @Test func dragImageHasNoThumbnail() async throws {

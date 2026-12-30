@@ -31,6 +31,10 @@ public final class UnlockModel {
 
     var form: Form {
         guard isStatusKnown else { return .unknown }
+        return Self.form(for: biometrics, isPasswordChosen: isPasswordChosen)
+    }
+
+    static func form(for biometrics: BiometricStatus, isPasswordChosen: Bool) -> Form {
         guard biometrics.canUnlock, let method = biometrics.method else { return .password(alternative: nil) }
         return isPasswordChosen ? .password(alternative: method) : .biometrics(method)
     }

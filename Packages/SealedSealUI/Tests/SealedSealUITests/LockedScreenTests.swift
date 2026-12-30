@@ -226,11 +226,83 @@ import SwiftUI
         #expect(side(1000, width: 100) == 100)
     }
 
+    // MARK: Cover
+
+    /// The rows of the seal, which is alone at the left edge above the title.
+    private struct Seal: Equatable {
+        let top: Int
+        let pixels: [[UInt8]]
+    }
+
+    /// What the view draws in a window that does not exist.
+    private func seal(in view: some View, size: CGSize, isTouch: Bool) throws -> Seal {
+        let host = NSHostingView(
+            rootView: view.environment(\.isTouch, isTouch).environment(\.isNarrow, isTouch)
+                .environment(\.colorScheme, .dark).environment(\.locale, Locale(identifier: "cs"))
+                .frame(width: size.width, height: size.height))
+        host.appearance = NSAppearance(named: .darkAqua)
+        host.frame = CGRect(origin: .zero, size: size)
+        host.layoutSubtreeIfNeeded()
+        let bitmap = try #require(
+            NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height), bitsPerSample: 8,
+                samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0,
+                bitsPerPixel: 32))
+        bitmap.size = size
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        let data = try #require(bitmap.bitmapData)
+        let rows = (0..<bitmap.pixelsHigh).map { row in
+            Array(UnsafeBufferPointer(start: data + row * bitmap.bytesPerRow, count: bitmap.pixelsWide * 4))
+        }
+        let top = try #require(rows.firstIndex { $0 != rows[0] })
+        // Up to the empty space above the title.
+        return Seal(top: top, pixels: Array(rows[top...].prefix { $0 != rows[0] }))
+    }
+
+    /// The picture must not jump when the locked screen follows the cover.
+    @Test(arguments: [
+        BiometricStatus(method: .touchID, isReady: true, key: .on),
+        BiometricStatus(method: .faceID, isReady: true, key: .lost(.enrollmentChanged)), .unavailable,
+    ])
+    func sealStaysWhereCoverShowedIt(status: BiometricStatus) async throws {
+        let model = AppModel(service: service)
+        await model.start()
+        let first = try unlockModel(model)
+        first.password = password
+        await first.submit()
+        guard case .unlocked = model.phase else { throw WrongScreen() }
+        // Afterwards, because the password ends the loss of a key.
+        await service.setBiometrics(status)
+        await model.keys.refreshBiometrics()
+
+        let sizes = [(860.0, 720.0, false), (860, 420, false), (300, 640, true), (820, 1000, true)]
+        func covers() throws -> [Seal] {
+            try sizes.map { try seal(in: CoverView(model: model), size: CGSize(width: $0, height: $1), isTouch: $2) }
+        }
+        let open = try covers()
+        #expect(open[0].pixels.count > 130 && open[2].pixels.count > 130)
+        model.isCovered = true
+        await model.lock()
+        let unlock = try unlockModel(model)
+        try await wait { unlock.form != .unknown }
+        let locked = try sizes.map {
+            try seal(in: UnlockView(model: unlock), size: CGSize(width: $0, height: $1), isTouch: $2)
+        }
+        for (index, seal) in locked.enumerated() {
+            let places = try [open[index].top, covers()[index].top, seal.top]
+            #expect(Set(places).count == 1, "\(sizes[index]): \(places)")
+            #expect(try open[index] == seal && covers()[index] == seal, "\(sizes[index])")
+        }
+    }
+
     /// See `OffscreenRenderer` and `TouchRenderings`.
     @Test(.enabled(if: OffscreenRenderer.directory != nil)) func pictures() async throws {
         await setBiometrics()
         let model = try await lockedModel()
         let unlock = try unlockModel(model)
+        model.isCovered = true
+        try await render(model, "0-cover")
+        model.isCovered = false
         try await render(model, "1-touch-id")
         unlock.choosePassword()
         try await render(model, "2-password")

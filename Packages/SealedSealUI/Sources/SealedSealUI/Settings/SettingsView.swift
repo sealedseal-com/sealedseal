@@ -20,7 +20,7 @@ public struct SettingsView: View {
             .frame(width: 460)
             .fixedSize(horizontal: false, vertical: true)
             .background(Theme.Colors.background)
-            .modifier(PrivacyCover(isCovered: model.isCovered))
+            .modifier(PrivacyCover(model: model))
             .preferredColorScheme(.dark)
             .tint(Theme.Colors.accent)
     }
