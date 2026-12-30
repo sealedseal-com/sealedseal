@@ -5,13 +5,9 @@ import SwiftUI
 /// An open file: the way back, the content and the controls for its type.
 public struct ViewerView: View {
     @Bindable private var model: ViewerModel
-    @Environment(\.isNarrow) private var isNarrowWindow
     @Environment(\.isTouch) private var isTouch
+    @Environment(\.isNarrow) private var isNarrow
     @Environment(\.verticalSizeClass) private var heightClass
-
-    /// iPhone in landscape, where the content needs the height and the controls have the width.
-    private var isLow: Bool { isTouch && heightClass == .compact }
-    private var isNarrow: Bool { isNarrowWindow && !isLow }
 
     public init(model: ViewerModel) {
         self.model = model
@@ -31,8 +27,6 @@ public struct ViewerView: View {
                 }
             }
         }
-        .environment(\.isNarrow, isNarrow)
-        .dynamicTypeSize(...(isLow ? .xxLarge : .accessibility5))
         .font(Theme.Fonts.body)
         .foregroundStyle(Theme.Colors.textPrimary)
         .background(Theme.Colors.player)
@@ -57,16 +51,18 @@ public struct ViewerView: View {
         .onDisappear { model.leave() }
     }
 
+    /// iPhone in landscape, where every row takes a lot of the content.
+    private var isLow: Bool { isTouch && heightClass == .compact }
+
     @ViewBuilder private var header: some View {
         VStack(alignment: .leading, spacing: 4) {
             headerRow
-            if isNarrow {
-                MemoryLabel()
-                statusLabel.padding(.horizontal, 10)
-            }
+            if isNarrow, !isLow { statusLabel.padding(.horizontal, 10) }
         }
         .padding(.horizontal, isNarrow ? 8 : 20)
-        .padding(.vertical, 12)
+        .padding(.vertical, isLow ? 0 : isTouch ? 4 : 12)
+        // One row has to be enough also for large text.
+        .dynamicTypeSize(...(isLow ? DynamicTypeSize.accessibility1 : .accessibility5))
     }
 
     private var headerRow: some View {
@@ -93,10 +89,7 @@ public struct ViewerView: View {
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
             // At their full width, so that a long name is shortened first.
-            if !isNarrow {
-                statusLabel.fixedSize()
-                MemoryLabel().fixedSize()
-            }
+            if !isNarrow || isLow { statusLabel.fixedSize().padding(.trailing, isNarrow ? 8 : 0) }
             if let keepSwitch = model.keepSwitch { keepMenu(keepSwitch) }
         }
     }
@@ -174,20 +167,6 @@ struct ProblemMessage: View {
     }
 }
 
-/// The only protection label that is always true here: nothing is known about where the picture or sound goes.
-/// It never lies over the content: it is in the header, in full screen among the controls that hide.
-struct MemoryLabel: View {
-    var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "lock").foregroundStyle(Theme.Colors.accent)
-            Text(.viewers("Decrypted only in memory"))
-        }
-        .font(Theme.Fonts.caption)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-    }
-}
-
 /// What is known about the file.
 private struct FileInfo: View {
     let entry: CatalogEntry
@@ -211,8 +190,13 @@ private struct FileInfo: View {
 struct ControlBar<Controls: View>: View {
     let entry: CatalogEntry
     @ViewBuilder let controls: Controls
-    @Environment(\.isNarrow) private var isNarrow
+    @Environment(\.isNarrow) private var isNarrowWindow
     @Environment(\.isTouch) private var isTouch
+    @Environment(\.verticalSizeClass) private var heightClass
+
+    /// iPhone in landscape: there is width for one row, and more rows would take the height of the content.
+    private var isLow: Bool { isTouch && heightClass == .compact }
+    private var isNarrow: Bool { isNarrowWindow && !isLow }
 
     var body: some View {
         Group {
@@ -241,6 +225,8 @@ struct ControlBar<Controls: View>: View {
         .padding(.horizontal, isNarrow ? 12 : 20)
         .frame(maxWidth: .infinity, minHeight: 60)
         .background(Theme.Colors.player)
+        .environment(\.isNarrow, isNarrow)
+        .dynamicTypeSize(...(isLow ? DynamicTypeSize.xxLarge : .accessibility5))
     }
 }
 
