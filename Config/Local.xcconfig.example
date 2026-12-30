@@ -4,6 +4,10 @@ CODE_SIGN_STYLE = Automatic
 CODE_SIGN_IDENTITY = Apple Development
 DEVELOPMENT_TEAM = YOUR_TEAM_ID
 
+// Sync through iCloud. Only after the App ID has iCloud with the container and push notifications: with automatic
+// signing Xcode would otherwise add them to the developer account. make package-macos also needs a new profile.
+// SYNC_ENABLED = YES
+
 // Only for make package-macos: name (or its beginning) or SHA-1 hash of the identity for distribution.
 // DEVELOPER_ID_IDENTITY = Developer ID Application
 // Optional: Developer ID provisioning profile of the app, needed for Touch ID. Keep it outside the repository.
