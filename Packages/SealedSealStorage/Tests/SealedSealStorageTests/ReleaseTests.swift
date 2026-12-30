@@ -114,6 +114,26 @@ import Testing
         #expect(try vault.query("SELECT 1 FROM contents WHERE release_when_uploaded = 1").isEmpty)
     }
 
+    /// Being in a pinned folder for a while is enough, although nothing was confirmed meanwhile. The same as for `pin`.
+    @Test func pinnedFolderCancelsReleaseBeforeConfirmation() async throws {
+        let folder = try await store.createFolder(named: "A", in: nil)
+        let pinned = try await store.createFolder(named: "B", in: nil)
+        let files = try await importFiles(["a.jpg", "b.jpg", "c.jpg"], into: folder.id)
+        #expect(try await store.release(folder.id) == 3)
+        try await store.pin(pinned.id)
+        _ = try await store.move(files[0], into: pinned.id)
+        _ = try await store.move(files[0], into: folder.id)
+
+        // The same through the trash, where pins do not count.
+        try await store.moveToTrash(files[1])
+        _ = try await store.move(files[1], into: pinned.id)
+        _ = try await store.restore(files[1])
+        _ = try await store.move(files[1], into: folder.id)
+
+        for file in files { try await store.markUploaded(file) }
+        #expect(try await states(of: files, in: store) == [.onDevice, .onDevice, .inCloudOnly])
+    }
+
     @Test func keepingEverythingCancelsWaitingRelease() async throws {
         let folder = try await store.createFolder(named: "A", in: nil)
         let files = try await importFiles(["a.jpg"], into: folder.id)

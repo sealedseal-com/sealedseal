@@ -34,6 +34,8 @@ extension VaultStore {
             $0.trashedAt = nil
             $0.parentID = parent
         }
+        // In a pinned folder it is kept again, so it no longer waits for its release.
+        applyCacheLimit()
         refreshPinnedDownloads()
         return restored
     }
