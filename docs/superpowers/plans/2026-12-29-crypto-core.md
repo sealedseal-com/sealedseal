@@ -427,7 +427,7 @@ git commit -m "core: Argon2id password wrap, recovery key and vault header"
 - Consumes: `VaultKey.catalogKey()`, `FileID`, `ChunkLayout`
 - Produces:
   - `public enum EntryKind: String, Codable, Sendable { case folder, photo, video, pdf, text }`
-  - `public struct CatalogEntry: Codable, Equatable, Sendable { public var id: FileID; public var parentID: FileID?; public var name: String; public var kind: EntryKind; public var layout: ChunkLayout?; public var createdAt: Date; public var modifiedAt: Date; public var trashedAt: Date? }`
+  - `public struct CatalogEntry: Codable, Equatable, Sendable { public var id: FileID; public var parentID: FileID?; public var name: String; public var kind: EntryKind; public var layout: ChunkLayout?; public var createdAt: Date; public var modifiedAt: Date; public var originalDate: Date?; public var trashedAt: Date? }`
   - `public struct CatalogCipher: Sendable { public init(vaultKey: VaultKey) }`
   - `public func seal(_ entry: CatalogEntry, recordName: String) throws -> Data`
   - `public func open(_ sealed: Data, recordName: String) throws -> CatalogEntry`
@@ -437,7 +437,7 @@ Rules:
 - `recordName` is the random identifier of the CloudKit record; it goes into the AAD (`sealedseal/v1/catalog/` + UTF-8 `recordName`), so a sealed entry cannot be moved under another record.
 - Serialization: JSON with `sortedKeys`, dates as seconds since the epoch. Output `version (1) ‖ nonce ‖ ciphertext ‖ tag`.
 - `kind(forFilename:)` by extension, case-insensitive: `jpg`, `jpeg`, `heic` → `.photo`; `mp4`, `mov` → `.video`; `pdf` → `.pdf`; `txt` → `.text`; anything else → `nil`.
-- A folder has `layout == nil`.
+- A folder has `layout == nil` and `originalDate == nil`. An entry without `originalDate` opens with `nil`.
 
 - [ ] **Step 1: Write the failing tests**
 

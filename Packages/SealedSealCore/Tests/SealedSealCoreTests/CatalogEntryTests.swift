@@ -22,6 +22,12 @@ private func fileEntry(name: String = "Nájemní smlouva.pdf") throws -> Catalog
         trashedAt: Date(timeIntervalSince1970: 1_700_000_200))
 }
 
+private func datedEntry() throws -> CatalogEntry {
+    var entry = try fileEntry()
+    entry.originalDate = Date(timeIntervalSince1970: 1_600_000_000.25)
+    return entry
+}
+
 private func folderEntry(name: String = "Doklady") -> CatalogEntry {
     CatalogEntry(
         id: FileID(), parentID: nil, name: name, kind: .folder, layout: nil,
@@ -42,6 +48,12 @@ private func sealRaw(_ json: String) throws -> Data {
 @Test func entryRoundTrips() throws {
     let c = try catalogCipher()
     let entry = try fileEntry()
+    #expect(try c.open(c.seal(entry, recordName: record), recordName: record) == entry)
+}
+
+@Test func originalDateRoundTrips() throws {
+    let c = try catalogCipher()
+    let entry = try datedEntry()
     #expect(try c.open(c.seal(entry, recordName: record), recordName: record) == entry)
 }
 
@@ -143,7 +155,11 @@ func unusualNamesRoundTrip(name: String) throws {
     file.layout = ChunkLayout(chunkSize: 0, plaintextLength: 1)
     var undated = try fileEntry()
     undated.createdAt = Date(timeIntervalSince1970: .nan)
-    for entry in [folder, file, undated] {
+    var datedFolder = folderEntry()
+    datedFolder.originalDate = Date(timeIntervalSince1970: 0)
+    var nonsensicallyDated = try fileEntry()
+    nonsensicallyDated.originalDate = Date(timeIntervalSince1970: .infinity)
+    for entry in [folder, file, undated, datedFolder, nonsensicallyDated] {
         #expect(throws: CoreError.malformed) { try c.seal(entry, recordName: record) }
     }
 }
@@ -155,26 +171,43 @@ func unusualNamesRoundTrip(name: String) throws {
     #"{"createdAt":0,"id":{"bytes":"AQEBAQEBAQEBAQEBAQEBAQ=="},"kind":"secret","modifiedAt":0,"name":"a"}"#,
     #"{"createdAt":0,"id":{"bytes":"AQEBAQEBAQEBAQEBAQEBAQ=="},"kind":"folder","#
         + #""layout":{"chunkSize":1,"plaintextLength":1},"modifiedAt":0,"name":"a"}"#,
+    #"{"createdAt":0,"id":{"bytes":"AQEBAQEBAQEBAQEBAQEBAQ=="},"kind":"folder","modifiedAt":0,"name":"a","#
+        + #""originalDate":0}"#,
 ])
 func unreadableContentIsMalformed(json: String) throws {
     let sealed = try sealRaw(json)
     #expect(throws: CoreError.malformed) { try catalogCipher().open(sealed, recordName: record) }
 }
 
-/// Pins the byte layout and the JSON: decrypts an entry with plain AES-GCM according to the documented format.
-@Test func sealedEntryHasTheDocumentedLayout() throws {
-    let sealed = try catalogCipher().seal(fileEntry(), recordName: record)
-    #expect(sealed[0] == 1)
+/// Decrypts an entry with plain AES-GCM according to the documented format.
+private func openRaw(_ sealed: Data) throws -> String? {
     let key = try VaultKey(rawBytes: Data(repeating: 7, count: 32)).catalogKey()
     let box = try AES.GCM.SealedBox(
         nonce: AES.GCM.Nonce(data: sealed[1..<13]), ciphertext: sealed[13..<(sealed.count - 16)],
         tag: sealed.suffix(16))
-    let json = try AES.GCM.open(box, using: key, authenticating: authenticatedData(record))
+    return String(bytes: try AES.GCM.open(box, using: key, authenticating: authenticatedData(record)), encoding: .utf8)
+}
+
+/// Pins the byte layout and the JSON. An entry without `originalDate` is the same as before the property was added.
+@Test func sealedEntryHasTheDocumentedLayout() throws {
+    let sealed = try catalogCipher().seal(fileEntry(), recordName: record)
+    #expect(sealed[0] == 1)
     let expected =
         #"{"createdAt":1700000000,"id":{"bytes":"AQEBAQEBAQEBAQEBAQEBAQ=="},"kind":"pdf","#
         + #""layout":{"chunkSize":4194304,"plaintextLength":10000000},"modifiedAt":1700000100.5,"#
         + #""name":"Nájemní smlouva.pdf","parentID":{"bytes":"AgICAgICAgICAgICAgICAg=="},"trashedAt":1700000200}"#
-    #expect(String(bytes: json, encoding: .utf8) == expected)
+    #expect(try openRaw(sealed) == expected)
+    // As sealed by a version that does not know `originalDate`.
+    #expect(try catalogCipher().open(sealRaw(expected), recordName: record) == fileEntry())
+}
+
+@Test func originalDateHasTheDocumentedLayout() throws {
+    let expected =
+        #"{"createdAt":1700000000,"id":{"bytes":"AQEBAQEBAQEBAQEBAQEBAQ=="},"kind":"pdf","#
+        + #""layout":{"chunkSize":4194304,"plaintextLength":10000000},"modifiedAt":1700000100.5,"#
+        + #""name":"Nájemní smlouva.pdf","originalDate":1600000000.25,"#
+        + #""parentID":{"bytes":"AgICAgICAgICAgICAgICAg=="},"trashedAt":1700000200}"#
+    #expect(try openRaw(catalogCipher().seal(datedEntry(), recordName: record)) == expected)
 }
 
 @Test(arguments: [

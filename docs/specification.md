@@ -48,7 +48,7 @@ All data is encrypted with one random 256-bit vault key that never leaves a devi
 ### Unlocking
 
 - Normally with biometrics (Face ID or Touch ID, depending on the device). It is off until the user turns it on in the settings of the device and confirms it with the password; turning it off deletes the copy of the key.
-- The locked screen asks for biometrics once by itself, when the user starts the app or returns to it, but not after a manual lock. After a cancel only a button asks again. The password can always be used instead.
+- The locked screen asks for biometrics once by itself, when the user starts the app or returns to it, but not after a manual lock. After a lock for inactivity it waits for the first touch, key or movement of the pointer. After a cancel only a button asks again. The password can always be used instead.
 - When the copy of the key is lost, the app says why (a changed enrollment, a removed passcode, a missing key) and biometrics must be turned on again.
 - A lock closes an open prompt and its answer is dropped. While the screen or audio is shared, biometrics are not offered.
 - With the password on a new device, after the biometric enrollment changes, after the device passcode is removed, and on a Mac without a fingerprint reader.
@@ -145,6 +145,7 @@ Everything is displayed from memory; no readable form is ever written to disk.
 - iPhone and iPad: pick from Photos, pick from Files, and a "Save to vault" item in other apps' share sheet.
 - Mac: drag and drop into the window, and a file picker.
 - After an import the app asks whether to delete the original. For Photos it reminds the user that the picture stays in Recently Deleted for 30 days.
+- The vault remembers the original date: when a photo or video was taken or a PDF made, otherwise when the file was last changed.
 - An unsupported file type is refused with a clear message.
 
 ### Exporting from the vault
@@ -161,11 +162,16 @@ The vault locks itself according to its settings and does not unlock while the d
 ### Auto-lock
 
 - Configured separately on each device: after a chosen number of minutes of inactivity, and optionally right when the phone or Mac is locked.
-- iPhone and iPad: by default the vault locks as soon as the app goes to the background; a delay in minutes can be set. The time in the background is measured by a clock that also runs during sleep and ignores changes of the system time, and it is checked before anything from the vault is shown again. While the system suspends the app, the vault can be locked only on return.
+- iPhone and iPad: by default the vault locks as soon as the app goes to the background; a delay of 1, 2 or 5 minutes can be set. The time in the background is measured by a clock that also runs during sleep and ignores changes of the system time, and it is checked before anything from the vault is shown again. While the system suspends the app, the vault can be locked only on return.
 - iPhone and iPad: locking the device locks the vault at once, whatever the delay is, when the app can find out. The system announces it only on a device with a passcode, some seconds later.
+- iPhone and iPad: the vault also locks after inactivity in the open app, by default after 5 minutes. Touches, scrolling, typing, a pointer, a hardware keyboard and moving through the screen with VoiceOver count as activity. In the background only the delay above counts, and returning to the app starts the time again.
 - Mac: by default the vault locks after 5 minutes of inactivity and always when the screen locks or the Mac sleeps.
 - Manual locking with the Lock button.
 - On locking, keys and decrypted content are wiped from memory.
+
+### Keyboards
+
+- iPhone and iPad: the app does not allow keyboards of other developers, because they could read the password and the names. The system keyboard is used instead.
 
 ### Window blur
 

@@ -31,6 +31,9 @@ public final class AppModel {
     public let service: any VaultService
     /// The part of the settings about the password and the recovery key.
     public let keys: KeySettingsModel
+    /// Locks after inactivity; the app sets it when it starts. Call its `registerActivity` for a use of the app that is
+    /// not an event of the system.
+    public var autoLock: AutoLock?
 
     let sharing: SharingGuard
     private let gate: VaultGate
@@ -97,6 +100,13 @@ public final class AppModel {
         return locking
     }
 
+    /// A sign that somebody uses the app, from the monitor of the Mac or of iPhone and iPad.
+    func registerActivity() {
+        autoLock?.registerActivity()
+        // Second, because the first may find out that the time is over.
+        userDidReturn()
+    }
+
     /// The app is in front of the user again, or the user did something in it. Cheap enough for every event. A lock
     /// itself does not call it, because the user may be away.
     /// The task ends when a possible prompt is answered.
@@ -153,6 +163,8 @@ public final class AppModel {
                 // The Lock button.
                 onLocked: { [weak self] in self?.beginLocking(isByHand: true) }))
         keys.vaultDidOpen()
+        // The vault can be opened without an event that counts as activity, for example with VoiceOver.
+        autoLock?.registerActivity()
     }
 
     private func openViewer(for entry: CatalogEntry) {

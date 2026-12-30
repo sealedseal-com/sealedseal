@@ -4,6 +4,7 @@ import SwiftUI
 
 @main
 struct SealedSealApp: App {
+    @UIApplicationDelegateAdaptor private var appDelegate: AppDelegate
     @State private var model: AppModel
     @State private var backgroundLock: BackgroundLock
     @State private var lockMonitor: PhoneLockMonitor
@@ -26,4 +27,12 @@ struct SealedSealApp: App {
                 .environment(backgroundLock)
         }
     }
+}
+
+private final class AppDelegate: NSObject, UIApplicationDelegate {
+    /// A keyboard of another developer could read the password and the names.
+    func application(
+        _ application: UIApplication,
+        shouldAllowExtensionPointIdentifier extensionPointIdentifier: UIApplication.ExtensionPointIdentifier
+    ) -> Bool { extensionPointIdentifier != .keyboard }
 }

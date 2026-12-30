@@ -142,6 +142,59 @@ import SwiftUI
         #expect(await service.promptCount == 2)
     }
 
+    private final class Clock { var now = ContinuousClock.now }
+
+    /// iPhone and iPad follow the same rules as the Mac: the prompt waits for a sign of the user and comes only once.
+    @Test func asksAfterInactivityWithFirstActivity() async throws {
+        let name = "SealedSealTests-\(UUID().uuidString)"
+        defer { UserDefaults.standard.removePersistentDomain(forName: name) }
+        let defaults = try #require(UserDefaults(suiteName: name))
+        let model = await newModel()
+        let clock = Clock()
+        let background = BackgroundLock(model: model, defaults: defaults, minute: .seconds(60), now: { clock.now })
+        let autoLock = AutoLock(
+            defaults: defaults, minute: .seconds(60), now: { clock.now }, onExpire: { model.beginLocking() })
+        model.autoLock = autoLock
+        await model.start()
+        try await wait { isUnlocked(model) }
+
+        // The time is over, nobody is there.
+        clock.now += .seconds(300)
+        #expect(autoLock.expireIfIdle())
+        try await wait { (try? unlockModel(model).biometrics.canUnlock) == true }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(await service.promptCount == 1)
+        model.registerActivity()
+        try await wait { isUnlocked(model) }
+        #expect(await service.promptCount == 2)
+
+        // After a cancel neither another touch nor the return from the Control Center asks again.
+        await service.setFailure(.biometricsCancelled, for: .biometrics)
+        clock.now += .seconds(300)
+        #expect(autoLock.expireIfIdle())
+        let unlock = try unlockModel(model)
+        model.registerActivity()
+        try await wait { await service.promptCount == 3 && !unlock.isWorking }
+        model.registerActivity()
+        background.sceneChanged(to: .inactive)
+        background.sceneChanged(to: .active)
+        await comeBack(model)
+        #expect(await service.promptCount == 3)
+
+        // Nor after the Lock button, also when the time is over later.
+        await service.setFailure(nil, for: .biometrics)
+        try await unlockWithPassword(model)
+        guard case .unlocked(let browser) = model.phase else { throw WrongScreen() }
+        browser.lock()
+        model.registerActivity()
+        clock.now += .seconds(300)
+        #expect(autoLock.expireIfIdle())
+        model.registerActivity()
+        await comeBack(model)
+        #expect(await service.promptCount == 3)
+        #expect(!isUnlocked(model))
+    }
+
     @Test(arguments: [BiometricStatus.Key.off, .on]) func nothingIsOfferedWhenNotPossible(
         _ key: BiometricStatus.Key
     ) async throws {

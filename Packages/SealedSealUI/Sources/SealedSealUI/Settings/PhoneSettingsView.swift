@@ -34,7 +34,7 @@ struct PhoneSettingsView: View {
             Theme.Colors.border.frame(height: 1)
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
-                    if let backgroundLock { LockDelaySection(backgroundLock: backgroundLock) }
+                    if let backgroundLock { LockingSection(backgroundLock: backgroundLock, autoLock: model.autoLock) }
                     BiometricSection(keys: model.keys)
                     SettingsSection(title: .settings("Password and recovery key")) {
                         KeySettingsActions(keys: model.keys)
@@ -82,31 +82,49 @@ struct PhoneSettingsView: View {
     }
 }
 
-private struct LockDelaySection: View {
+private struct LockingSection: View {
     @Bindable var backgroundLock: BackgroundLock
+    let autoLock: AutoLock?
 
     var body: some View {
         SettingsSection(title: .settings("Locking")) {
-            // The label of a menu would not be shown outside of a form.
-            Text(.settings("Lock after leaving the app")).accessibilityHidden(true)
-            Picker(selection: $backgroundLock.minutes) {
-                ForEach(BackgroundLock.choices, id: \.self) { minutes in
-                    if minutes == 0 {
-                        Text(.settings("Immediately"))
-                    } else {
-                        Text(Duration.seconds(minutes * 60), format: .units(allowed: [.minutes], width: .wide))
-                    }
-                }
-            } label: {
-                Text(.settings("Lock after leaving the app"))
-            }
-            .labelsHidden()
-            .pickerStyle(.menu)
-            .frame(minHeight: Theme.Metrics.controlHeight)
+            MinutesPicker(
+                title: .settings("Lock after leaving the app"), choices: BackgroundLock.choices,
+                minutes: $backgroundLock.minutes)
             SettingsNote(
                 text: .settings(
                     "The content is hidden at once. Locking the device locks the vault without waiting, if the system tells the app."
                 ))
+            if let autoLock {
+                @Bindable var autoLock = autoLock
+                MinutesPicker(
+                    title: .settings("Lock after inactivity"), choices: AutoLock.choices, minutes: $autoLock.minutes)
+            }
         }
+    }
+}
+
+private struct MinutesPicker: View {
+    let title: LocalizedStringResource
+    let choices: [Int]
+    @Binding var minutes: Int
+
+    var body: some View {
+        // The label of a menu would not be shown outside of a form.
+        Text(title).accessibilityHidden(true)
+        Picker(selection: $minutes) {
+            ForEach(choices, id: \.self) { minutes in
+                if minutes == 0 {
+                    Text(.settings("Immediately"))
+                } else {
+                    Text(Duration.seconds(minutes * 60), format: .units(allowed: [.minutes], width: .wide))
+                }
+            }
+        } label: {
+            Text(title)
+        }
+        .labelsHidden()
+        .pickerStyle(.menu)
+        .frame(minHeight: Theme.Metrics.controlHeight)
     }
 }
