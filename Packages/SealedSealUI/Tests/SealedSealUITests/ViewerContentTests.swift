@@ -86,6 +86,25 @@ import UniformTypeIdentifiers
         model.close()
     }
 
+    @Test func nothingCoversPhoto() async throws {
+        let model = try await open("a.jpg", Self.photo())
+        let host = host(model)
+        try await wait { if case .photo = model.content { true } else { false } }
+        // The photo is 4:3 and as high as the content, so a label in any corner of the content would lie over it.
+        try await wait {
+            let pixels = try Pixels(of: host)
+            let columns = stride(from: 0.12, through: 0.88, by: 0.005).filter { abs($0 - 0.5) > 0.01 }
+            let rows = stride(from: 0.13, through: 0.88, by: 0.005)
+            return rows.allSatisfy { row in
+                columns.allSatisfy { column in
+                    let color = pixels.color(atX: column, y: row)
+                    return Sample.colors.contains { color.distance(to: $0) < 0.2 }
+                }
+            }
+        }
+        model.close()
+    }
+
     @Test func pagesOfPDFAreDrawn() async throws {
         let model = try await open("a.pdf", Self.pdf(pages: 3))
         let host = host(model)

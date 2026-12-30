@@ -146,4 +146,35 @@ import Testing
         await #expect(throws: CancellationError.self) { try await task.value }
         #expect(try await vault.children(of: nil).isEmpty)
     }
+
+    @Test func biometricsFollowRulesOfVault() async throws {
+        let password = "made up password"
+        let service = InMemoryVaultService(password: password)
+        await service.setBiometrics(BiometricStatus(method: .faceID, isReady: true, key: .off))
+        await #expect(throws: VaultError.locked) { try await service.turnOnBiometrics(password: password) }
+        await #expect(throws: VaultError.biometricsUnavailable) { try await service.unlockWithBiometrics(reason: "r") }
+        try await service.unlock(password: password)
+        await #expect(throws: VaultError.wrongPassword) { try await service.turnOnBiometrics(password: "wrong") }
+        try await service.turnOnBiometrics(password: password)
+        await service.lock()
+        try await service.unlockWithBiometrics(reason: "r")
+        _ = try await service.children(of: nil)
+        await service.lock()
+
+        await service.holdPrompts()
+        let unlocking = Task { try await service.unlockWithBiometrics(reason: "r") }
+        while await service.promptCount < 2 { try await Task.sleep(for: .milliseconds(1)) }
+        await service.lock()
+        await #expect(throws: VaultError.locked) { try await unlocking.value }
+        await #expect(throws: VaultError.locked) { try await service.children(of: nil) }
+
+        await service.answerPrompts()
+        await service.setFailure(.biometricKeyLost(.keyMissing), for: .biometrics)
+        await #expect(throws: VaultError.biometricKeyLost(.keyMissing)) {
+            try await service.unlockWithBiometrics(reason: "r")
+        }
+        #expect(await service.biometricStatus().key == .lost(.keyMissing))
+        try await service.unlock(password: password)
+        #expect(await service.biometricStatus().key == .off)
+    }
 }
