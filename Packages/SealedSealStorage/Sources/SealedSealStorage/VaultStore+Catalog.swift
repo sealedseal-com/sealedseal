@@ -57,7 +57,13 @@ extension VaultStore {
         let moved = try update(stored) { $0.parentID = parent }
         // The item may have left a pinned folder.
         applyCacheLimit()
+        refreshPinnedDownloads()
         return moved
+    }
+
+    /// The name of the record in iCloud that describes the item. The database does not tell it, so keep it only in memory.
+    public func recordName(of id: FileID) throws -> String {
+        try storedEntry(id).recordName
     }
 
     // MARK: For the extensions

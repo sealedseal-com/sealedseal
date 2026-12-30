@@ -79,6 +79,9 @@ extension VaultStore {
             (index, unreadableRecords, unreportedChanges) = (state.index, state.unreadableRecords, state.changes)
             guard count == Self.inboxBatchSize else { break }
         }
+        // Not only after a reported change: a record may say just that the content is complete in iCloud now. What a failed
+        // call has applied is covered by the next one, which finds the rest of the inbox.
+        if last > 0 { refreshDownloads() }
         // An item may have left a pinned folder.
         if !unreportedChanges.isEmpty { applyCacheLimit() }
         defer { unreportedChanges = CatalogChanges() }

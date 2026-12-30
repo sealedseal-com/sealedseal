@@ -225,6 +225,8 @@ extension VaultStore {
         try? enforceCacheLimit(
             configuration, in: database, contents: (contents.index, contents.unreadable.count), chunks: chunks,
             session: session)
+        // The configuration may differ from the last one.
+        try? updateDownloads(configuration, in: database, catalog: contents.index)
         let store = VaultStore(
             root: root, database: database, vaultKey: vaultKey, configuration: configuration,
             environment: environment, session: session, contents: contents)

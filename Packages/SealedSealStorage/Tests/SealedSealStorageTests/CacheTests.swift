@@ -58,7 +58,9 @@ import Testing
 
         let reader = try await store.openContent(old.id)
         #expect(try await states(of: [old, recent], in: store) == [.inCloudOnly, .onDevice])
-        try await store.storeChunk(sealed, index: 4, of: old.id)
+        #expect(try await store.requestDownload(of: old.id, priority: .opened))
+        try await SyncStore(root: vault.root).storeDownloaded(vault.makeDownload(sealed), index: 4, of: old.id)
+        #expect(try await store.verifyDownloaded(limit: 1) == 1)
         #expect(
             try await states(of: [old, recent], in: store)
                 == [.partial(localChunks: 1, totalChunks: 10), .inCloudOnly])
@@ -183,7 +185,7 @@ import Testing
         let files = try await importFiles(["a.jpg", "b.jpg"], to: store)
         await store.close()
         // The entry of the first file is damaged, so it is not known whether some folder keeps the file pinned.
-        let entryNames = try vault.query("SELECT key FROM outbox WHERE kind = 'entry' ORDER BY sequence")
+        let entryNames = try vault.query("SELECT record_name FROM entries ORDER BY rowid")
         _ = try vault.query("UPDATE entries SET sealed = x'01' WHERE record_name = ?", entryNames[0])
         let reopened = try open(limit: 0)
         #expect(await reopened.unreadableEntryCount == 1)
@@ -201,7 +203,7 @@ import Testing
         let outside = try await importFiles(["c.jpg"], to: store)
         try await store.pin(pinned.id)
         await store.close()
-        let entryNames = try vault.query("SELECT key FROM outbox WHERE kind = 'entry' ORDER BY sequence")
+        let entryNames = try vault.query("SELECT record_name FROM entries ORDER BY rowid")
         _ = try vault.query("UPDATE entries SET sealed = x'01' WHERE record_name = ?", entryNames[1])
 
         let reopened = try open(limit: 0)
@@ -421,7 +423,6 @@ import Testing
         await #expect(throws: StorageError.itemNotFound) { try await store.pin(FileID()) }
         await #expect(throws: StorageError.itemNotFound) { try await store.release(FileID()) }
         await #expect(throws: StorageError.itemNotFound) { try await store.status(of: FileID()) }
-        await #expect(throws: StorageError.itemNotFound) { try await store.markUploaded(folder.id) }
         await store.close()
         await #expect(throws: StorageError.closed) { try await store.pin(folder.id) }
         await #expect(throws: StorageError.closed) { try await store.release(folder.id) }

@@ -12,12 +12,16 @@ public final class ContentReader: Sendable {
     private let layout: ChunkLayout
     private let session: Session
     private let token: UUID
+    private let root: URL
     private let chunks: ChunkStore
 
-    init(entry: CatalogEntry, layout: ChunkLayout, opener: FileOpener, session: Session, chunks: ChunkStore) throws {
+    init(
+        entry: CatalogEntry, layout: ChunkLayout, opener: FileOpener, session: Session, root: URL, chunks: ChunkStore
+    ) throws {
         self.entry = entry
         self.layout = layout
         self.session = session
+        self.root = root
         self.chunks = chunks
         token = try session.register(entry.id, opener)
     }
@@ -30,7 +34,8 @@ public final class ContentReader: Sendable {
     ///
     /// Throws `StorageError.contentNotLocal` with all chunks of the range that are not on this device,
     /// `StorageError.contentDamaged` for a chunk that was changed, `CoreError.unsupportedVersion` for one written by
-    /// a newer version of the app, and `CoreError.malformed` for a range outside the file.
+    /// a newer version of the app, and `CoreError.malformed` for a range outside the file. A downloaded chunk that is
+    /// wrong for the first time is dropped and also reported as not on this device.
     public func read(_ range: Range<Int64>) throws -> Data {
         let opener = try session.opener(token)
         guard range.lowerBound >= 0, range.upperBound <= layout.plaintextLength else { throw CoreError.malformed }
@@ -46,11 +51,24 @@ public final class ContentReader: Sendable {
                 return try chunks.read(entry.id, index: index)
             }
         } catch let error as CoreError {
-            throw StorageError.damage(error, chunk: current)
+            let damage = StorageError.damage(error, chunk: current)
+            guard damage is StorageError else { throw damage }
+            switch checkDownload(of: current, with: opener) {
+            case .valid: return try read(range)
+            case .dropped: throw StorageError.contentNotLocal(chunks: [current])
+            case .kept: throw damage
+            }
         }
         // The vault may have been closed while the last chunk was being decrypted.
         try session.check()
         return data
+    }
+
+    /// With a connection of its own, because the reader works outside the actor. Only for a chunk that was refused.
+    private func checkDownload(of index: Int, with opener: FileOpener) -> DownloadCheck.Result {
+        let check = DownloadCheck(id: entry.id, layout: layout, opener: opener, chunks: chunks, session: session)
+        // Without the check it is a damage like any other.
+        return (try? check.run(index, in: VaultStore.openDatabase(at: root))) ?? .kept
     }
 
     /// The chunks of the range that are not on this device. The part of the range outside the file is ignored.

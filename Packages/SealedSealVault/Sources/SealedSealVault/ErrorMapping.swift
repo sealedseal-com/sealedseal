@@ -53,8 +53,8 @@ extension VaultError {
         case .wouldCreateCycle: .wouldCreateCycle
         case .contentNotLocal: .contentNotLocal
         case .contentDamaged(let chunk): .contentDamaged(chunk: chunk)
-        // The interface cannot pin anything yet.
-        case .pinnedByFolder: .storage(code: -1)
+        // The interface cannot pin anything yet, and only the sync confirms chunks.
+        case .pinnedByFolder, .chunksNotConfirmed: .storage(code: -1)
         }
     }
 

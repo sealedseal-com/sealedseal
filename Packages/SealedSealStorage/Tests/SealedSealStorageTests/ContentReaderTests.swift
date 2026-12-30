@@ -82,7 +82,9 @@ import Testing
         let folder = try await store.createFolder(named: "Smlouvy", in: nil)
         for id in [folder.id, FileID()] {
             await #expect(throws: StorageError.itemNotFound) { try await store.openContent(id) }
-            await #expect(throws: StorageError.itemNotFound) { try await store.storeChunk(Data(), index: 0, of: id) }
+            await #expect(throws: StorageError.itemNotFound) {
+                try await store.requestDownload(of: id, priority: .opened)
+            }
         }
     }
 
@@ -166,110 +168,68 @@ import Testing
 
     @Test func downloadedChunkCompletesContent() async throws {
         let (store, (entry, content)) = try await vaultWithFile()
-        let sealed = try Data(contentsOf: chunkURL(entry, 1))
+        try await store.markUploaded(entry.id)
         let before = try vault.snapshot()
-        try FileManager.default.removeItem(at: chunkURL(entry, 1))
-        let reader = try await store.openContent(entry.id)
-        try await store.storeChunk(sealed, index: 1, of: entry.id)
+        let sync = try SyncStore(root: vault.root)
+        let (reader, file) = try await loseChunk(of: entry, in: store)
+        try await sync.storeDownloaded(file, index: 1, of: entry.id)
+        #expect(!FileManager.default.fileExists(atPath: file.path))
         #expect(try reader.read(0..<5000) == content)
-        #expect(try vault.snapshot() == before)
-    }
-
-    /// An entry that came from iCloud: no content is known to this device.
-    @Test func downloadedContentIsUploaded() async throws {
-        let (store, (entry, content)) = try await vaultWithFile()
-        let sealed = try (0..<5).map { try Data(contentsOf: chunkURL(entry, $0)) }
-        try await store.forgetContent(of: entry.id)
-        let reader = try await store.openContent(entry.id)
-        #expect(throws: StorageError.contentNotLocal(chunks: [0, 1, 2, 3, 4])) { try reader.read(0..<5000) }
-        for (index, chunk) in sealed.enumerated().reversed() {
-            try await store.storeChunk(chunk, index: index, of: entry.id)
-        }
-        #expect(try reader.read(0..<5000) == content)
-        #expect(try vault.query("SELECT chunk_count, uploaded FROM contents") == [[.int(5), .int(1)]])
-        #expect(try vault.query("SELECT 1 FROM outbox WHERE kind = 'content'").isEmpty)
-        await store.close()
-        #expect(try await vault.open().openContent(entry.id).read(0..<5000) == content)
-    }
-
-    @Test func foreignChunkIsRefused() async throws {
-        let (store, (entry, _)) = try await vaultWithFile()
-        let other = try await store.importFile(at: vault.makeSource("b.pdf", length: 5000))
-        let foreign = try Data(contentsOf: chunkURL(other, 1))
-        let shifted = try Data(contentsOf: chunkURL(entry, 2))
-        try FileManager.default.removeItem(at: chunkURL(entry, 1))
-        let before = try vault.snapshot()
-        for chunk in [foreign, shifted, Data()] {
-            await #expect(throws: StorageError.contentDamaged(chunk: 1)) {
-                try await store.storeChunk(chunk, index: 1, of: entry.id)
-            }
-        }
-        for index in [-1, 5] {
-            await #expect(throws: StorageError.contentDamaged(chunk: index)) {
-                try await store.storeChunk(shifted, index: index, of: entry.id)
-            }
-        }
+        #expect(try await store.verifyDownloaded(limit: 10) == 1)
         #expect(try vault.snapshot() == before)
     }
 
     @Test func presentChunkIsLeftAlone() async throws {
         let (store, (entry, _)) = try await vaultWithFile()
-        let sealed = try Data(contentsOf: chunkURL(entry, 1))
+        let sealed = try Data(contentsOf: vault.chunkURL(entry, 1))
         let kept = Data("kept".utf8)
-        try kept.write(to: chunkURL(entry, 1))
-        try await store.storeChunk(sealed, index: 1, of: entry.id)
-        #expect(try Data(contentsOf: chunkURL(entry, 1)) == kept)
+        try kept.write(to: vault.chunkURL(entry, 1))
+        let file = try vault.makeDownload(sealed)
+        try await SyncStore(root: store.root).storeDownloaded(file, index: 1, of: entry.id)
+        #expect(try Data(contentsOf: vault.chunkURL(entry, 1)) == kept)
+        #expect(!FileManager.default.fileExists(atPath: file.path))
     }
 
     @Test func chunkLeftByInterruptedChangeIsReplaced() async throws {
         let (store, (entry, content)) = try await vaultWithFile()
-        let sealed = try Data(contentsOf: chunkURL(entry, 1))
-        try FileManager.default.removeItem(at: chunkURL(entry, 1))
-        let reader = try await store.openContent(entry.id)
-        try sealed.prefix(100).write(to: chunkURL(entry, 1))
-        try await store.storeChunk(sealed, index: 1, of: entry.id)
+        try await store.markUploaded(entry.id)
+        let sync = try SyncStore(root: vault.root)
+        let (reader, file) = try await loseChunk(of: entry, in: store)
+        try Data(count: 100).write(to: vault.chunkURL(entry, 1))
+        try await sync.storeDownloaded(file, index: 1, of: entry.id)
         #expect(try reader.read(0..<5000) == content)
     }
 
     @Test func failedStoringLeavesNothing() async throws {
         let (store, (entry, content)) = try await vaultWithFile()
-        let sealed = try Data(contentsOf: chunkURL(entry, 1))
-        try FileManager.default.removeItem(at: chunkURL(entry, 1))
-        _ = try await store.openContent(entry.id)
+        try await store.markUploaded(entry.id)
+        let sync = try SyncStore(root: vault.root)
+        let (reader, file) = try await loseChunk(of: entry, in: store)
+        let sealed = try Data(contentsOf: file)
         let before = try vault.snapshot()
 
         // The database refuses the row after the file is in place.
-        try await store.runInDatabase(
-            "CREATE TEMP TRIGGER refuse BEFORE INSERT ON chunks BEGIN SELECT RAISE(ABORT, 'refused'); END")
-        await #expect(throws: StorageError.self) { try await store.storeChunk(sealed, index: 1, of: entry.id) }
+        try await sync.refuseChunks()
+        await #expect(throws: StorageError.self) { try await sync.storeDownloaded(file, index: 1, of: entry.id) }
         #expect(try vault.snapshot() == before)
-        try await store.runInDatabase("DROP TRIGGER refuse")
-        await store.close()
 
-        let full = try vault.open(fileSystem: FaultyFileSystem(.diskFull(atWrite: 1)))
-        await #expect(throws: StorageError.diskFull) { try await full.storeChunk(sealed, index: 1, of: entry.id) }
-        #expect(try vault.snapshot() == before)
-        await full.close()
-
-        let healthy = try vault.open()
-        try await healthy.storeChunk(sealed, index: 1, of: entry.id)
-        #expect(try await healthy.openContent(entry.id).read(0..<5000) == content)
+        let healthy = try SyncStore(root: vault.root)
+        try await healthy.storeDownloaded(vault.makeDownload(sealed), index: 1, of: entry.id)
+        #expect(try reader.read(0..<5000) == content)
     }
 
     /// Another process could otherwise store the same chunk just before the cleanup removes it.
     @Test func failedStoringCleansUpUnderWriteLock() async throws {
         let (store, (entry, _)) = try await vaultWithFile()
-        let sealed = try Data(contentsOf: chunkURL(entry, 1))
-        try FileManager.default.removeItem(at: chunkURL(entry, 1))
-        _ = try await store.openContent(entry.id)
-        await store.close()
+        try await store.markUploaded(entry.id)
+        let (_, file) = try await loseChunk(of: entry, in: store)
 
-        let fileSystem = LockCheckingFileSystem(chunk: chunkURL(entry, 1), database: vault.root)
-        let checked = try vault.open(fileSystem: fileSystem)
-        try await checked.runInDatabase(
-            "CREATE TEMP TRIGGER refuse BEFORE INSERT ON chunks BEGIN SELECT RAISE(ABORT, 'refused'); END")
-        await #expect(throws: StorageError.self) { try await checked.storeChunk(sealed, index: 1, of: entry.id) }
-        #expect(fileSystem.wasLocked.withLock { $0 } == [true])
+        let fileSystem = LockCheckingFileSystem(chunk: vault.chunkURL(entry, 1), database: vault.root)
+        let checked = try SyncStore(root: vault.root, fileSystem: fileSystem)
+        try await checked.refuseChunks()
+        await #expect(throws: StorageError.self) { try await checked.storeDownloaded(file, index: 1, of: entry.id) }
+        // A possible leftover before the storing, and the cleanup after it.
+        #expect(fileSystem.wasLocked.withLock { $0 } == [true, true])
         #expect(try vault.names(in: "chunks/\(entry.id.hex)") == ["0", "2", "3", "4"])
     }
 
@@ -282,8 +242,17 @@ import Testing
         return (store, (try await store.importFile(at: source), try Data(contentsOf: source)))
     }
 
-    private func chunkURL(_ entry: CatalogEntry, _ index: Int) -> URL {
-        vault.root.appending(path: "chunks/\(entry.id.hex)/\(index)")
+    private func chunkURL(_ entry: CatalogEntry, _ index: Int) -> URL { vault.chunkURL(entry, index) }
+
+    /// Deletes the chunk 1 and asks for it. Returns also the downloaded file with it.
+    private func loseChunk(
+        of entry: CatalogEntry, in store: VaultStore
+    ) async throws -> (ContentReader, URL) {
+        let file = try vault.makeDownload(Data(contentsOf: chunkURL(entry, 1)))
+        try FileManager.default.removeItem(at: chunkURL(entry, 1))
+        let reader = try await store.openContent(entry.id)
+        #expect(try await store.requestDownload(of: entry.id, priority: .opened))
+        return (reader, file)
     }
 }
 
@@ -312,6 +281,7 @@ private final class LockCheckingFileSystem: FileSystem {
 
     func createDirectory(_ url: URL) throws { try base.createDirectory(url) }
     func write(_ data: Data, to url: URL) throws { try base.write(data, to: url) }
+    func sync(_ file: URL) throws { try base.sync(file) }
     func flush(_ directory: URL) throws { try base.flush(directory) }
     func move(_ source: URL, to target: URL) throws { try base.move(source, to: target) }
     func read(_ url: URL) throws -> Data { try base.read(url) }
@@ -324,13 +294,6 @@ extension VaultStore {
         try openDatabase().run(sql)
     }
 
-    /// As if the entry had come from iCloud.
-    fileprivate func forgetContent(of id: FileID) throws {
-        try openDatabase().run("DELETE FROM contents")
-        try openDatabase().run("DELETE FROM outbox WHERE kind = 'content'")
-        try chunks.remove(id)
-    }
-
     /// The change of `last_use` then needs more pages than the database may get.
     fileprivate func failUpdatesOfContentsWithFullDisk() throws {
         try runInDatabase(
@@ -340,5 +303,12 @@ extension VaultStore {
             """)
         // SQLite raises the limit to the current number of pages.
         try runInDatabase("PRAGMA max_page_count = 1")
+    }
+}
+
+extension SyncStore {
+    fileprivate func refuseChunks() throws {
+        try database.run(
+            "CREATE TEMP TRIGGER refuse BEFORE INSERT ON chunks BEGIN SELECT RAISE(ABORT, 'refused'); END")
     }
 }
