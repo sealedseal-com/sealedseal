@@ -221,6 +221,7 @@ extension SyncEngine {
             downloadState.offlineAttempts[chunk] = nil
             downloadState.signal?.yield()
         }
+        publisher.setDownload(0, of: chunk.index, in: chunk.file)
         do {
             try await download(load)
             publisher.finishDownload(of: chunk.index, in: chunk.file)

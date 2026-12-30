@@ -142,7 +142,25 @@ final class StatePublisher: Sendable {
 
     func endWaiting() { publish { $0.waitsFor = nil } }
 
+    // MARK: Transfers
+
+    /// The files whose chunks are on their way right now, each with the finished parts of these chunks added up. Nothing
+    /// while the requests only wait.
+    var transfers: [FileID: Double] {
+        content.withLock { content in
+            guard content.stop == nil, content.waitsFor == nil else { return [:] }
+            var transfers: [FileID: Double] = [:]
+            for (id, transfer) in Array(content.uploads) + Array(content.downloads) where !transfer.running.isEmpty {
+                transfers[id] = transfer.running.values.reduce(0, +)
+            }
+            return transfers
+        }
+    }
+
     // MARK: Uploads
+
+    /// What was being sent when the uploads ended waits again.
+    func endRunningUploads() { publish { for id in $0.uploads.keys { $0.uploads[id]?.running = [:] } } }
 
     var uploading: Set<FileID> { content.withLock { Set($0.uploads.keys) } }
 

@@ -85,6 +85,9 @@ public actor SyncEngine {
 
     public nonisolated var states: AsyncStream<SyncState> { publisher.states }
 
+    /// For `VaultStore.status(of:transfers:)`. In parts of chunks, unlike the percents of whole files in `SyncState`.
+    public nonisolated var transfers: [FileID: Double] { publisher.transfers }
+
     /// The open vault, `nil` when it locks. `onChange` gets what other devices changed. Does not start a cycle.
     public func attach(_ vault: VaultStore?, onChange: @escaping @Sendable (CatalogChanges) -> Void = { _ in }) {
         self.vault = vault

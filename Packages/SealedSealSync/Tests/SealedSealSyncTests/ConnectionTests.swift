@@ -125,6 +125,61 @@ private struct Devices {
         if let reader { await #expect(throws: CloudError.notSignedIn) { try await reader.value } }
         #expect(try await phone.vault.chunkCounts(of: file) == (0, 1))
     }
+
+    // MARK: The status of files
+
+    private func state(of id: FileID, on device: Device) async throws -> ItemState {
+        try await device.vault.status(of: id, transfers: device.engine.transfers).state
+    }
+
+    @Test func chunksOnTheirWayAreInTheStatus() async throws {
+        let mac = try await Device("Mac", vaults, cloud)
+        let file = try await mac.importFile("a.mov", chunks: 12, vaults).id
+        #expect(try await state(of: file, on: mac) == .onlyOnThisDevice)
+        let gate = Gate()
+        // The server has these chunks, but their confirmations are still on the way.
+        await cloud.setAfterCall { call in
+            if [.saveChunk, .loadChunk].contains(call.operation) { await gate.wait() }
+        }
+        await mac.engine.syncNow()
+        while mac.engine.transfers[file] != 6 { await Task.yield() }
+        #expect(try await state(of: file, on: mac) == .uploading(percent: 50))
+        // Not confirmed, so it is sent again.
+        await mac.engine.stop()
+        #expect(mac.engine.transfers.isEmpty)
+        #expect(try await state(of: file, on: mac) == .waitingForUpload)
+        gate.open()
+        await mac.sync()
+        #expect(try await state(of: file, on: mac) == .onDevice)
+
+        let phone = try await Device("Phone", vaults, cloud)
+        await phone.sync()
+        #expect(try await state(of: file, on: phone) == .inCloudOnly)
+        let phoneGate = Gate()
+        await cloud.setAfterCall { call in if call.operation == .loadChunk { await phoneGate.wait() } }
+        try await phone.vault.pin(file)
+        await phone.engine.syncNow()
+        while phone.engine.transfers[file] != 3 { await Task.yield() }
+        #expect(try await state(of: file, on: phone) == .downloading(percent: 25))
+        phoneGate.open()
+        await phone.engine.waitUntilIdle()
+        #expect(phone.engine.transfers.isEmpty)
+        #expect(try await state(of: file, on: phone) == .onDevice)
+    }
+
+    /// The row says that the file waits, and the status bar why.
+    @Test func nothingIsOnItsWayOffline() async throws {
+        let retry = RetryPolicy(sleep: { _ in try await Task.sleep(for: .seconds(1000)) })
+        let mac = try await Device("Mac", vaults, cloud, retry: retry)
+        await mac.sync()
+        let file = try await mac.importFile("a.mov", chunks: 3, vaults).id
+        await cloud.setBeforeCall { call in if call.operation == .saveChunk { mac.cloud.setOffline(true) } }
+        await mac.engine.syncNow()
+        while try await mac.state.pause != .offline { await Task.yield() }
+        #expect(mac.engine.transfers.isEmpty)
+        #expect(try await state(of: file, on: mac) == .waitingForUpload)
+        await mac.close()
+    }
 }
 
 extension SyncEngine {
