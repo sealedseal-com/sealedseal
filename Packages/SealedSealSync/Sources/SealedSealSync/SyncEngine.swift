@@ -475,6 +475,7 @@ extension SyncEngine {
         } catch let error as CloudError where !error.stopsSync {
             for record in records { results[record.name] = .failure(error) }
         }
+        try await checkAccountCounts()
 
         var saved: [String: Data] = [:]
         var conflicts: [String: CloudRecord] = [:]

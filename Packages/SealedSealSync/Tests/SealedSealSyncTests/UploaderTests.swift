@@ -84,8 +84,8 @@ struct UploaderTests {
 
         let interrupted = try await Device("Mac", vaults, cloud, failsOnce: true)
         let file = try await interrupted.importFile("a.txt", chunks: 1, vaults)
-        // The account, zones, two fetches and the entry come first.
-        await cloud.fail(.afterStoring(.offline), at: await cloud.calls.count + 6)
+        // The account, zones, two fetches, the entry and the account again come first.
+        await cloud.fail(.afterStoring(.offline), at: await cloud.calls.count + 7)
         await interrupted.sync()
         #expect(await cloud.records(in: .chunks).count == 1)
         await #expect(throws: StorageError.notInCloudYet(files: 1)) { try await interrupted.vault.release(file.id) }

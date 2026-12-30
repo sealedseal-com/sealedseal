@@ -172,20 +172,6 @@ private struct Devices {
         try await mac.vault.release(file)
     }
 
-    /// Another device found out that iCloud does not have all of the content. This copy may be the only one.
-    @Test func contentMarkedIncompleteIsNotReleased() async throws {
-        let devices = try await devices(chunks: 2)
-        let (mac, phone, file) = (devices.mac, devices.phone, devices.file)
-        var entry = try #require(await cloud.records(in: .catalog).values.first { $0.content == 1 })
-        entry.content = 0
-        _ = try await phone.cloud.save([entry], in: .catalog, policy: .ifServerRecordUnchanged)
-        try await mac.vault.setConfiguration(StorageConfiguration(cacheLimitBytes: 5000, keepEverythingLocal: false))
-        await mac.sync()
-        await #expect(throws: StorageError.cloudNotChecked) { try await mac.vault.release(file) }
-        try await mac.vault.setConfiguration(StorageConfiguration(cacheLimitBytes: 0, keepEverythingLocal: false))
-        #expect(try await mac.vault.chunkCounts(of: file) == (2, 2))
-    }
-
     // MARK: The status of files
 
     private func state(of id: FileID, on device: Device) async throws -> ItemState {

@@ -136,8 +136,6 @@ extension Device {
         try await life.calmDown()
         #expect(await life.missingFiles().isEmpty)
         #expect(life.releases > 20 && life.files.count > 50)
-        // An entry sent in the moment of the switch may be in the other account. It is safe, but not synchronized.
-        if switchesAccount { return }
         let trees = [try await life.devices[0].tree(), try await life.devices[1].tree()]
         #expect(trees[0] == trees[1])
         for (id, chunks) in life.files.filter({ !life.deleted.contains($0.key) }).prefix(30) {

@@ -20,86 +20,6 @@ import Testing
     private let newPassword = "another long password"
     private let cloud = FakeCloud()
 
-    // MARK: Helpers
-
-    private func makeMac(defaults: String? = nil) async throws -> TestDevice {
-        let mac = await TestDevice(cloud, defaults: defaults)
-        _ = try await mac.service.createVault(password: password)
-        try await mac.service.startSync()
-        await mac.sync()
-        return mac
-    }
-
-    private func makePhone() async throws -> TestDevice {
-        let phone = await TestDevice(cloud, isMac: false)
-        try await phone.service.joinVault(password: password)
-        await phone.sync()
-        return phone
-    }
-
-    private struct Source {
-        let url: URL
-        let hash: SHA256Digest
-    }
-
-    /// Writes made-up content, each megabyte different, and returns its hash.
-    private func makeSource(_ name: String, length: Int, on device: TestDevice) throws -> Source {
-        let url = device.place.directory.appending(path: name)
-        try Data().write(to: url)
-        let file = try FileHandle(forWritingTo: url)
-        defer { try? file.close() }
-        var (hash, left, number) = (SHA256(), length, UInt64.random(in: 0...(.max >> 1)))
-        while left > 0 {
-            number += 1
-            let line = withUnsafeBytes(of: number) { Data($0) }
-            let part = Data(repeating: UInt8(truncatingIfNeeded: number), count: min(left, 1 << 20) - min(left, 8))
-            let block = (line + part).prefix(left)
-            hash.update(data: block)
-            try file.write(contentsOf: block)
-            left -= block.count
-        }
-        return Source(url: url, hash: hash.finalize())
-    }
-
-    private func importFile(
-        _ name: String, length: Int, into folder: FileID? = nil, on device: TestDevice
-    ) async throws -> (id: FileID, hash: SHA256Digest) {
-        let source = try makeSource(name, length: length, on: device)
-        defer { try? FileManager.default.removeItem(at: source.url) }
-        return (try await device.service.importFile(at: source.url, into: folder) { _ in }.id, source.hash)
-    }
-
-    private func hash(of id: FileID, on device: TestDevice) async throws -> SHA256Digest {
-        let reader = try await device.service.openContent(id)
-        var hash = SHA256()
-        for start in stride(from: 0, to: reader.length, by: 4 << 20) {
-            hash.update(data: try await reader.read(start..<min(start + 4 << 20, reader.length)))
-        }
-        return hash.finalize()
-    }
-
-    /// Everything in the vault, one line for each item.
-    private func tree(_ device: TestDevice, in folder: FileID? = nil, path: String = "") async throws -> [String] {
-        var lines =
-            folder == nil ? try await device.service.trash().map { "trash \($0.name) \($0.id.hex)" }.sorted() : []
-        for item in try await device.service.children(of: folder) {
-            lines.append("\(path)/\(item.name) \(item.id.hex)")
-            if item.kind == .folder { lines += try await tree(device, in: item.id, path: "\(path)/\(item.name)") }
-        }
-        return folder == nil ? lines.sorted() : lines
-    }
-
-    private func localChunks(of id: FileID, on device: TestDevice) -> Int {
-        let folder = device.place.root.appending(path: "chunks/\(id.hex)")
-        return (try? FileManager.default.contentsOfDirectory(atPath: folder.path).count) ?? 0
-    }
-
-    private func loadCount() async -> Int { await cloud.calls.filter { $0.operation == .loadChunk }.count }
-
-    private func chunkCount(of id: FileID) async -> Int {
-        await cloud.names(in: .chunks).filter { $0.hasPrefix(id.hex) }.count
-    }
-
     // MARK: The goal of the phase
 
     /// Two devices agree on the content even after failures of the network and after the storage was full.
@@ -317,6 +237,46 @@ import Testing
         #expect(try await tree(stranger).isEmpty)
     }
 
+    /// Each device has one of the files whole when the vault disappears from iCloud. One uploads it again and in the middle
+    /// of it the account changes for a while. In the end iCloud has both files and only then the copies may go.
+    @Test func removedVaultIsRestoredByBothDevices() async throws {
+        let name = "SealedSealTests-\(UUID().uuidString)"
+        defer { UserDefaults.standard.removePersistentDomain(forName: name) }
+        let mac = try await makeMac(defaults: name)
+        try await mac.service.setKeepsEverythingOnDevice(false)
+        let phone = try await makePhone()
+        let macFile = try await importFile("mac.mov", length: 33 << 20, on: mac)
+        let phoneFile = try await importFile("phone.mov", length: 13 << 20, on: phone)
+        for device in [mac, phone, mac] { await device.sync() }
+        try await cloud.device(account: "other").createZones(Set(CloudZone.allCases))
+        await cloud.removeAllData()
+        for device in [mac, phone] {
+            await device.sync()
+            await device.waitForState { $0.pause == .removedFromCloud }
+        }
+
+        await cloud.setAfterCall { call in if call.operation == .saveChunk { mac.cloud.signIn(to: "other") } }
+        try await mac.service.resolveRemovedVault(uploadAgain: true)
+        await mac.sync()
+        await cloud.setAfterCall(nil)
+        await mac.sync()
+        await mac.waitForState { $0.pause == .otherAccount }
+        await #expect(throws: VaultError.self) { try await mac.service.setKeptOnDevice(false, macFile.id) }
+
+        mac.cloud.signIn(to: FakeCloud.defaultAccount)
+        for device in [mac, mac, phone, mac, phone] { await device.sync() }
+        #expect(await chunkCount(of: macFile.id) == 9)
+        #expect(await chunkCount(of: phoneFile.id) == 4)
+        for (device, own, foreign) in [(mac, macFile, phoneFile), (phone, phoneFile, macFile)] {
+            #expect(try await device.service.itemsWithMissingContent().isEmpty)
+            #expect(try await device.service.setKeptOnDevice(false, own.id) == 0)
+            #expect(localChunks(of: own.id, on: device) == 0)
+            #expect(try await hash(of: foreign.id, on: device) == foreign.hash)
+        }
+        #expect(try await hash(of: macFile.id, on: mac) == macFile.hash)
+        #expect(try await hash(of: phoneFile.id, on: phone) == phoneFile.hash)
+    }
+
     // MARK: Keys
 
     @Test func passwordChangesWhileOtherDeviceIsOffline() async throws {
@@ -478,5 +438,87 @@ private struct SeededGenerator: RandomNumberGenerator {
         value = (value ^ (value >> 30)) &* 0xBF58_476D_1CE4_E5B9
         value = (value ^ (value >> 27)) &* 0x94D0_49BB_1331_11EB
         return value ^ (value >> 31)
+    }
+}
+
+// MARK: - Helpers
+
+extension TwoDevicesTests {
+    private func makeMac(defaults: String? = nil) async throws -> TestDevice {
+        let mac = await TestDevice(cloud, defaults: defaults)
+        _ = try await mac.service.createVault(password: password)
+        try await mac.service.startSync()
+        await mac.sync()
+        return mac
+    }
+
+    private func makePhone() async throws -> TestDevice {
+        let phone = await TestDevice(cloud, isMac: false)
+        try await phone.service.joinVault(password: password)
+        await phone.sync()
+        return phone
+    }
+
+    private struct Source {
+        let url: URL
+        let hash: SHA256Digest
+    }
+
+    /// Writes made-up content, each megabyte different, and returns its hash.
+    private func makeSource(_ name: String, length: Int, on device: TestDevice) throws -> Source {
+        let url = device.place.directory.appending(path: name)
+        try Data().write(to: url)
+        let file = try FileHandle(forWritingTo: url)
+        defer { try? file.close() }
+        var (hash, left, number) = (SHA256(), length, UInt64.random(in: 0...(.max >> 1)))
+        while left > 0 {
+            number += 1
+            let line = withUnsafeBytes(of: number) { Data($0) }
+            let part = Data(repeating: UInt8(truncatingIfNeeded: number), count: min(left, 1 << 20) - min(left, 8))
+            let block = (line + part).prefix(left)
+            hash.update(data: block)
+            try file.write(contentsOf: block)
+            left -= block.count
+        }
+        return Source(url: url, hash: hash.finalize())
+    }
+
+    private func importFile(
+        _ name: String, length: Int, into folder: FileID? = nil, on device: TestDevice
+    ) async throws -> (id: FileID, hash: SHA256Digest) {
+        let source = try makeSource(name, length: length, on: device)
+        defer { try? FileManager.default.removeItem(at: source.url) }
+        return (try await device.service.importFile(at: source.url, into: folder) { _ in }.id, source.hash)
+    }
+
+    private func hash(of id: FileID, on device: TestDevice) async throws -> SHA256Digest {
+        let reader = try await device.service.openContent(id)
+        var hash = SHA256()
+        for start in stride(from: 0, to: reader.length, by: 4 << 20) {
+            hash.update(data: try await reader.read(start..<min(start + 4 << 20, reader.length)))
+        }
+        return hash.finalize()
+    }
+
+    /// Everything in the vault, one line for each item.
+    private func tree(_ device: TestDevice, in folder: FileID? = nil, path: String = "") async throws -> [String] {
+        var lines =
+            folder == nil ? try await device.service.trash().map { "trash \($0.name) \($0.id.hex)" }.sorted() : []
+        for item in try await device.service.children(of: folder) {
+            lines.append("\(path)/\(item.name) \(item.id.hex)")
+            if item.kind == .folder { lines += try await tree(device, in: item.id, path: "\(path)/\(item.name)") }
+        }
+        return folder == nil ? lines.sorted() : lines
+    }
+
+    private func localChunks(of id: FileID, on device: TestDevice) -> Int {
+        let folder = device.place.root.appending(path: "chunks/\(id.hex)")
+        return (try? FileManager.default.contentsOfDirectory(atPath: folder.path).count) ?? 0
+    }
+
+    private func loadCount() async -> Int { await cloud.calls.filter { $0.operation == .loadChunk }.count }
+
+    private func chunkCount(of id: FileID) async -> Int {
+        await cloud.names(in: .chunks).filter { $0.hasPrefix(id.hex) }.count
     }
 }

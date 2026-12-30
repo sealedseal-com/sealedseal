@@ -59,10 +59,19 @@ extension SyncEngine {
     /// To be called after an answer about what iCloud has. The account or a zone may have changed since the cycle checked
     /// them, and then the answer says nothing about this vault. The next cycle finds out what happened.
     func checkAnswerCounts() async throws {
+        try await checkAccountCounts()
         let cloud = cloud
-        guard try await request({ try await cloud.accountID() }) == store.account(),
-            try await request({ try await cloud.zoneIDs() }) == store.zoneIDs()
-        else {
+        guard try await request({ try await cloud.zoneIDs() }) == store.zoneIDs() else {
+            needsCycle = true
+            throw CancellationError()
+        }
+    }
+
+    /// To be called before something counts as saved or deleted. What another account took waits to be sent again. After a
+    /// loss of a zone that happens anyway.
+    func checkAccountCounts() async throws {
+        let cloud = cloud
+        guard try await request({ try await cloud.accountID() }) == store.account() else {
             needsCycle = true
             throw CancellationError()
         }
