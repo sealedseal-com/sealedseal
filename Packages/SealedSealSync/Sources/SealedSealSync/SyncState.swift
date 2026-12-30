@@ -48,6 +48,9 @@ public struct SyncState: Sendable, Equatable {
     /// Files being downloaded to be kept on this device, in percent up to 99. What readers ask for is not here.
     public internal(set) var downloadProgress: [FileID: Int] = [:]
 
+    /// About the password and the recovery key.
+    public internal(set) var keyNotice: KeyNotice?
+
     public init() {}
 }
 

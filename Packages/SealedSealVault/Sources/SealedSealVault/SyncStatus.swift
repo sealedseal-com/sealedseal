@@ -1,4 +1,5 @@
 import Foundation
+import SealedSealStorage
 import SealedSealSync
 import SealedSealUI
 import Synchronization
@@ -75,7 +76,21 @@ extension SealedSealUI.SyncState {
             case .other: .storage(code: -1)
             }
         }
+        keyNotice = state.keyNotice.map(KeyNotice.init)
         loadedItems = state.loadedItems
         (waitingChanges, waitingBytes, progress) = (state.waitingChanges, state.waitingBytes, state.progress)
+    }
+}
+
+extension SealedSealUI.SyncState.KeyNotice {
+    fileprivate init(_ notice: SealedSealStorage.KeyNotice) {
+        self =
+            switch notice {
+            case .unconfirmed: .unconfirmed
+            case .refused: .refused
+            case .changedElsewhere: .changedElsewhere
+            case .damagedInCloud: .damagedInCloud
+            case .newerVersion: .newerVersion
+            }
     }
 }

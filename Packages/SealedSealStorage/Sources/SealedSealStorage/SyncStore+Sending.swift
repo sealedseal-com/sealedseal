@@ -24,16 +24,6 @@ extension SyncStore {
 // MARK: - The outbox
 
 extension SyncStore {
-    /// The header as JSON, when it waits to be sent.
-    public func nextHeader() throws -> OutgoingRecord? {
-        try outgoing(
-            """
-            SELECT 'vault', sequence, value, NULL, NULL FROM outbox JOIN meta ON meta.key = 'header'
-            WHERE kind = 'header' AND operation = 'save'
-            """, [], maxBytes: .max
-        ).first
-    }
-
     /// Waiting thumbnails, named by their files, within the limits of `nextEntries`.
     public func nextThumbnails(after sequence: Int64 = 0, limit: Int, maxBytes: Int) throws -> [OutgoingRecord] {
         try outgoing(

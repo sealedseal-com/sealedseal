@@ -50,20 +50,13 @@ struct TestDevice: Sendable {
     }
 }
 
-private struct UploadedVault {
+/// A device whose vault, with one file in a folder, is in iCloud.
+struct UploadedVault {
     let mac: TestDevice
     let key: RecoveryKeyCode
     let folder: CatalogEntry
-}
 
-/// Joining the vault from another device, and what the account does to it.
-@Suite(.timeLimit(.minutes(5)), .watchdog) struct JoiningTests {
-    private let password = "correct horse battery"
-    private let newPassword = "another long password"
-    private let cloud = FakeCloud()
-
-    /// A device whose vault, with one file in a folder, is in iCloud.
-    private func uploadedVault() async throws -> UploadedVault {
+    static func make(in cloud: FakeCloud, password: String) async throws -> UploadedVault {
         let mac = await TestDevice(cloud)
         let key = try await mac.service.createVault(password: password)
         let folder = try await mac.service.createFolder(named: "Folder", in: nil)
@@ -73,6 +66,17 @@ private struct UploadedVault {
         try await mac.service.startSync()
         await mac.sync()
         return UploadedVault(mac: mac, key: key, folder: folder)
+    }
+}
+
+/// Joining the vault from another device, and what the account does to it.
+@Suite(.timeLimit(.minutes(5)), .watchdog) struct JoiningTests {
+    private let password = "correct horse battery"
+    private let newPassword = "another long password"
+    private let cloud = FakeCloud()
+
+    private func uploadedVault() async throws -> UploadedVault {
+        try await UploadedVault.make(in: cloud, password: password)
     }
 
     // MARK: Joining
@@ -132,6 +136,8 @@ private struct UploadedVault {
 
         await mac.sync()
         for device in [mac, phone] {
+            await device.service.lock()
+            try await device.service.unlock(password: newPassword)
             await device.service.lock()
             await #expect(throws: VaultError.wrongPassword) { try await device.service.unlock(password: password) }
             try await device.service.unlock(password: newPassword)
@@ -232,26 +238,5 @@ private struct UploadedVault {
         await phone.service.lock()
         try await phone.service.unlock(recoveryKey: key, newPassword: password)
         #expect(await cloud.records(in: .catalog) == before)
-    }
-
-    // MARK: Keys
-
-    /// Until a change can reach all devices (#134).
-    @Test func keysOfSynchronizedVaultCannotChange() async throws {
-        let uploaded = try await uploadedVault()
-        let (mac, key) = (uploaded.mac, uploaded.key)
-        let header = try VaultStore.storedHeader(at: mac.place.root)
-        await #expect(throws: VaultError.keysCannotChangeYet) {
-            try await mac.service.changePassword(from: password, to: newPassword)
-        }
-        await #expect(throws: VaultError.keysCannotChangeYet) {
-            try await mac.service.replaceRecoveryKey(password: password)
-        }
-        await mac.service.lock()
-        await #expect(throws: VaultError.keysCannotChangeYet) {
-            try await mac.service.unlock(recoveryKey: key, newPassword: newPassword)
-        }
-        #expect(try VaultStore.storedHeader(at: mac.place.root) == header)
-        try await mac.service.unlock(password: password)
     }
 }
