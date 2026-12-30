@@ -1,4 +1,5 @@
 import Foundation
+import SealedSealCore
 
 /// Why the vault refused or failed to do something. It never carries names, paths or content.
 public enum VaultError: Error, Equatable, Sendable {
@@ -27,6 +28,12 @@ public enum VaultError: Error, Equatable, Sendable {
     case contentNotLocal
     /// The content is only in iCloud and there is no connection.
     case notAvailableOffline
+    /// This many files cannot be removed from this device, because they are not safely in iCloud.
+    case notInCloudYet(files: Int)
+    /// Whether the file is still in iCloud has yet to be checked.
+    case cloudNotChecked
+    /// This folder keeps the item on this device.
+    case pinnedByFolder(FileID)
     case contentDamaged(chunk: Int)
     case invalidRange
     case exportFailed
@@ -83,6 +90,11 @@ public enum VaultError: Error, Equatable, Sendable {
         case .contentNotLocal: .error("The content of the file is not on this device.")
         case .notAvailableOffline:
             .error("The file is only in iCloud and this device is offline. Connect to the internet and try again.")
+        case .notInCloudYet:
+            .error("The file is not in iCloud yet. It stays on this device until it is uploaded.")
+        case .cloudNotChecked:
+            .error("It is being checked that the file is still in iCloud. Try again in a moment.")
+        case .pinnedByFolder: .error("The item is kept on this device by a folder it is in.")
         case .contentDamaged: .error("The content of the file is damaged.")
         case .invalidRange: .error("The file could not be read.")
         case .exportFailed: .error("The file could not be exported.")

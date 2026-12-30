@@ -167,101 +167,6 @@ public actor StoredVaultService: VaultService {
         await engine?.detach(closing)
     }
 
-    // MARK: iCloud
-
-    public nonisolated var syncStates: AsyncStream<SealedSealUI.SyncState> { syncStatus.states }
-
-    public func cloudVault() async throws -> CloudVaultState {
-        guard let cloud else { return .noAccount }
-        do {
-            return try await CloudVault.exists(in: cloud) ? .found : .none
-        } catch CloudError.notSignedIn {
-            return .noAccount
-        } catch {
-            return .unknown
-        }
-    }
-
-    public func joinVault(password: String) async throws {
-        let startedAt = lockCount
-        let found = try await vaultToJoin()
-        let vaultKey = try mappingErrors { try found.header.unlock(password: password, hasher: hasher) }
-        try await store(found.header, vaultKey, account: found.account, startedAt: startedAt)
-    }
-
-    public func joinVault(recoveryKey: RecoveryKeyCode, newPassword: String) async throws {
-        let startedAt = lockCount
-        let found = try await vaultToJoin()
-        let (header, vaultKey) = try mappingErrors {
-            let vaultKey = try Self.vaultKey(of: found.header, recoveryKey: recoveryKey)
-            return (try found.header.changingPassword(to: newPassword, vaultKey: vaultKey, hasher: hasher), vaultKey)
-        }
-        // First there, so that this device never has a password the others do not get.
-        try await mappingErrors { [cloud] in
-            guard let cloud else { throw VaultError.noCloudAccount }
-            try await found.replaceHeader(with: header, in: cloud)
-        }
-        try await store(header, vaultKey, account: found.account, startedAt: startedAt)
-    }
-
-    private func vaultToJoin() async throws -> CloudVault {
-        guard let cloud else { throw VaultError.noCloudAccount }
-        guard try !vaultExists() else { throw VaultError.vaultAlreadyExists }
-        guard let found = try await mappingErrors({ try await CloudVault.load(from: cloud) }) else {
-            throw VaultError.cloudVaultNotFound
-        }
-        return found
-    }
-
-    /// Stores the vault from iCloud on this device and opens it, unless a lock came since `startedAt`.
-    private func store(_ header: VaultHeader, _ vaultKey: VaultKey, account: String, startedAt: Int) async throws {
-        let joined = try mappingErrors {
-            try FolderLock.createFolder(root)
-            guard try storedHeader() == nil else { throw VaultError.vaultAlreadyExists }
-            return try VaultStore.create(
-                at: root, header: header, vaultKey: vaultKey, configuration: currentConfiguration(isSynchronized: true),
-                joining: account)
-        }
-        biometrics?.forgetEverything()
-        guard lockCount == startedAt else { return await joined.close() }
-        store = joined
-        await connect()
-    }
-
-    public func startSync() async throws {
-        _ = try openStore()
-        guard let cloud else { throw VaultError.noCloudAccount }
-        let account = try await mappingErrors { try await cloud.accountID() }
-        if try mappingErrors({ try !VaultStore.isSynchronized(at: root) }) {
-            let syncStore = try mappingErrors { try SyncStore(root: root) }
-            try await mappingErrors { try await syncStore.bindAccount(account) }
-        }
-        // It was opened as a vault that is only on this device. The sync is on whatever happens here, and the next
-        // unlock applies the same.
-        try? await store?.setConfiguration(currentConfiguration())
-        await connect()
-    }
-
-    /// Hands the open vault to the engine, which is made at the first use, and starts a cycle. Does nothing for a vault
-    /// that is not synchronized.
-    private func connect() async {
-        guard let cloud, let opened = store else { return }
-        do {
-            if engine == nil {
-                guard try VaultStore.isSynchronized(at: root) else { return }
-                let new = SyncEngine(store: try SyncStore(root: root), cloud: cloud)
-                engine = new
-                syncStatus.follow(new.states)
-            }
-        } catch {
-            return syncStatus.update { $0.failure = VaultError(mapping: error) }
-        }
-        await engine?.attach(opened) { [syncStatus] _ in syncStatus.update { $0.catalogVersion += 1 } }
-        // A lock may have come during the `await`.
-        guard store === opened else { return await engine?.detach(opened) ?? () }
-        await engine?.startCycle()
-    }
-
     // MARK: Keys
 
     public func changePassword(from current: String, to new: String) async throws {
@@ -430,17 +335,17 @@ public actor StoredVaultService: VaultService {
 
     // MARK: Status
 
-    /// Without iCloud a file that is not whole on this device is damaged. The status of a folder says nothing about
-    /// the files in it yet. `VaultStore.status(of:)` is for a vault with iCloud: it would not see a chunk lost from the
-    /// disk and would call a file that is waiting for upload missing as soon as one chunk is.
     public func status(of id: FileID) async throws -> SealedSealUI.ItemStatus {
         let store = try openStore()
+        return try await mappingErrors { SealedSealUI.ItemStatus(try await store.status(of: id)) }
+    }
+
+    public func setKeptOnDevice(_ isKept: Bool, _ id: FileID) async throws -> Int {
+        let store = try openStore()
         return try await mappingErrors {
-            guard try await store.item(id).kind != .folder else { return SealedSealUI.ItemStatus(state: .onDevice) }
-            let count = try await store.chunkCounts(of: id)
-            if count.local == count.total { return SealedSealUI.ItemStatus(state: .onDevice) }
-            guard count.local > 0 else { return SealedSealUI.ItemStatus(state: .missing) }
-            return SealedSealUI.ItemStatus(state: .partial(localChunks: count.local, totalChunks: count.total))
+            guard isKept else { return try await store.release(id) }
+            try await store.pin(id)
+            return 0
         }
     }
 
@@ -531,5 +436,102 @@ public actor StoredVaultService: VaultService {
         if folderLock == nil { folderLock = try FolderLock(root) }
         guard folderLock != nil else { return nil }
         return try VaultStore.storedHeader(at: root)
+    }
+}
+
+// MARK: - iCloud
+
+extension StoredVaultService {
+    public nonisolated var syncStates: AsyncStream<SealedSealUI.SyncState> { syncStatus.states }
+
+    public func cloudVault() async throws -> CloudVaultState {
+        guard let cloud else { return .noAccount }
+        do {
+            return try await CloudVault.exists(in: cloud) ? .found : .none
+        } catch CloudError.notSignedIn {
+            return .noAccount
+        } catch {
+            return .unknown
+        }
+    }
+
+    public func joinVault(password: String) async throws {
+        let startedAt = lockCount
+        let found = try await vaultToJoin()
+        let vaultKey = try mappingErrors { try found.header.unlock(password: password, hasher: hasher) }
+        try await store(found.header, vaultKey, account: found.account, startedAt: startedAt)
+    }
+
+    public func joinVault(recoveryKey: RecoveryKeyCode, newPassword: String) async throws {
+        let startedAt = lockCount
+        let found = try await vaultToJoin()
+        let (header, vaultKey) = try mappingErrors {
+            let vaultKey = try Self.vaultKey(of: found.header, recoveryKey: recoveryKey)
+            return (try found.header.changingPassword(to: newPassword, vaultKey: vaultKey, hasher: hasher), vaultKey)
+        }
+        // First there, so that this device never has a password the others do not get.
+        try await mappingErrors { [cloud] in
+            guard let cloud else { throw VaultError.noCloudAccount }
+            try await found.replaceHeader(with: header, in: cloud)
+        }
+        try await store(header, vaultKey, account: found.account, startedAt: startedAt)
+    }
+
+    private func vaultToJoin() async throws -> CloudVault {
+        guard let cloud else { throw VaultError.noCloudAccount }
+        guard try !vaultExists() else { throw VaultError.vaultAlreadyExists }
+        guard let found = try await mappingErrors({ try await CloudVault.load(from: cloud) }) else {
+            throw VaultError.cloudVaultNotFound
+        }
+        return found
+    }
+
+    /// Stores the vault from iCloud on this device and opens it, unless a lock came since `startedAt`.
+    private func store(_ header: VaultHeader, _ vaultKey: VaultKey, account: String, startedAt: Int) async throws {
+        let joined = try mappingErrors {
+            try FolderLock.createFolder(root)
+            guard try storedHeader() == nil else { throw VaultError.vaultAlreadyExists }
+            return try VaultStore.create(
+                at: root, header: header, vaultKey: vaultKey, configuration: currentConfiguration(isSynchronized: true),
+                joining: account)
+        }
+        biometrics?.forgetEverything()
+        guard lockCount == startedAt else { return await joined.close() }
+        store = joined
+        await connect()
+    }
+
+    public func startSync() async throws {
+        _ = try openStore()
+        guard let cloud else { throw VaultError.noCloudAccount }
+        let account = try await mappingErrors { try await cloud.accountID() }
+        if try mappingErrors({ try !VaultStore.isSynchronized(at: root) }) {
+            let syncStore = try mappingErrors { try SyncStore(root: root) }
+            try await mappingErrors { try await syncStore.bindAccount(account) }
+        }
+        // It was opened as a vault that is only on this device. The sync is on whatever happens here, and the next
+        // unlock applies the same.
+        try? await store?.setConfiguration(currentConfiguration())
+        await connect()
+    }
+
+    /// Hands the open vault to the engine, which is made at the first use, and starts a cycle. Does nothing for a vault
+    /// that is not synchronized.
+    private func connect() async {
+        guard let cloud, let opened = store else { return }
+        do {
+            if engine == nil {
+                guard try VaultStore.isSynchronized(at: root) else { return }
+                let new = SyncEngine(store: try SyncStore(root: root), cloud: cloud)
+                engine = new
+                syncStatus.follow(new.states)
+            }
+        } catch {
+            return syncStatus.update { $0.failure = VaultError(mapping: error) }
+        }
+        await engine?.attach(opened) { [syncStatus] _ in syncStatus.update { $0.catalogVersion += 1 } }
+        // A lock may have come during the `await`.
+        guard store === opened else { return await engine?.detach(opened) ?? () }
+        await engine?.startCycle()
     }
 }

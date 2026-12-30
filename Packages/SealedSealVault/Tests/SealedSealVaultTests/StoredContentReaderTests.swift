@@ -75,7 +75,8 @@ import Testing
             try await group.waitForAll()
         }
         #expect(await loads() == ["\(phone.id.hex)-1"])
-        #expect(try await phone.vault.status(of: phone.id).state == .partial(localChunks: 1, totalChunks: 3))
+        #expect(try await phone.vault.status(of: phone.id).state == .partial)
+        #expect(try await phone.vault.chunkCounts(of: phone.id) == (1, 3))
         #expect(try await reader.read(0..<Int64(Self.length)) == content)
         #expect(await loads().count == 3)
     }
@@ -149,7 +150,7 @@ import Testing
         #expect(try !VaultStore.isSynchronized(at: root))
 
         var settings = SyncConfiguration()
-        for (uploads, state) in [(0, SealedSealStorage.LocalState.onDevice), (6, .inCloudOnly)] {
+        for (uploads, state) in [(0, SealedSealStorage.ItemState.waitingForUpload), (6, .inCloudOnly)] {
             settings.parallelUploads = uploads
             let engine = SyncEngine(
                 store: try SyncStore(root: root), cloud: await cloud.device(), configuration: settings)

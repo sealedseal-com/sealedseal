@@ -34,6 +34,10 @@ public enum StorageError: Error, Equatable {
     case contentDamaged(chunk: Int)
     /// iCloud has not confirmed all chunks of the file, so the content does not count as uploaded.
     case chunksNotConfirmed
+    /// This many files are not safely in iCloud, so their content stays on this device.
+    case notInCloudYet(files: Int)
+    /// The file was confirmed by iCloud, but it has yet to be checked that this still holds.
+    case cloudNotChecked
     /// The item is kept on the device by this pinned folder.
     case pinnedByFolder(FileID)
 }

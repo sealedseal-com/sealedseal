@@ -28,7 +28,7 @@ SQLite from the system, in the write-ahead log mode. Every commit is flushed to 
 | `meta` | A value of the whole vault: the header needed to unlock it with no network, the identifier of the iCloud account, and for each zone in iCloud its identifier and the token of the last fetch; `joining` until a vault joined from iCloud has its whole catalog | `key`, `value` |
 | `entries` | One sealed catalog entry, a file or a folder | `record_name` (a random UUID), `sealed`; the version iCloud confirmed last: `base_sealed`, `system_fields`, `cloud_content` (0 uploading, 1 complete, 2 removed), all null for an entry that is not there |
 | `thumbnails` | One sealed thumbnail; a file from which none can be made has no row | `file_id`, `sealed` |
-| `contents` | A file whose content this device has or had | `file_id`, `chunk_count` (of the whole file), `uploaded` (safely in iCloud), `last_use` (a growing counter, not a time), `checked` (whether the confirmation in `uploaded` holds now), `release_when_uploaded`\* |
+| `contents` | A file whose content this device has or had | `file_id`, `chunk_count` (of the whole file), `uploaded` (safely in iCloud), `last_use` (a growing counter, not a time), `checked` (whether the confirmation in `uploaded` holds now), `release_when_uploaded` (the user has released it, but it could not be removed yet) |
 | `chunks` | A chunk present on this device; goes with its row in `contents` | `file_id`, `idx`, `size` (sealed), `uploaded` (confirmed by iCloud), `verified` (0 for a chunk downloaded without the key, until it is checked) |
 | `pins` | A pinned file or folder, on this device only | `file_id` |
 | `outbox` | A change to send to iCloud. Content to upload is not here: it is what `contents` has with `uploaded` = 0 | `sequence` (random), `kind` (`header`, `entry`, `thumbnail`, `content`), `key`, `operation` (`save`, `delete`), `chunk_count` (of a file whose content is to be deleted from iCloud; 0 for a waiting tombstone of an item that expired by itself) |
@@ -83,7 +83,13 @@ The interface asks for a thumbnail only when its row or tile is on the screen, a
 1. In one transaction the pin is removed (only by a release) and so are the rows in `chunks` of the released files. The row in `contents` stays, so the content is known to be in iCloud.
 2. After the commit the files are removed. Another transaction holds the write lock meanwhile, so that a chunk stored again by another process is not lost.
 
-Files that are not uploaded, are open, or are still pinned are skipped. The cache limit counts only uploaded content that is not pinned and releases whole files from the least recently used one. With "keep everything local" nothing is released.
+Content is removed only when it is safely in iCloud: `uploaded` and `checked` are both 1, read in the same transaction as the removal. A single file that is not is refused and keeps its pin; with none of its chunks on this device there is nothing to lose and only the pin is removed. In a folder such files stay and get `release_when_uploaded`, and so does an open file. The release is finished after the confirmation, after the last reader is gone, or at the next opening, only while no other handle of the vault is open. Pinning the file or a folder with it cancels the wait, and so do moving it into a pinned folder, even for a while and before the confirmation, and "keep everything local".
+
+The cache limit counts only content safely in iCloud that is not pinned and releases whole files from the least recently used one; open files are skipped. With "keep everything local" nothing is released.
+
+### Status
+
+The status of an item is not stored. It follows from `contents`, `chunks`, `downloads`, `cloud_content` of the entry and from whether the vault belongs to an iCloud account; the table is in the [plan of the sync](superpowers/plans/2026-12-30-sync.md#2-status-and-progress). What is being transferred right now is known only to the sync, which passes it in. For a single file the disk is checked too, so a lost chunk is seen at once; the status of its folder shows it after the file was opened.
 
 A vault that does not synchronize keeps everything on every device. Once it synchronizes, the limit is 5 GB on iPhone and iPad; on the Mac everything stays by default, and without that option the limit is 20 GB. This applies at once when a device joins a vault or turns the sync on.
 

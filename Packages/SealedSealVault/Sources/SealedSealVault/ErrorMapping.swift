@@ -56,8 +56,11 @@ extension VaultError {
         case .wouldCreateCycle: .wouldCreateCycle
         case .contentNotLocal: .contentNotLocal
         case .contentDamaged(let chunk): .contentDamaged(chunk: chunk)
-        // The interface cannot pin anything yet, and only the sync confirms chunks.
-        case .pinnedByFolder, .chunksNotConfirmed: .storage(code: -1)
+        case .notInCloudYet(let files): .notInCloudYet(files: files)
+        case .cloudNotChecked: .cloudNotChecked
+        case .pinnedByFolder(let folder): .pinnedByFolder(folder)
+        // Only the sync confirms chunks.
+        case .chunksNotConfirmed: .storage(code: -1)
         }
     }
 
@@ -78,5 +81,30 @@ extension VaultError {
         case .kdfFailed: .storage(code: ENOMEM)
         case .invalidKeyLength, .invalidFileID, .malformed: .storage(code: -1)
         }
+    }
+}
+
+extension SealedSealUI.ItemStatus {
+    init(_ status: SealedSealStorage.ItemStatus) {
+        let state: SealedSealUI.ItemState =
+            switch status.state {
+            case .missing: .missing
+            case .uploading(let percent): .uploading(percent: percent)
+            case .waitingForUpload: .waitingForUpload
+            case .onlyOnThisDevice: .onlyOnThisDevice
+            case .notUploadedYet: .notUploadedYet
+            case .downloading(let percent): .downloading(percent: percent)
+            case .onDevice: .onDevice
+            case .partial: .partial
+            case .inCloudOnly: .inCloudOnly
+            }
+        let pin: SealedSealUI.PinState =
+            switch status.pin {
+            case .none: .none
+            case .own: .own
+            case .byFolder(let folder): .byFolder(folder)
+            case .everything: .everything
+            }
+        self.init(state: state, pin: pin)
     }
 }

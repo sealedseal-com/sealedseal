@@ -83,8 +83,8 @@ import Testing
         }
         #expect(try vault.snapshot() == before)
         #expect(try marks(of: file) == [.int(0), .int(0)])
-        try await store.release(file.id)
-        #expect(try await store.status(of: file.id).state == .onDevice)
+        await #expect(throws: StorageError.notInCloudYet(files: 1)) { try await store.release(file.id) }
+        #expect(try await store.status(of: file.id).state == .onlyOnThisDevice)
 
         try await sync.confirmChunk(4, of: file.id)
         #expect(try await sync.nextUpload() == nil)
@@ -178,8 +178,8 @@ import Testing
         try setCloudContent(1, of: name)
         #expect(try marks(of: file) == [.int(0), .int(0)])
         #expect(try await !store.requestDownload(of: file.id, priority: .opened))
-        try await store.release(file.id)
-        #expect(try await store.status(of: file.id).state == .onDevice)
+        await #expect(throws: StorageError.notInCloudYet(files: 1)) { try await store.release(file.id) }
+        #expect(try await store.status(of: file.id).state == .onlyOnThisDevice)
         #expect(try await sync.nextUpload()?.chunks == [0, 1, 2, 3, 4])
     }
 

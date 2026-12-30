@@ -154,7 +154,7 @@ private final class Gate: Sendable {
         await phone.sync()
         #expect(try await phone.state.pause == .deviceFull)
         #expect(try await !phone.vault.status(of: own.id).isWaitingForUpload)
-        #expect(try await phone.vault.status(of: files[0].id).state == .inCloudOnly)
+        #expect(try await phone.vault.status(of: files[0].id).state == .downloading(percent: 0))
         #expect(await cloud.loadedChunks().isEmpty)
         await #expect(throws: StorageError.diskFull) {
             try await phone.engine.requestChunks([1], of: files[0].id, priority: .opened)
@@ -221,7 +221,7 @@ private final class Gate: Sendable {
         await phone.engine.syncNow()
         await waitForLoads(1)
         try await phone.engine.requestChunks([2], of: files[1].id, priority: .playback)
-        #expect(try await phone.vault.status(of: files[0].id).state == .inCloudOnly)
+        #expect(try await phone.vault.status(of: files[0].id).state == .downloading(percent: 0))
         gate.open()
         await phone.engine.waitUntilIdle()
         #expect(try await isWhole(files[0], on: phone))
@@ -291,7 +291,7 @@ private final class Gate: Sendable {
         // It does not stop the others.
         try await phone.vault.pin(id)
         await phone.sync()
-        #expect(try await phone.vault.status(of: id).state == .partial(localChunks: 4, totalChunks: 5))
+        #expect(try await phone.vault.chunkCounts(of: id) == (4, 5))
         #expect(try await phone.state.failure == .storage(.contentDamaged(chunk: 1)))
         #expect(await cloud.loadedChunks().count == 8)
     }
@@ -335,7 +335,7 @@ private final class Gate: Sendable {
         try await phone.engine.requestChunks([1], of: video.id, priority: .playback)
         await phone.engine.waitUntilIdle()
         #expect(try await isWhole(big, on: phone))
-        #expect(try await phone.vault.status(of: video.id).state == .partial(localChunks: 1, totalChunks: 3))
+        #expect(try await phone.vault.chunkCounts(of: video.id) == (1, 3))
     }
 }
 

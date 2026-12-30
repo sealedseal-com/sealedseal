@@ -360,6 +360,36 @@
           }
         }
       }
+    },
+    "The file is not in iCloud yet. It stays on this device until it is uploaded." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soubor ještě není v iCloudu. Zůstane v tomto zařízení, dokud se nenahraje."
+          }
+        }
+      }
+    },
+    "It is being checked that the file is still in iCloud. Try again in a moment." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ověřuje se, že je soubor stále v iCloudu. Zkuste to za chvíli znovu."
+          }
+        }
+      }
+    },
+    "The item is kept on this device by a folder it is in." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Položku ponechává v tomto zařízení složka, ve které je."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
