@@ -16,7 +16,7 @@ public struct UploadItem: Sendable, Equatable {
     public let chunkCount: Int
     /// The chunks iCloud has not confirmed yet, in order.
     public let chunks: [Int]
-    /// Sizes of all sealed chunks in order.
+    /// Sizes of all sealed chunks in order, 0 for one that is only in iCloud.
     public let sizes: [Int64]
     /// Among the files to upload, for `nextUpload(after:)`.
     public let position: Int64
@@ -37,8 +37,8 @@ public struct DownloadItem: Sendable, Equatable {
 // MARK: - Uploads
 
 extension SyncStore {
-    /// The file imported first of those with chunks to send. Without files that lost a chunk on this device, which
-    /// cannot be completed and must not block the others. `position` skips the files up to that one.
+    /// The file imported first of those with chunks to send. Without files with a chunk that is neither on this device
+    /// nor in iCloud, which cannot be completed and must not block the others. `position` skips the files up to that one.
     ///
     /// The queue is made of `contents`, not of the outbox, where the order would tell which entry belongs to which file.
     public func nextUpload(after position: Int64 = 0) throws -> UploadItem? {
@@ -48,20 +48,20 @@ extension SyncStore {
             SELECT file_id, chunk_count, contents.rowid, idx, size, chunks.uploaded
             FROM contents JOIN chunks USING (file_id)
             WHERE contents.rowid = (
-                SELECT rowid FROM contents AS waiting
-                WHERE uploaded = 0 AND rowid > ?
-                    AND EXISTS (SELECT 1 FROM chunks WHERE chunks.file_id = waiting.file_id AND chunks.uploaded = 0)
-                    AND (SELECT COUNT(*) FROM chunks WHERE chunks.file_id = waiting.file_id) = chunk_count
+                SELECT rowid FROM contents
+                WHERE uploaded = 0 AND rowid > ? AND \(Self.canBeCompleted)
+                    AND EXISTS (SELECT 1 FROM chunks WHERE chunks.file_id = contents.file_id AND chunks.uploaded = 0)
                 ORDER BY rowid LIMIT 1)
             ORDER BY idx
             """, [.int(position)])
         guard let first = rows.first, case .text(let hex) = first[0], let id = FileID(hex: hex),
             case .int(let count) = first[1], case .int(let found) = first[2]
         else { return nil }
-        var (chunks, sizes): ([Int], [Int64]) = ([], [])
+        var chunks: [Int] = []
+        var sizes = [Int64](repeating: 0, count: Int(count))
         for row in rows {
             guard case .int(let index) = row[3], case .int(let size) = row[4] else { continue }
-            sizes.append(size)
+            if sizes.indices.contains(Int(index)) { sizes[Int(index)] = size }
             if row[5] == .int(0) { chunks.append(Int(index)) }
         }
         return UploadItem(id: id, chunkCount: Int(count), chunks: chunks, sizes: sizes, position: found)
@@ -75,6 +75,7 @@ extension SyncStore {
         try database.transaction {
             guard try !chunks.isLocal(index, of: id) else { return }
             try database.run("DELETE FROM chunks WHERE file_id = ? AND idx = ?", Self.key(index, of: id))
+            try Self.forgetCheck(of: .text(id.hex), in: database)
         }
         guard try chunks.isLocal(index, of: id) else { throw StorageError.contentNotLocal(chunks: [index]) }
         return chunks.url(of: id, index: index)
@@ -91,15 +92,14 @@ extension SyncStore {
         }
     }
 
-    /// Files with all chunks confirmed whose entry has yet to say so. Together, so that one request can finish several
-    /// of them and does not tell the server which entry belongs to the chunk sent last.
+    /// Files with all chunks confirmed whose entry has yet to say so, after a loss only those already checked. Together,
+    /// so that one request can finish several of them and does not tell the server which entry belongs to the chunk sent
+    /// last.
     public func contentsToComplete() throws -> [FileID] {
         try database.rows(
             """
-            SELECT file_id FROM contents
-            WHERE uploaded = 0
-                AND (SELECT COUNT(*) FROM chunks WHERE chunks.file_id = contents.file_id AND chunks.uploaded = 1)
-                    = chunk_count
+            SELECT file_id FROM contents WHERE uploaded = 0 AND \(Self.isCompleteInCloud)
+                \(try isCheckDue() ? "AND checked = 1" : "")
             ORDER BY contents.rowid
             """
         ).compactMap { row in
@@ -150,13 +150,10 @@ extension SyncStore {
 
     private func checkChunksAreConfirmed(of id: FileID) throws {
         let row = try database.rows(
-            """
-            SELECT chunk_count, (SELECT COUNT(*) FROM chunks WHERE chunks.file_id = contents.file_id AND uploaded = 1)
-            FROM contents WHERE file_id = ?
-            """, [.text(id.hex)]
+            "SELECT \(Self.isCompleteInCloud) FROM contents WHERE file_id = ?", [.text(id.hex)]
         ).first
         guard let row else { throw StorageError.itemNotFound }
-        guard row[0] == row[1] else { throw StorageError.chunksNotConfirmed }
+        guard row == [.int(1)] else { throw StorageError.chunksNotConfirmed }
     }
 }
 

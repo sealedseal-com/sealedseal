@@ -1,0 +1,116 @@
+import SealedSealCore
+import SealedSealStorage
+
+/// Asks iCloud what it really has of files whose confirmations may not hold, without loading any content. Part of a
+/// cycle, after `applyInbox`; gives way to the next cycle after each request and goes on in it.
+extension SyncEngine {
+    /// Returns `false` when it has to go on in the next cycle.
+    func checkConfirmations(ifSuspensionsAre suspensions: Int) async throws -> Bool {
+        // Only the open vault knows which entry belongs to which file.
+        guard let vault else { return true }
+        var needsSending = false
+        do {
+            var rest = try await vault.contentsToCheck()[...]
+            let hasItems = !rest.isEmpty
+            while !rest.isEmpty {
+                try Task.checkCancellation()
+                if needsCycle { return false }
+                let batch = nextBatch(of: &rest)
+                let results = try await ask(about: batch)
+                if try await store.finishCheck(results, ifSuspensionsAre: suspensions) { needsSending = true }
+                // Each batch, because the user may be waiting to release a file.
+                try await vault.applyChecks()
+            }
+            try await store.finishAllChecks(ifSuspensionsAre: suspensions)
+            if hasItems { startDownloads() }
+        } catch StorageError.closed {
+            // Locked meanwhile. What is left is found again after the unlock.
+            return true
+        }
+        if needsSending { needsCycle = true }
+        return true
+    }
+
+    /// Whole files with about as many chunks as fit in one request, at least one file.
+    private func nextBatch(of items: inout ArraySlice<CheckItem>) -> [CheckItem] {
+        var batch: [CheckItem] = []
+        var chunkCount = 0
+        while let item = items.first,
+            batch.isEmpty || chunkCount + item.chunkCount <= configuration.maxBatchRecords
+        {
+            chunkCount += item.chunkCount
+            batch.append(items.removeFirst())
+        }
+        return batch
+    }
+
+    private func ask(about items: [CheckItem]) async throws -> [CheckResult] {
+        let chunks = items.flatMap { item in (0..<item.chunkCount).map { Self.chunkName($0, of: item.id) } }
+        // Both in an order that does not tell the server which entry belongs to which chunks.
+        let foundChunks = try await existing(chunks.shuffled(), in: .chunks)
+        let foundEntries = try await existing(items.map(\.recordName).shuffled(), in: .catalog)
+        return items.map { item in
+            let missing = (0..<item.chunkCount).filter { !foundChunks.contains(Self.chunkName($0, of: item.id)) }
+            return CheckResult(
+                item: item, missingChunks: Set(missing), hasEntry: foundEntries.contains(item.recordName))
+        }
+    }
+
+    private func existing(_ names: [String], in zone: CloudZone) async throws -> Set<String> {
+        let cloud = cloud
+        var found: Set<String> = []
+        var rest = names[...]
+        var limit = configuration.maxBatchRecords
+        while !rest.isEmpty {
+            let batch = Array(rest.prefix(limit))
+            do {
+                found.formUnion(try await request { try await cloud.existing(batch, in: zone) })
+                rest = rest.dropFirst(batch.count)
+            } catch CloudError.tooLarge where batch.count > 1 {
+                limit = batch.count / 2
+            }
+        }
+        return found
+    }
+
+    private static func chunkName(_ index: Int, of id: FileID) -> String { "\(id.hex)-\(index)" }
+}
+
+// MARK: - Decisions of the user
+
+extension SyncEngine {
+    /// After `SyncState.Pause.removedFromCloud`: makes the missing zones again and sends there what this device has. Does
+    /// nothing in another state. Asks once, so that the user learns about an error.
+    public func uploadAgain() async throws {
+        guard publisher.stop == .removedFromCloud else { return }
+        guard try await cloud.accountID() == store.account() else { throw CloudError.notSignedIn }
+        let missing = Set(CloudZone.allCases).subtracting(try await cloud.zoneIDs().keys)
+        if !missing.isEmpty { try await cloud.createZones(missing) }
+        // It finds the new identifiers, as on every other device.
+        startCycle()
+    }
+
+    /// After `SyncState.Pause.otherAccount`: the vault leaves its account for the one signed in now and is uploaded there.
+    /// Does nothing in another state. Returns `false` and changes nothing when that account already has a vault.
+    public func useCurrentAccount() async throws -> Bool {
+        guard publisher.stop == .otherAccount else { return true }
+        let account = try await cloud.accountID()
+        if try await account != store.account() {
+            if try await CloudVault.exists(in: cloud) { return false }
+            await stop()
+            try await store.leaveCloud(for: account)
+            forgetRecordNames()
+        }
+        startCycle()
+        return true
+    }
+
+    /// After `SyncState.Pause.removedFromCloud`: the vault stays only on this device. The engine must not be used after
+    /// it. Returns `false` and changes nothing in another state.
+    public func leaveCloud() async throws -> Bool {
+        guard publisher.stop == .removedFromCloud else { return false }
+        await stop()
+        try await store.leaveCloud(for: nil)
+        return true
+    }
+}

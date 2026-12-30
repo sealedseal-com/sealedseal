@@ -43,7 +43,7 @@ public actor SyncEngine {
     private(set) var recordNames: [FileID: String] = [:]
 
     private var cycle: Task<Void, Never>?
-    private var needsCycle = false
+    var needsCycle = false
     private var timer: Task<Void, Never>?
     var uploads: Task<Void, Never>?
     var needsUploads = false
@@ -202,8 +202,14 @@ public actor SyncEngine {
         try await checkNotSuspended()
         // The uploads are a task of their own, which a cancellation of this one would not end.
         try Task.checkCancellation()
+        // After a loss first, because iCloud may already have the content from another device.
+        let isCheckDue = vault == nil ? false : try await store.isCheckDue()
+        if isCheckDue, try await !checkConfirmations(ifSuspensionsAre: suspensions) { return }
         if mayUpload { startUploads() }
+        if !isCheckDue { _ = try await checkConfirmations(ifSuspensionsAre: suspensions) }
     }
+
+    func forgetRecordNames() { recordNames = [:] }
 
     /// An upload may find out during the cycle that the account or a zone is gone. The next cycle starts by checking them.
     private func checkNotSuspended() async throws {
@@ -292,10 +298,33 @@ extension SyncEngine {
         }
         let lost = CloudZone.allCases.filter { found[$0] == nil || found[$0] != known[$0] }
         guard !lost.isEmpty else { return true }
-        await stopSync(.removedFromCloud)
-        // Repeating it changes nothing.
+        if found.count < CloudZone.allCases.count {
+            await stopSync(.removedFromCloud)
+            // Repeating it changes nothing.
+            for zone in lost { try await store.zoneLost(zone) }
+            return false
+        }
+        return try await adopt(found, insteadOf: lost)
+    }
+
+    /// The user has decided on another device to upload the vault again, or on this one, so nobody is asked. This device
+    /// adds what it has.
+    private func adopt(_ found: [CloudZone: Data], insteadOf lost: [CloudZone]) async throws -> Bool {
+        let cloud = cloud
+        cancelUploads()
+        cancelDownloads(because: CloudError.zoneMissing)
+        // What they still confirm belongs to the old zones.
+        while let task = uploads ?? downloads { await task.value }
+        try await store.suspendConfirmations()
         for zone in lost { try await store.zoneLost(zone) }
-        return false
+        let record = try await request { try await cloud.record(SyncStore.headerName, in: .catalog) }
+        if let record, try await CloudVault.decodedHeader(record).vaultID != store.vaultID() {
+            await stopSync(.otherVault)
+            return false
+        }
+        try await store.adoptZones(found)
+        suspensions = await store.suspensions
+        return true
     }
 }
 
