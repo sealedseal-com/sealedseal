@@ -70,6 +70,9 @@ private final class SendingWatch: Sendable {
 /// Uploads where the system goes on with them without the app. Everything that waits is handed over at once, because a
 /// suspended app cannot add anything. The rules are in docs/superpowers/plans/2026-12-31-background-uploads.md.
 extension SyncEngine {
+    /// Seconds after attaching to an operation in which the system repeats what it reported before.
+    private static let repeatedReports = 5.0
+
     /// First finds out what happened with the operations handed over before, then hands over the rest.
     func handOverWaiting(to uploads: any BackgroundUploads) async throws {
         let (signals, signal) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
@@ -77,6 +80,7 @@ extension SyncEngine {
         defer { uploadSignal = nil }
         let handovers = try await store.handovers()
         for handover in handovers { hold(handover.chunks) }
+        if !handovers.isEmpty { try await showHanded() }
         var queue = UploadQueue()
         // The tasks return whether there may be new files.
         try await withThrowingTaskGroup(of: Bool.self) { group in
@@ -101,6 +105,16 @@ extension SyncEngine {
                     running -= 1
                 }
             }
+        }
+    }
+
+    /// Before the first report comes, which would otherwise be lost.
+    private func showHanded() async throws {
+        let ids = Set(handedChunks.compactMap(\.id))
+        var position: Int64 = 0
+        while let item = try await store.nextUpload(after: position) {
+            if ids.contains(item.id), !publisher.uploading.contains(item.id) { publisher.begin(item) }
+            position = item.position
         }
     }
 
@@ -160,7 +174,7 @@ extension SyncEngine {
         while !delivery.rest.isEmpty {
             var answer: UploadAnswer?
             if let handover = delivery.handover {
-                answer = try await watched(delivery, patience) { progress in
+                answer = try await watched(delivery, patience, repeats: Self.repeatedReports) { progress in
                     try await uploads.attach(to: handover.operation, progress: progress)
                 }
             } else {
@@ -194,17 +208,20 @@ extension SyncEngine {
         }
     }
 
+    /// Reports of the first `repeats` seconds may be old.
     private func watched<Value: Sendable>(
-        _ delivery: Delivery, _ patience: Patience,
+        _ delivery: Delivery, _ patience: Patience, repeats: Double = 0,
         _ operation: @escaping @Sendable (@escaping @Sendable (String, Double) -> Void) async throws -> Value
     ) async throws -> Value {
         let (publisher, now, watch) = (publisher, now, SendingWatch(publisher))
+        let start = now()
         let chunks = Dictionary(delivery.rest.map { (Self.name(of: $0), $0) }) { first, _ in first }
         return try await Watchdog(sleep: sleep).run {
             try await operation { name, part in
                 guard let chunk = chunks[name], let id = chunk.id, watch.isNew(part, of: name) else { return }
                 publisher.setProgress(part, of: chunk.index, in: id)
-                publisher.moved(.up, id, at: now())
+                let date = now()
+                publisher.moved(.up, id, at: date, isNow: date.timeIntervalSince(start) >= repeats)
             }
         } isStuck: {
             watch.isStuck(limit: patience.limit, at: now())
@@ -274,7 +291,8 @@ extension SyncEngine {
             return publisher.end([id])
         }
         publisher.confirm(chunk.index, of: id)
-        publisher.moved(.up, id, at: now())
+        // The chunk may have arrived long ago.
+        publisher.moved(.up, id, at: now(), isNow: false)
         hasConfirmedChunk = true
         // An operation from before says nothing about the storage now.
         if maySend { setStorageFull(false) }
