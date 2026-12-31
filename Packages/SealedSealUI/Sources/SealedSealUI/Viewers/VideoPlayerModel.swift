@@ -67,6 +67,8 @@ final class VideoPlayerModel {
     /// The player takes over a new item only after a while, and until then `currentItem` is another one.
     @ObservationIgnored private var item: AVPlayerItem?
     @ObservationIgnored private let makeItem: @MainActor (AVAsset) -> AVPlayerItem
+    /// A click that waits for a possible second one.
+    @ObservationIgnored private var click: Task<Void, Never>?
     /// Until the content that the player did not wait for arrives.
     @ObservationIgnored private var lateContent: Task<Void, Never>?
 
@@ -170,6 +172,7 @@ final class VideoPlayerModel {
 
     /// Stops playback and releases everything the player holds in memory.
     func close() {
+        cancelClick()
         loader.close()
         subscriptions = []
         itemSubscriptions = []
@@ -204,12 +207,29 @@ final class VideoPlayerModel {
     }
 
     func pause() {
+        cancelClick()
         playsAfterSeek = false
         startedAt = nil
         player.pause()
     }
 
+    /// Starts or pauses when no second click comes. Here, so that everything that stops the video also cancels it: it
+    /// must not start under the cover.
+    func click(waiting time: Duration) {
+        cancelClick()
+        click = Task { [weak self] in
+            try? await Task.sleep(for: time)
+            if !Task.isCancelled { self?.togglePlayback() }
+        }
+    }
+
+    func cancelClick() {
+        click?.cancel()
+        click = nil
+    }
+
     func togglePlayback() {
+        cancelClick()
         guard isReady || isStuck else { return }
         if isStuck, itemHasFailed {
             if time >= end - 0.1 { seek(to: 0) }

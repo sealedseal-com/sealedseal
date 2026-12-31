@@ -49,7 +49,7 @@ struct VideoView<Info: View>: View {
 
     @ViewBuilder private var clicks: some View {
         #if os(macOS)
-        if !isTouch { PictureClicks(onClick: model.togglePlayback, onDoubleClick: toggleFullScreen) }
+        if !isTouch { PictureClicks(model: model, onDoubleClick: toggleFullScreen) }
         #endif
     }
 
@@ -224,38 +224,27 @@ struct VideoPosition: View {
 /// A click waits for a possible second one, so that a double click never starts or stops the video.
 struct PictureClicks: NSViewRepresentable {
     final class ClickView: NSView {
-        var onClick: () -> Void = {}
+        var model: VideoPlayerModel?
         var onDoubleClick: () -> Void = {}
-        private var waiting: Task<Void, Never>?
 
         override func mouseDown(with event: NSEvent) {
-            if event.clickCount > 1 { waiting?.cancel() }
+            if event.clickCount > 1 { model?.cancelClick() }
         }
 
         override func mouseUp(with event: NSEvent) {
             guard bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
             if event.clickCount == 2 { return onDoubleClick() }
-            guard event.clickCount == 1 else { return }
-            waiting?.cancel()
-            waiting = Task { [weak self] in
-                try? await Task.sleep(for: .seconds(NSEvent.doubleClickInterval))
-                if !Task.isCancelled { self?.onClick() }
-            }
-        }
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            if window == nil { waiting?.cancel() }
+            if event.clickCount == 1 { model?.click(waiting: .seconds(NSEvent.doubleClickInterval)) }
         }
     }
 
-    let onClick: () -> Void
+    let model: VideoPlayerModel
     let onDoubleClick: () -> Void
 
     func makeNSView(context: Context) -> ClickView { ClickView() }
 
     func updateNSView(_ view: ClickView, context: Context) {
-        (view.onClick, view.onDoubleClick) = (onClick, onDoubleClick)
+        (view.model, view.onDoubleClick) = (model, onDoubleClick)
     }
 }
 

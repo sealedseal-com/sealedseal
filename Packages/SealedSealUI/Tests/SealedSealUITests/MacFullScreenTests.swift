@@ -294,6 +294,17 @@ import Testing
         shown.viewer.close()
     }
 
+    /// Another app can come forward while a click still waits for a second one.
+    @Test func coverCancelsWaitingClick() async throws {
+        let (shown, video) = try await showVideo()
+        try shown.click(count: 1)
+        // What the cover does.
+        shown.viewer.pause()
+        try await Task.sleep(for: .seconds(NSEvent.doubleClickInterval + 0.2))
+        #expect(!video.isPlaying && video.player.rate == 0)
+        shown.viewer.close()
+    }
+
     /// The shortcuts of the buttons that come and go with full screen.
     @Test func keysWorkAfterEveryChange() async throws {
         let shown = try await showPhotos([ViewerContentTests.photo(), ViewerContentTests.photo()])
