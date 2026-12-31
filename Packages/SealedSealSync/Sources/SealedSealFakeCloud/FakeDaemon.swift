@@ -32,6 +32,19 @@ public final class FakeDaemon: Sendable {
         cellular.withLock { $0.behavior = behavior }
     }
 
+    private let attaching = Mutex((isHeld: false, count: 0))
+
+    /// The daemon does not answer whoever asks for an operation.
+    public func holdAttaching(_ isHeld: Bool) { attaching.withLock { $0.isHeld = isHeld } }
+
+    /// How many times somebody asked for an operation.
+    public var attachCount: Int { attaching.withLock { $0.count } }
+
+    fileprivate func waitForAttaching() async throws {
+        attaching.withLock { $0.count += 1 }
+        while attaching.withLock({ $0.isHeld }) { try await Task.sleep(for: .milliseconds(1)) }
+    }
+
     /// Names of the chunks sent over cellular data.
     public var sentOverCellular: [String] { cellular.withLock { $0.sent } }
 
@@ -146,7 +159,8 @@ struct FakeBackgroundUploads: BackgroundUploads {
     func attach(
         to operation: String, progress: @escaping @Sendable (String, Double) -> Void
     ) async throws -> UploadAnswer? {
-        try await daemon.wait(for: operation, by: device, progress: progress)
+        try await daemon.waitForAttaching()
+        return try await daemon.wait(for: operation, by: device, progress: progress)
     }
 
     func cancel(_ operation: String) { if !device.isClosed { daemon.cancel(operation) } }

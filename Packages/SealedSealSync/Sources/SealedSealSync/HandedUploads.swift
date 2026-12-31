@@ -269,7 +269,7 @@ extension SyncEngine {
         _ operation: @escaping @Sendable (@escaping @Sendable (String, Double) -> Void) async throws -> Value
     ) async throws -> Value {
         let (publisher, now, watch) = (publisher, now, SendingWatch(publisher))
-        let start = now()
+        let (start, wasReplaced) = (now(), delivery.isReplaced)
         let chunks = Dictionary(delivery.rest.map { (Self.name(of: $0), $0) }) { first, _ in first }
         return try await Watchdog(sleep: sleep).run {
             try await operation { name, part in
@@ -279,8 +279,9 @@ extension SyncEngine {
                 publisher.moved(.up, id, at: date, isNow: date.timeIntervalSince(start) >= repeats)
             }
         } isStuck: {
-            // It was cancelled already, but perhaps too early for the system to know it.
-            if delivery.isReplaced { return true }
+            // It was cancelled already, but perhaps too early for the system to know it. The next attempt only asks how it
+            // ended and has the usual time for that.
+            if delivery.isReplaced, !wasReplaced { return true }
             guard !delivery.waitsForWiFi(publisher.network) else {
                 watch.rest()
                 return false

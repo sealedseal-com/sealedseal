@@ -544,6 +544,18 @@ extension VaultStore {
 }
 
 extension TransferQueueTests {
+    /// iCloud has the other chunks, and nothing here says how long they are.
+    @Test func shortRestOfLargeFileWaitsForWiFi() async throws {
+        let file = try await importFile()
+        _ = try vault.query("UPDATE contents SET checked = 1")
+        _ = try vault.query("DELETE FROM chunks WHERE idx < 3")
+        #expect(try await sync.filesForWiFi(over: 4999).keys.map(\.self) == [file.id])
+        #expect(try await sync.filesForWiFi(over: 5000).isEmpty)
+        _ = try vault.query("DELETE FROM chunks WHERE idx < 4")
+        #expect(try await sync.filesForWiFi(over: 4999).keys.map(\.self) == [file.id])
+        #expect(try await sync.filesForWiFi(over: 50_000_000).isEmpty)
+    }
+
     /// The bytes before sealing decide. The exception ends with the upload or with the content.
     @Test func largeFilesWaitForWiFi() async throws {
         let (file, other) = (try await importFile(), try await importFile("b.pdf"))

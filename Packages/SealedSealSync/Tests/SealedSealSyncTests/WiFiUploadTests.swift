@@ -247,6 +247,37 @@ import Testing
         await device.close()
     }
 
+    /// The system needs longer than one step of the watchdog to say how the cancelled operation ended.
+    @Test func replacedOperationMayAnswerLate() async throws {
+        daemon.setCellular(.waits)
+        let old = try await phone(waits: false)
+        await old.engine.syncNow()
+        isHeld.isOn = true
+        let file = try await old.importFile("a.mov", chunks: 4, vaults)
+        await old.engine.syncNow()
+        #expect(await eventually { await sent(of: file) == 2 })
+        await old.die()
+
+        let (time, clock) = (ManualTime(), TestClock())
+        daemon.holdAttaching(true)
+        let device = try await phone(clock: clock, time: time)
+        await device.engine.syncNow()
+        #expect(await eventually { daemon.attachCount == 1 })
+        for _ in 0..<4 {
+            #expect(await eventually { time.waits.first == Watchdog.step })
+            clock.advance(by: Watchdog.step)
+            time.advance(by: Watchdog.step)
+        }
+        #expect(await eventually { time.waits.first == Watchdog.step })
+        #expect(daemon.attachCount == 1)
+        daemon.holdAttaching(false)
+        #expect(try await eventually { try await device.store.handovers().map(\.allowsCellular) == [false] })
+        isHeld.isOn = false
+        await change(device, to: nil)
+        #expect(await completes(1))
+        await device.close()
+    }
+
     // MARK: The exception
 
     /// Both files share an operation. The exception holds also for the next start of the app and ends with the upload.
