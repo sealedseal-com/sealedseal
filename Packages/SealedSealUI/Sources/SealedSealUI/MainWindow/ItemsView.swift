@@ -12,6 +12,7 @@ struct ItemsView: View {
     @FocusState private var isFocused: Bool
     @State private var width: CGFloat = 0
     @Environment(\.isTouch) private var isTouch
+    @Environment(\.isNarrow) private var isNarrow
 
     var body: some View {
         content
@@ -58,7 +59,8 @@ struct ItemsView: View {
                     if layout == .list, !isTouch { ListHeading() }
                     ScrollView { items.padding(.bottom, 16) }
                 }
-                .padding(EdgeInsets(top: 8, leading: 16, bottom: 0, trailing: 16))
+                .padding(.top, 8)
+                .padding(.horizontal, edge)
                 .onChange(of: model.cursor) { _, cursor in
                     if let cursor { scroll.scrollTo(cursor) }
                 }
@@ -82,6 +84,12 @@ struct ItemsView: View {
         }
     }
 
+    /// The background of a selected row on iPhone and iPad reaches into the space at the edge.
+    private var edge: CGFloat {
+        guard isTouch, layout == .list else { return 16 }
+        return (isNarrow ? Theme.Metrics.narrowEdge : 20) - ListMetrics.selectionReach
+    }
+
     @ViewBuilder private var items: some View {
         switch layout {
         case .list:
@@ -90,7 +98,6 @@ struct ItemsView: View {
                     ItemRow(model: model, entry: entry, isSelected: model.selection.contains(entry.id))
                         .modifier(interactions(for: entry))
                 }
-                Theme.Colors.rowSeparator.frame(height: 1)
             }
         case .grid:
             LazyVGrid(
@@ -209,6 +216,18 @@ private struct ListHeading: View {
     }
 }
 
+/// The distances of the list, all in one place. The size of the pictures is `ItemPicture.rowSide`.
+enum ListMetrics {
+    /// Above and below the content of a row on iPhone and iPad. With the picture the row has at least 44 points.
+    static let touchPadding: CGFloat = 8
+    /// How far the background of a selected row reaches beyond the content on each side on iPhone and iPad.
+    static let selectionReach: CGFloat = 8
+    /// Between the name and the details under it on iPhone and iPad.
+    static let lineSpacing: CGFloat = 1
+    /// The height of a row with columns on the Mac. A status on two lines fits in it.
+    static let columnsHeight: CGFloat = 40
+}
+
 struct ItemRow: View {
     let model: VaultBrowser
     let entry: CatalogEntry
@@ -217,10 +236,9 @@ struct ItemRow: View {
 
     var body: some View {
         Group {
-            if isTouch { lines } else { columns.frame(height: 45) }
+            if isTouch { lines } else { columns.frame(height: ListMetrics.columnsHeight) }
         }
         .background(isSelected ? Theme.Colors.rowSelection : .clear, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(alignment: .top) { Theme.Colors.rowSeparator.frame(height: 1) }
     }
 
     /// The columns of the Mac do not fit iPhone, and with large text not even iPad.
@@ -228,7 +246,8 @@ struct ItemRow: View {
         ItemLines {
             if model.isSelecting {
                 // Not larger than the picture, so that very large text keeps its space.
-                SelectionMark(isSelected: isSelected).dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                SelectionMark(isSelected: isSelected).symbolAtEdge(margin: 2, relativeTo: .title2)
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             }
         } picture: {
             picture
@@ -279,21 +298,22 @@ struct ItemLines<Mark: View, Picture: View, Name: View, Details: View>: View {
             mark
             HStack(spacing: 10) {
                 picture
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: ListMetrics.lineSpacing) {
                     name
                     // One layout of the same views, because the label would lose its status in a new one.
                     detailsLayout { details }
                 }
             }
         }
-        .padding(.vertical, 10)
-        .padding(.horizontal, 4)
+        .padding(.vertical, ListMetrics.touchPadding)
+        .padding(.horizontal, ListMetrics.selectionReach)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var detailsLayout: AnyLayout {
         typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: ListMetrics.lineSpacing))
+            : AnyLayout(HStackLayout(spacing: 12))
     }
 }
 

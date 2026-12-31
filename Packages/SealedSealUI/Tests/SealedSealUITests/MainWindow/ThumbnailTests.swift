@@ -166,10 +166,11 @@ import UniformTypeIdentifiers
 
     /// Whether any of the colors of the sample is seen.
     private func showsSample(_ view: NSView) throws -> Bool {
-        let pixels = try Pixels(of: view)
-        // Every tenth point is enough for the smallest picture and quick without optimization.
-        for row in stride(from: 0, to: pixels.height, by: 10) {
-            for column in stride(from: 0, to: pixels.width, by: 10) {
+        let pixels = try Pixels(pointsOf: view)
+        // Quick without optimization, and still finer than the edge of 6 points that the mark of a video leaves free in
+        // the smallest picture. With 10 all the points could be in the mark, depending on where the row is.
+        for row in stride(from: 0, to: pixels.height, by: 5) {
+            for column in stride(from: 0, to: pixels.width, by: 5) {
                 let color = pixels[column, row]
                 if Sample.colors.contains(where: { $0.distance(to: color) < 0.2 }) { return true }
             }
