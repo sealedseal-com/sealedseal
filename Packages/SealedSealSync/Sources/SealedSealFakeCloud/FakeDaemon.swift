@@ -5,6 +5,9 @@ import Synchronization
 /// The part of the system that goes on with uploads after the app was closed. It outlives the devices made with it, like a
 /// daemon outlives the process of the app. Its calls are among those of the cloud.
 public final class FakeDaemon: Sendable {
+    /// What an operation only for Wi-Fi does with cellular data. The documentation does not say it for long-lived ones.
+    public enum WithoutWiFi: CaseIterable, Sendable { case waits, fails }
+
     private struct Operation {
         var progress: [String: Double] = [:]
         var results: [String: Result<Void, CloudError>] = [:]
@@ -17,6 +20,55 @@ public final class FakeDaemon: Sendable {
     /// The network and the account the daemon uses.
     public let connection: FakeDevice
     private let operations = Mutex<[String: Operation]>([:])
+    private struct Cellular {
+        /// `nil` with Wi-Fi.
+        var behavior: WithoutWiFi?
+        var sent: [String] = []
+    }
+    private let cellular = Mutex(Cellular())
+
+    /// There is only cellular data, or `nil` with Wi-Fi.
+    public func setCellular(_ behavior: WithoutWiFi?) {
+        cellular.withLock { $0.behavior = behavior }
+    }
+
+    private let attaching = Mutex((isHeld: false, count: 0))
+
+    /// The daemon does not answer whoever asks for an operation.
+    public func holdAttaching(_ isHeld: Bool) { attaching.withLock { $0.isHeld = isHeld } }
+
+    /// How many times somebody asked for an operation.
+    public var attachCount: Int { attaching.withLock { $0.count } }
+
+    fileprivate func waitForAttaching() async throws {
+        attaching.withLock { $0.count += 1 }
+        while attaching.withLock({ $0.isHeld }) { try await Task.sleep(for: .milliseconds(1)) }
+    }
+
+    private let beforeSend = Mutex<(@Sendable () async -> Void)?>(nil)
+
+    /// Called before each operation is made.
+    public func setBeforeSend(_ action: (@Sendable () async -> Void)?) { beforeSend.withLock { $0 = action } }
+
+    fileprivate func willSend() async { await beforeSend.withLock { $0 }?() }
+
+    /// Names of the chunks sent over cellular data.
+    public var sentOverCellular: [String] { cellular.withLock { $0.sent } }
+
+    /// Throws when the operation ends. Returns when the chunk may be sent.
+    private func waitForNetwork(_ name: String, allowsCellular: Bool) async throws {
+        while true {
+            try Task.checkCancellation()
+            let isAllowed = try cellular.withLock {
+                guard let behavior = $0.behavior else { return true }
+                if !allowsCellular, behavior == .fails { throw CloudError.offline }
+                if allowsCellular { $0.sent.append(name) }
+                return allowsCellular
+            }
+            if isAllowed { return }
+            try await Task.sleep(for: .milliseconds(1))
+        }
+    }
 
     public init(_ cloud: FakeCloud) async {
         self.cloud = cloud
@@ -36,12 +88,13 @@ public final class FakeDaemon: Sendable {
         for task in forgotten { task.cancel() }
     }
 
-    fileprivate func start(_ id: String, _ chunks: [ChunkFile]) {
+    fileprivate func start(_ id: String, _ chunks: [ChunkFile], allowsCellular: Bool) {
         operations.withLock { $0[id] = Operation() }
         let task = Task {
             for chunk in chunks {
                 let result: Result<Void, CloudError>
                 do {
+                    try await waitForNetwork(chunk.name, allowsCellular: allowsCellular)
                     try await cloud.saveChunk(
                         chunk.file, name: chunk.name,
                         progress: { part in
@@ -96,14 +149,15 @@ struct FakeBackgroundUploads: BackgroundUploads {
     let device: FakeDevice
 
     func send(
-        _ chunks: [ChunkFile], willStart: @escaping @Sendable (String) async throws -> Void,
+        _ chunks: [ChunkFile], allowsCellular: Bool, willStart: @escaping @Sendable (String) async throws -> Void,
         progress: @escaping @Sendable (String, Double) -> Void
     ) async throws -> UploadAnswer {
+        await daemon.willSend()
         let id = UUID().uuidString
         try await willStart(id)
         if device.isClosed { throw CancellationError() }
         try Task.checkCancellation()
-        daemon.start(id, chunks)
+        daemon.start(id, chunks, allowsCellular: allowsCellular)
         guard let answer = try await daemon.wait(for: id, by: device, progress: progress) else {
             throw CancellationError()
         }
@@ -113,7 +167,8 @@ struct FakeBackgroundUploads: BackgroundUploads {
     func attach(
         to operation: String, progress: @escaping @Sendable (String, Double) -> Void
     ) async throws -> UploadAnswer? {
-        try await daemon.wait(for: operation, by: device, progress: progress)
+        try await daemon.waitForAttaching()
+        return try await daemon.wait(for: operation, by: device, progress: progress)
     }
 
     func cancel(_ operation: String) { if !device.isClosed { daemon.cancel(operation) } }

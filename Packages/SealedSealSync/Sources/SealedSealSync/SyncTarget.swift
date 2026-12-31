@@ -7,6 +7,9 @@ public protocol SyncTarget: Sendable {
     /// Requests that wait for a connection are repeated at once, and a cycle starts.
     func networkReturned() async
 
+    /// To be called with every change, before `networkReturned`.
+    func networkChanged(to network: NetworkKind) async
+
     /// Ends the transfers, not the cycles. A chunk iCloud has not confirmed is sent again later. Uploads that the system
     /// goes on with are left alone.
     func pauseTransfers() async
@@ -50,6 +53,7 @@ extension SyncEngine: SyncTarget {
     /// The user did something that may move a lot of content, such as an import. What waits is counted now and not after
     /// the next cycle, because the user may leave the app before it ends, or be offline.
     public func transferRequested() async {
+        await showFilesForWiFi()
         let waiting = try? await store.waiting()
         let isHandedOver = (try? await isAllHandedOver()) ?? false
         publisher.update {

@@ -38,10 +38,12 @@ private actor FakeTarget: SyncTarget {
     enum Call { case synchronize, networkReturned, pause, resume }
 
     private(set) var calls: [Call] = []
+    private(set) var networks: [NetworkKind] = []
     private let onCall = AsyncStream<Void>.makeStream()
 
     func synchronize() { add(.synchronize) }
     func networkReturned() { add(.networkReturned) }
+    func networkChanged(to network: NetworkKind) { networks.append(network) }
     func pauseTransfers() { add(.pause) }
     func resumeTransfers() { add(.resume) }
     func waitUntilIdle() {}
@@ -153,7 +155,7 @@ private actor FakeTarget: SyncTarget {
     @Test func startActivationAndNetworkStartSync() async throws {
         let target = FakeTarget()
         let activations = AsyncStream<Void>.makeStream()
-        let network = AsyncStream<Bool>.makeStream()
+        let network = AsyncStream<NetworkKind>.makeStream()
         let running = Task {
             await SyncTriggers(target: target).run(activations: activations.stream, network: network.stream)
         }
@@ -163,11 +165,13 @@ private actor FakeTarget: SyncTarget {
         await target.waitForCalls(3)
         #expect(await target.calls == [.synchronize, .resume, .synchronize])
         // The connection that was there from the beginning did not return.
-        for isOnline in [true, true, false, false, true, true] { network.continuation.yield(isOnline) }
+        let kinds: [NetworkKind] = [.wifi, .cellular, .offline, .offline, .cellular, .wifi]
+        for kind in kinds { network.continuation.yield(kind) }
         activations.continuation.finish()
         network.continuation.finish()
         await running.value
         #expect(await target.calls == [.synchronize, .resume, .synchronize, .networkReturned])
+        #expect(await target.networks == kinds)
     }
 
     /// A request that waits is repeated at once, not after its delay.

@@ -4,6 +4,8 @@ import SealedSealStorage
 
 /// The next chunks to send, file by file in the order of import.
 struct UploadQueue {
+    /// Which files it has: those that may be sent over any network, or those that wait for Wi-Fi.
+    var allowsCellular = true
     var item: UploadItem?
     var chunks: ArraySlice<Int> = []
     var position: Int64 = 0
@@ -36,7 +38,8 @@ extension SyncEngine {
                 } else {
                     try await uploadWaiting()
                 }
-                if maySend { setStorageFull(false) }
+                // What was refused says nothing about the storage.
+                if maySend, !isRefusedWithoutWiFi { setStorageFull(false) }
             } catch {
                 if error as? CloudError == .storageFull { maySend = false }
                 await report(error)
@@ -76,6 +79,8 @@ extension SyncEngine {
             queue.position = item.position
             // Its entry goes first. The cycle that sends it starts the uploads again.
             guard try await isEntryConfirmed(of: item.id) else { continue }
+            let isForWiFi = try await !filesForWiFi(among: [item.id]).isEmpty
+            guard isForWiFi != queue.allowsCellular else { continue }
             let chunks = item.chunks.filter { !handed.contains(Handover.Chunk($0, of: item.id)) }
             // Those already on their way keep their progress.
             if chunks.count == item.chunks.count || !publisher.uploading.contains(item.id) { publisher.begin(item) }

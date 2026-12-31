@@ -50,6 +50,10 @@ public struct SyncState: Sendable, Equatable {
     public internal(set) var waitingBytes: Int64 = 0
     /// Of `waitingBytes`, already sent but not confirmed yet.
     public internal(set) var sentBytes: Int64 = 0
+    /// Files that wait for Wi-Fi, because there is only cellular data now.
+    public internal(set) var waitingForWiFi: Set<FileID> = []
+    /// Of `waitingBytes`, in the files of `waitingForWiFi`. `sentBytes` has nothing of them.
+    public internal(set) var wifiBytes: Int64 = 0
     /// How many times the user did something that may move a lot of content.
     public internal(set) var transferRequests = 0
     /// The system has got everything that waits to be uploaded and goes on with it without the app.
@@ -134,13 +138,23 @@ final class StatePublisher: Sendable {
         var uploads: [FileID: Transfer] = [:]
         var downloads: [FileID: Transfer] = [:]
         var watchers: [UUID: AsyncStream<SyncState>.Continuation] = [:]
+        var network = NetworkKind.wifi
+        /// Bytes that wait in the files that may be sent only over Wi-Fi.
+        var filesForWiFi: [FileID: Int64] = [:]
+
+        /// What waits for Wi-Fi may stand.
+        var stands: Bool {
+            motions.contains { direction, motion in
+                motion.stands && (direction == .down || !state.waitingForWiFi.isSuperset(of: motion.running.keys))
+            }
+        }
 
         /// A busy server matters only when nothing moves.
         var wait: SyncState.Pause? {
             let reasons = waits.values.map(\.reason)
             if reasons.contains(.offline) { return .offline }
             if reasons.contains(.busy), state.moving.isEmpty { return .busy }
-            return reasons.contains(.stalled) || motions.values.contains(where: \.stands) ? .stalled : nil
+            return reasons.contains(.stalled) || stands ? .stalled : nil
         }
     }
 
@@ -173,9 +187,13 @@ final class StatePublisher: Sendable {
         content.withLock {
             let before = $0.state
             change(&$0)
-            $0.state.sentBytes = Int64($0.uploads.values.reduce(0) { $0 + $1.runningBytes })
+            let files = $0.network == .cellular ? $0.filesForWiFi : [:]
+            $0.state.waitingForWiFi = Set(files.keys)
+            $0.state.wifiBytes = min(files.values.reduce(0, +), $0.state.waitingBytes)
+            $0.state.sentBytes = Int64($0.uploads.reduce(0) { $0 + (files[$1.key] == nil ? $1.value.runningBytes : 0) })
             let full: SyncState.Pause? = $0.isStorageFull ? .storageFull : $0.isDeviceFull ? .deviceFull : nil
             $0.state.moving = $0.motions.values.reduce(into: []) { $0.formUnion($1.movedAt.keys) }
+            $0.state.moving.subtract(files.keys)
             $0.state.pause = $0.stop ?? $0.wait ?? full
             $0.state.retryAt = $0.state.pause == .busy ? $0.waits.values.compactMap(\.until).min() : nil
             if $0.state.waitingBytes == 0 { ($0.state.wasInterrupted, $0.state.isHandedOver) = (false, false) }
@@ -214,6 +232,17 @@ final class StatePublisher: Sendable {
     func waitEnded(_ key: UUID) { publish { $0.waits[key]?.until = nil } }
 
     func endWaiting(_ key: UUID) { publish { $0.waits[key] = nil } }
+
+    // MARK: Network
+
+    var network: NetworkKind { content.withLock { $0.network } }
+
+    func setNetwork(_ network: NetworkKind) { publish { $0.network = network } }
+
+    func setFilesForWiFi(_ files: [FileID: Int64]) { publish { $0.filesForWiFi = files } }
+
+    /// There is a connection, although not the one an operation needs.
+    func isOnline() { publish { $0.waits = $0.waits.filter { $0.value.reason != .offline } } }
 
     // MARK: Motion
 
@@ -311,7 +340,7 @@ final class StatePublisher: Sendable {
     func end(_ ids: [FileID]) {
         publish {
             for id in ids {
-                $0.uploads[id] = nil
+                ($0.uploads[id], $0.filesForWiFi[id]) = (nil, nil)
                 $0.state.progress[id] = nil
             }
         }
@@ -327,7 +356,10 @@ final class StatePublisher: Sendable {
     /// `body` returns the bytes that do not wait any more.
     private func changeWaiting(_ id: FileID, _ body: (inout Transfer?) -> Int64) {
         publish {
-            $0.state.waitingBytes = max(0, $0.state.waitingBytes - body(&$0.uploads[id]))
+            let bytes = body(&$0.uploads[id])
+            $0.state.waitingBytes = max(0, $0.state.waitingBytes - bytes)
+            // With all chunks confirmed only the entry is left, which goes over any network.
+            if let rest = $0.filesForWiFi[id] { $0.filesForWiFi[id] = rest > bytes ? rest - bytes : nil }
             guard var upload = $0.uploads[id] else { return }
             upload.shown = max(upload.shown, upload.percent)
             $0.uploads[id] = upload

@@ -10,6 +10,12 @@ public struct SyncConfiguration: Sendable {
     /// operations are handed over at once. Together 4 GiB.
     public var handedChunks = 16
     public var handedOperations = 64
+    /// How many of them are left for files that need not wait for Wi-Fi.
+    public var reservedOperations = 8
+    /// Content of more bytes is large.
+    public var largeFile: Int64 = 50_000_000
+    /// At the start, see `SyncEngine.setLargeFilesWaitForWiFi`.
+    public var largeFilesWaitForWiFi = false
     public var maxBatchRecords = 200
     public var maxBatchBytes = 1_000_000
     /// Seconds from the last local change to the cycle that sends it.
@@ -74,6 +80,12 @@ public actor SyncEngine {
     var maySend = true
     /// A smaller operation the server asked for.
     var handoverLimit: Int?
+    /// Files over `SyncConfiguration.largeFile` are uploaded only over Wi-Fi, except those the user allowed.
+    var largeFilesWaitForWiFi: Bool
+    /// The system refused an operation because there is only cellular data. Until that changes no other one is tried.
+    var isRefusedWithoutWiFi = false
+    /// Operations being sent or waited for.
+    var deliveries: [Delivery] = []
     /// Tells the running uploads that there may be new files.
     var uploadSignal: AsyncStream<Void>.Continuation?
     /// How many chunks of each file are on their way, and the deleted files whose content waits for them.
@@ -109,7 +121,7 @@ public actor SyncEngine {
         store: SyncStore, cloud: any CloudDatabase, configuration: SyncConfiguration = SyncConfiguration(),
         retry: RetryPolicy = RetryPolicy(), now: @escaping @Sendable () -> Date = { Date() },
         sleep: (@Sendable (Double) async throws -> Void)? = nil,
-        freeBytes: (@Sendable () -> Int64?)? = nil
+        freeBytes: (@Sendable () -> Int64?)? = nil, network: NetworkKind = .wifi
     ) {
         self.store = store
         self.cloud = cloud
@@ -118,6 +130,8 @@ public actor SyncEngine {
         self.now = now
         self.sleep = sleep ?? { try await Task.sleep(for: .seconds($0)) }
         self.freeBytes = freeBytes
+        largeFilesWaitForWiFi = configuration.largeFilesWaitForWiFi
+        publisher.setNetwork(network)
     }
 
     public nonisolated var states: AsyncStream<SyncState> { publisher.states }
@@ -190,6 +204,7 @@ public actor SyncEngine {
             do { try await runCycle() } catch { await report(error) }
             await publishNotice()
             await endDeletedUploads()
+            await showFilesForWiFi()
             let waiting = try? await store.waiting()
             let hasFilesToFinish = await hasFilesToFinish()
             publisher.update {

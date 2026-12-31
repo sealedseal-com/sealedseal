@@ -2,7 +2,7 @@ import Foundation
 import SealedSealCore
 
 /// Where the content of an item is. For a folder the first of the states up to `downloading` that applies to any file in
-/// it, otherwise one by the sum of its files; without files in the trash.
+/// it, otherwise one by the sum of its files; without files in the trash. Its percentages are always over all these files.
 public enum ItemState: Sendable, Equatable {
     /// Neither in iCloud nor complete on this device: a damage the user must see.
     case missing
@@ -45,10 +45,12 @@ private struct TransferSum {
     private var done = 0.0
     private var total = 0.0
 
-    /// `running` is the finished part of the chunks being transferred, in chunks.
+    /// `running` is the finished part of the chunks being transferred, in chunks. One of them may already be in `bytes`,
+    /// so a file never counts for more than its size.
     mutating func add(_ bytes: Int64, running: Double?, of layout: ChunkLayout) {
-        done += Double(bytes) + (running ?? 0) * Double(layout.chunkSize + ChunkCipher.overhead)
-        total += Double(layout.plaintextLength) + Double(layout.chunkCount * ChunkCipher.overhead)
+        let size = Double(layout.sealedSize)
+        done += min(Double(bytes) + (running ?? 0) * Double(layout.chunkSize + ChunkCipher.overhead), size)
+        total += size
     }
 
     var percent: Int { total > 0 ? min(max(Int(done * 100 / total), 0), 99) : 0 }
@@ -72,8 +74,9 @@ private struct RunningTransfer {
     var elsewhere: Int64?
 }
 
-/// What applies to any of the files, and their sums.
+/// What applies to any of the files, and the sums of all of them, so that a finished file does not take a percentage back.
 private struct StatusSummary {
+    let isFolder: Bool
     private var (isMissing, isUploading, isWaiting, isNotUploaded, isDownloading) = (false, false, false, false, false)
     private var (uploads, downloads) = (TransferSum(), TransferSum())
     private var (uploadsMove, downloadsMove) = (false, false)
@@ -82,6 +85,8 @@ private struct StatusSummary {
     private var elsewhere = TransferSum()
     private var (localChunks, totalChunks) = (0, 0)
     private var local = TransferSum()
+
+    init(isFolder: Bool) { self.isFolder = isFolder }
 
     /// `here` is what is on this device, which may be less than `content` knows.
     /// `cloudContent` is `cloud_content` of a file that is not complete in iCloud, needed only when it is not complete here.
@@ -98,14 +103,20 @@ private struct StatusSummary {
         if let content, !content.isUploaded {
             // Nothing can complete it, so not even a part is only `.partial`. Unless iCloud has the rest.
             guard isComplete || content.isChecked else { return isMissing = true }
-            uploads.add(content.confirmedBytes, running: transfer.running, of: layout)
+            // What is not here is in iCloud. The percentage of a single file is only of what this device has.
+            let onlyInCloud = isFolder ? layout.sealedSize - content.bytes : 0
+            uploads.add(onlyInCloud + content.confirmedBytes, running: transfer.running, of: layout)
             if transfer.running == nil {
                 isWaiting = true
             } else {
                 isUploading = true
                 if transfer.isMoving { uploadsMove = true }
             }
-        } else if !isComplete {
+        } else {
+            let isInCloud = isComplete || cloudContent == nil
+            uploads.add(isInCloud ? layout.sealedSize : 0, running: nil, of: layout)
+            downloads.add(content?.bytes ?? 0, running: isComplete ? nil : transfer.running, of: layout)
+            if isComplete { return }
             if cloudContent != nil {
                 guard isNotInCloud else { return isMissing = true }
                 isNotUploaded = true
@@ -114,7 +125,6 @@ private struct StatusSummary {
             } else if transfer.running != nil || transfer.isQueued {
                 isDownloading = true
                 if transfer.running != nil, transfer.isMoving { downloadsMove = true }
-                downloads.add(content?.bytes ?? 0, running: transfer.running, of: layout)
             }
         }
     }
@@ -172,7 +182,7 @@ extension VaultStore {
         // Read only when needed: usually everything is on this device or complete in iCloud.
         var unfinished: [String: SQLValue]?
 
-        var summary = StatusSummary()
+        var summary = StatusSummary(isFolder: isFolder)
         for file in files {
             guard let layout = file.entry.layout else { continue }
             let id = file.entry.id
@@ -224,7 +234,7 @@ extension VaultStore {
             let content = contentByID[file.entry.id]
             let chunkCount = content?.chunkCount ?? 0
             guard let layout = file.entry.layout, chunkCount < layout.chunkCount else { return nil }
-            var summary = StatusSummary()
+            var summary = StatusSummary(isFolder: false)
             summary.add(
                 content, here: (chunkCount, content?.bytes ?? 0), layout: layout,
                 cloudContent: unfinished[file.recordName])

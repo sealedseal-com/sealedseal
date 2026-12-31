@@ -4,16 +4,27 @@ import SealedSealStorage
 import Synchronization
 
 /// The chunks of one operation until all of them are settled.
-private final class Delivery: Sendable {
+final class Delivery: Sendable {
     private struct State {
         var rest: [Handover.Chunk]
         var handover: Handover?
+        var isReplaced = false
     }
 
+    /// Whether the chunks may be sent over cellular data. The same for all of them.
+    let allowsCellular: Bool
     private let state: Mutex<State>
 
-    init(_ chunks: [Handover.Chunk], _ handover: Handover?) {
+    init(_ chunks: [Handover.Chunk], _ handover: Handover?, allowsCellular: Bool) {
+        self.allowsCellular = allowsCellular
         state = Mutex(State(rest: chunks, handover: handover))
+    }
+
+    /// The rule about cellular data has changed for some of the chunks, so they go into other operations when this one has
+    /// ended.
+    var isReplaced: Bool {
+        get { state.withLock { $0.isReplaced } }
+        set { state.withLock { $0.isReplaced = newValue } }
     }
 
     /// Not confirmed yet.
@@ -23,6 +34,16 @@ private final class Delivery: Sendable {
     var handover: Handover? {
         get { state.withLock { $0.handover } }
         set { state.withLock { $0.handover = newValue } }
+    }
+
+    /// `false` when it was replaced meanwhile, so the operation must not start. In one step with the question, so that
+    /// whoever replaces it later has an operation to cancel.
+    func begin(_ handover: Handover) -> Bool {
+        state.withLock {
+            guard !$0.isReplaced else { return false }
+            $0.handover = handover
+            return true
+        }
     }
 
     func settle(_ chunk: Handover.Chunk) { state.withLock { $0.rest.removeAll { $0 == chunk } } }
@@ -53,6 +74,9 @@ private final class SendingWatch: Sendable {
         }
     }
 
+    /// To be called instead of `isStuck` while the operation cannot move.
+    func rest() { state.withLock { $0.quiet = 0 } }
+
     /// Never while the app is away: it may run only for a moment, too short to hand the chunks over again.
     func isStuck(limit: Double, at date: Date) -> Bool {
         guard !publisher.isAway else { return false }
@@ -80,32 +104,55 @@ extension SyncEngine {
         defer { uploadSignal = nil }
         let handovers = try await store.handovers()
         for handover in handovers { hold(handover.chunks) }
+        // By whether the chunks may be sent over cellular data.
+        var running: [Bool: Int] = [:]
+        for handover in handovers { running[handover.allowsCellular, default: 0] += 1 }
         if !handovers.isEmpty { try await showHanded() }
-        var queue = UploadQueue()
-        // The tasks return whether there may be new files.
-        try await withThrowingTaskGroup(of: Bool.self) { group in
+        // Small files go first and never wait for the large ones.
+        let empty = [true, false].map { UploadQueue(allowsCellular: $0) }
+        var queues = empty
+        // The tasks return what they may send, or `nil` when there may be new files.
+        try await withThrowingTaskGroup(of: Bool?.self) { group in
             for handover in handovers {
-                group.addTask { try await self.deliver(handover.chunks, of: handover, by: uploads) }
+                let delivery = Delivery(handover.chunks, handover, allowsCellular: handover.allowsCellular)
+                group.addTask { try await self.deliver(delivery, by: uploads) }
             }
-            var running = handovers.count
             group.addTask { await Self.next(of: signals) }
             while true {
-                // A full storage is tried with one chunk.
-                let limit = isStorageFull ? 1 : configuration.handedOperations
-                while maySend, running < limit, let chunks = try await nextChunks(&queue) {
-                    group.addTask { try await self.deliver(chunks, of: nil, by: uploads) }
-                    running += 1
+                for index in queues.indices {
+                    let allowsCellular = queues[index].allowsCellular
+                    while maySend, running[allowsCellular, default: 0] < limit(allowsCellular, running) {
+                        guard let chunks = try await nextChunks(&queues[index]) else { break }
+                        let delivery = Delivery(chunks, nil, allowsCellular: allowsCellular)
+                        group.addTask { try await self.deliver(delivery, by: uploads) }
+                        running[allowsCellular, default: 0] += 1
+                    }
                 }
-                if running == 0 { return group.cancelAll() }
-                if try await group.next() == true {
-                    needsUploads = false
-                    queue = UploadQueue()
-                    group.addTask { await Self.next(of: signals) }
+                if running.values.allSatisfy({ $0 == 0 }) { return group.cancelAll() }
+                // Otherwise the entries of the finished files would wait for Wi-Fi too.
+                if hasConfirmedChunk, running[true, default: 0] == 0, publisher.network == .cellular {
+                    hasConfirmedChunk = false
+                    startCycle()
+                }
+                if let ended = try await group.next() ?? nil {
+                    running[ended, default: 0] -= 1
                 } else {
-                    running -= 1
+                    needsUploads = false
+                    queues = empty
+                    group.addTask { await Self.next(of: signals) }
                 }
             }
         }
+    }
+
+    /// How many operations of one kind may run at once.
+    private func limit(_ allowsCellular: Bool, _ running: [Bool: Int]) -> Int {
+        let others = running[!allowsCellular, default: 0]
+        if !allowsCellular, isRefusedWithoutWiFi || !largeFilesWaitForWiFi { return 0 }
+        // A full storage is tried with one chunk, but not with one that may wait for hours.
+        if isStorageFull { return allowsCellular || others == 0 ? 1 : 0 }
+        let all = configuration.handedOperations
+        return allowsCellular ? all - others : max(1, min(all - configuration.reservedOperations, all - others))
     }
 
     /// Before the first report comes, which would otherwise be lost.
@@ -118,9 +165,9 @@ extension SyncEngine {
         }
     }
 
-    private static func next(of signals: AsyncStream<Void>) async -> Bool {
+    private static func next(of signals: AsyncStream<Void>) async -> Bool? {
         for await _ in signals { break }
-        return true
+        return nil
     }
 
     /// Of several files together, so that many small ones are handed over too.
@@ -146,11 +193,14 @@ extension SyncEngine {
     }
 
     /// Throws only what stops all uploads.
-    private func deliver(
-        _ chunks: [Handover.Chunk], of handover: Handover?, by uploads: any BackgroundUploads
-    ) async throws -> Bool {
-        let (delivery, patience) = (Delivery(chunks, handover), Patience(configuration.stallLimit))
-        defer { letGo(chunks) }
+    private func deliver(_ delivery: Delivery, by uploads: any BackgroundUploads) async throws -> Bool? {
+        let (chunks, patience) = (delivery.rest, Patience(configuration.stallLimit))
+        deliveries.append(delivery)
+        defer {
+            deliveries.removeAll { $0 === delivery }
+            letGo(chunks)
+            if delivery.isReplaced { (needsUploads, _) = (true, uploadSignal?.yield()) }
+        }
         do {
             try await repeated(patience) { try await self.attempt(delivery, patience, by: uploads) }
         } catch CloudError.tooLarge where delivery.rest.count > 1 {
@@ -160,7 +210,7 @@ extension SyncEngine {
             // They wait for the next cycle.
             publisher.update { $0.failure = .cloud(code: error.code) }
         }
-        return false
+        return delivery.allowsCellular
     }
 
     /// Throws `CloudError` when some chunks have to be sent again. The record of an operation is removed only when its end
@@ -172,27 +222,18 @@ extension SyncEngine {
         for id in ids { publisher.chunkBegins(.up, id) }
         defer { for id in ids { publisher.chunkEnds(.up, id) } }
         while !delivery.rest.isEmpty {
+            // The rule may be newer than the delivery.
+            if try await !matches(delivery, filesForWiFi(among: ids)) { replace(delivery) }
+            if delivery.isReplaced, delivery.handover == nil { return }
+            if delivery.waitsForWiFi(publisher.network) { publisher.isOnline() }
             var answer: UploadAnswer?
             if let handover = delivery.handover {
                 answer = try await watched(delivery, patience, repeats: Self.repeatedReports) { progress in
                     try await uploads.attach(to: handover.operation, progress: progress)
                 }
             } else {
-                let suspensions = try await currentSuspensions()
-                let files = try await filesToSend(delivery)
-                if files.isEmpty { return }
-                answer = try await watched(delivery, patience) { [store] progress in
-                    try await uploads.send(files) { operation in
-                        let handover = Handover(
-                            operation: operation, chunks: delivery.rest, suspensions: suspensions)
-                        try await store.addHandover(handover)
-                        delivery.handover = handover
-                        // Not awaited, because the operation starts only after this returns.
-                        Task { try? await self.publishHandover() }
-                    } progress: {
-                        progress($0, $1)
-                    }
-                }
+                guard let sent = try await start(delivery, patience, by: uploads) else { return }
+                answer = sent
             }
             guard let handover = delivery.handover else { throw CancellationError() }
             var failure: CloudError?
@@ -202,11 +243,49 @@ extension SyncEngine {
                 // Forgotten by the system, or sent before the account or a zone was lost.
                 try await confirmFound(delivery)
             }
+            // A cancelled operation may have sent more than it says.
+            if delivery.isReplaced, answer != nil, !delivery.rest.isEmpty { try await confirmFound(delivery) }
             try await store.removeHandover(handover.operation)
             delivery.handover = nil
+            if delivery.isReplaced { return }
+            if failure == .offline, delivery.waitsForWiFi(publisher.network) {
+                // Nothing would change until there is Wi-Fi. The system has nothing to go on with.
+                isRefusedWithoutWiFi = true
+                return publisher.update { $0.isHandedOver = false }
+            }
             // With a full storage the rest waits for space.
             if !maySend, failure == nil || failure == .storageFull || failure?.stopsSync == false { return }
             if let failure { throw failure }
+        }
+    }
+
+    /// `nil` when nothing was sent: the files are gone, or the rule about cellular data has changed before the start.
+    private func start(
+        _ delivery: Delivery, _ patience: Patience, by uploads: any BackgroundUploads
+    ) async throws -> UploadAnswer? {
+        let suspensions = try await currentSuspensions()
+        let files = try await filesToSend(delivery)
+        if files.isEmpty { return nil }
+        do {
+            return try await watched(delivery, patience) { [store] progress in
+                try await uploads.send(files, allowsCellular: delivery.allowsCellular) { operation in
+                    let handover = Handover(
+                        operation: operation, chunks: delivery.rest, suspensions: suspensions,
+                        allowsCellular: delivery.allowsCellular)
+                    try await store.addHandover(handover)
+                    guard delivery.begin(handover) else {
+                        try await store.removeHandover(operation)
+                        throw CancellationError()
+                    }
+                    // Not awaited, because the operation starts only after this returns.
+                    Task { try? await self.publishHandover() }
+                } progress: {
+                    progress($0, $1)
+                }
+            }
+        } catch is CancellationError where delivery.isReplaced && delivery.handover == nil {
+            try Task.checkCancellation()
+            return nil
         }
     }
 
@@ -216,7 +295,7 @@ extension SyncEngine {
         _ operation: @escaping @Sendable (@escaping @Sendable (String, Double) -> Void) async throws -> Value
     ) async throws -> Value {
         let (publisher, now, watch) = (publisher, now, SendingWatch(publisher))
-        let start = now()
+        let (start, wasReplaced) = (now(), delivery.isReplaced)
         let chunks = Dictionary(delivery.rest.map { (Self.name(of: $0), $0) }) { first, _ in first }
         return try await Watchdog(sleep: sleep).run {
             try await operation { name, part in
@@ -226,7 +305,14 @@ extension SyncEngine {
                 publisher.moved(.up, id, at: date, isNow: date.timeIntervalSince(start) >= repeats)
             }
         } isStuck: {
-            watch.isStuck(limit: patience.limit, at: now())
+            // It was cancelled already, but perhaps too early for the system to know it. The next attempt only asks how it
+            // ended and has the usual time for that.
+            if delivery.isReplaced, !wasReplaced { return true }
+            guard !delivery.waitsForWiFi(publisher.network) else {
+                watch.rest()
+                return false
+            }
+            return watch.isStuck(limit: patience.limit, at: now())
         }
     }
 

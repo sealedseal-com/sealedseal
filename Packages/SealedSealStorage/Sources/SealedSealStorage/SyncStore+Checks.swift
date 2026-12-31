@@ -179,6 +179,7 @@ extension SyncStore {
             [
                 .text(item.id.hex), .int(Int64(item.chunkCount)), .int(isUploaded ? 1 : 0), .int(isChecked ? 1 : 0),
             ])
+        if isUploaded { try Self.forgetCellular(of: item.id, in: database) }
     }
 
     private func queueEntry(_ name: SQLValue) throws {

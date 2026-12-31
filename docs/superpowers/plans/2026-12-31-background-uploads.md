@@ -35,7 +35,7 @@ The upload is correct in all these cases. They decide only how much is done with
 | How many in one operation | 16, at most 64 MiB, of several files together | A file of 2 GB makes 32 operations. The server confirms records only after the assets of the request, so a larger operation loses more when it fails. One operation for each photo would use up the limit with 64 photos |
 | How many operations | 64 at once, that is 4 GiB | A guess, the documentation gives no limit. The rest is handed over as the first ones finish while the app runs |
 | Quality of service | `userInitiated`, as everywhere since #225 | Otherwise the upload stands in Low Power Mode |
-| Cellular data | Allowed, as today. The user can turn it off for the app in the system settings | A new setting would be a decision of the owner |
+| Cellular data | Content over 50 MB (50,000,000 bytes) waits for Wi-Fi, except files the user allowed; everything else goes over any network. See **Wi-Fi** below | Decided by the owner on 31 December 2026 (#239) |
 | Time limit | 7 days, the default of the system | An operation may wait for a network |
 | Not atomic | A wrong chunk does not refuse the other 15 | Chunks do not depend on each other |
 | The Mac | Unchanged | Out of scope; there the app keeps running |
@@ -52,6 +52,29 @@ The upload is correct in all these cases. They decide only how much is done with
 The files need no change. No protection class is set, so by the default of iOS they are readable from the first unlock after a restart, also with the phone locked. A release and the limit of the cache touch only files that are whole in iCloud, and the trash keeps the content until the permanent deletion.
 
 **What Apple sees** is the same as before: names of chunks, their sizes and times. The records on the device have only identifiers of operations and of chunks, which the database has anyway. Nothing of it is logged.
+
+## Wi-Fi
+
+The sync engine has the rule since #239, turned off; the setting on iPhone and iPad turns it on. The Mac has neither.
+
+| Statement | Source |
+| --- | --- |
+| `allowsCellularAccess` of `CKOperation.Configuration` says whether operations can send data over the cellular network. The default is `true` | Header `CKOperation.h` |
+| "When this property is `false`, the operation fails if Wi-Fi isn't available." It is said of the older property of `CKOperation`, which now writes into the configuration, and not of long-lived operations | The same, deprecated properties |
+
+**Only a device can tell** whether a long-lived operation fails without Wi-Fi or waits for it, what happens to one on its way when the phone leaves Wi-Fi, whether operations that wait hold back the others in the daemon, and which interfaces the system names under a VPN. The app therefore does the right thing in both cases:
+
+- **It waits:** the operation stays with the system and goes on when there is Wi-Fi, also without the app.
+- **It fails:** the app hands nothing more over for Wi-Fi until the network changes, so it does not try again and again. When Wi-Fi comes while the app runs, the upload goes on by itself. When the app does not run, it goes on at the next wake or opening, not at once.
+
+Rules:
+
+- **One operation has one rule.** Chunks that must wait for Wi-Fi never share an operation with others. The record of the operation keeps the rule; one from before has none and used any network.
+- **A change of the rule** (the setting, or a file the user allowed) cancels the operations that have the wrong one. Only after the answer of the operation, and after iCloud was asked for the chunks without a confirmation, the rest goes into a new operation. The same happens at the first start after the update. Until then an operation from before may go on over cellular data.
+- **Small files first.** Eight of the 64 operations are never used for files that wait for Wi-Fi. When only such files are left on cellular data, the entries of the finished files are sent at once.
+- **Waiting is no standstill:** on cellular data the watch of rule 6 does not count for these operations, and the continued processing task does not run for them. The wakes of part B are still asked for, because they may come on Wi-Fi.
+- **The exception** for one file is stored by the identifier of its content, until its upload is finished or it is deleted. It never leaves the device.
+- **Cellular data** means that the system uses only that. A personal hotspot joined over Wi-Fi counts as Wi-Fi, as it does for `allowsCellularAccess`.
 
 ## The last entry
 

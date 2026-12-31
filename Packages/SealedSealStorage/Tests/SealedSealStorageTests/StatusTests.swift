@@ -67,7 +67,7 @@ import Testing
         #expect(try await device.store.status(of: inner.id).state == .onlyOnThisDevice)
     }
 
-    /// The percentage of a folder is over all files that wait, not only over the running one.
+    /// The percentage of a folder is over all its files, not only over the running one.
     @Test func folderAddsUpTransfers() async throws {
         let device = try StatusDevice()
         let folder = try await device.store.createFolder(named: "A", in: nil)
@@ -257,7 +257,8 @@ struct StatusRow: Sendable, CustomTestStringConvertible {
             return file
         },
         StatusRow(
-            testDescription: "2 uploading", status: .init(state: .uploading(percent: 45)), running: 0.2
+            testDescription: "2 uploading", status: .init(state: .uploading(percent: 45)), running: 0.2,
+            folderState: .uploading(percent: 72)
         ) {
             let file = try await $0.importFile("a.jpg", into: $1)
             for index in 0..<2 { try await $0.sync.confirmChunk(index, of: file) }
@@ -277,14 +278,16 @@ struct StatusRow: Sendable, CustomTestStringConvertible {
             status: .init(state: .notUploadedYet)
         ) { try await $0.receiveFile(content: 0, into: $1) },
         StatusRow(
-            testDescription: "6 downloading", status: .init(state: .downloading(percent: 51)), running: 0.5
+            testDescription: "6 downloading", status: .init(state: .downloading(percent: 51)), running: 0.5,
+            folderState: .downloading(percent: 75)
         ) {
             let file = try await $0.receiveFile(content: 1, into: $1)
             try await $0.download(0..<2, of: file)
             return file
         },
         StatusRow(
-            testDescription: "6 waiting for download", status: .offline(.downloading(percent: 0))
+            testDescription: "6 waiting for download", status: .offline(.downloading(percent: 0)),
+            folderState: .downloading(percent: 50)
         ) {
             let file = try await $0.receiveFile(content: 1, into: $1)
             try await $0.store.setMode(.alwaysOffline, of: file)
