@@ -71,6 +71,32 @@ import Testing
         #expect(label.isProblem == (row.status.state == .missing))
     }
 
+    /// Everything else is still, also when something of the item moves.
+    @Test(arguments: table) func onlyMovingTransferMovesIcon(_ row: Row) {
+        let still = StatusText(row.status, isSynchronized: true)
+        #expect(still.motion == nil)
+        let moving = StatusText(ItemStatus(state: row.status.state, isMoving: true), isSynchronized: true)
+        switch row.status.state {
+        case .uploading: #expect(moving.motion == .up)
+        case .downloading: #expect(moving.motion == .down)
+        default: #expect(moving.motion == nil)
+        }
+    }
+
+    @MainActor @Test func iconIsStillWhenNobodyShouldSeeItMove() {
+        func isAnimated(
+            _ motion: TransferMotion?, isOnScreen: Bool = true, isCovered: Bool = false, reduceMotion: Bool = false
+        ) -> Bool {
+            StatusIcon.isAnimated(
+                motion, isOnScreen: isOnScreen, isCovered: isCovered, reduceMotion: reduceMotion)
+        }
+        #expect(isAnimated(.up) && isAnimated(.down))
+        #expect(!isAnimated(nil))
+        #expect(!isAnimated(.up, isOnScreen: false))
+        #expect(!isAnimated(.up, isCovered: true))
+        #expect(!isAnimated(.up, reduceMotion: true))
+    }
+
     /// In every state, in the icon of the state or next to the text.
     @Test func iconsTellModesApart() throws {
         let states: [ItemState] = [.onDevice, .inCloudOnly, .partial(percent: 12), .waitingForUpload]

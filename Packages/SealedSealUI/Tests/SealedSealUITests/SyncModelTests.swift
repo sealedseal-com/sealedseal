@@ -180,6 +180,57 @@ import Testing
         #expect(browser.shownRows.isEmpty)
     }
 
+    @Test func statusBarMovesOnlyWithTheUpload() async throws {
+        let (file, other) = (FileID(), FileID())
+        let service = InMemoryVaultService(password: password)
+        let model = try await unlockedModel(service)
+        let uploading = state { ($0.waitingBytes, $0.progress, $0.moving) = (5, [file: 40], [file]) }
+        func motion(_ change: (inout SyncState) -> Void) async -> TransferMotion? {
+            var state = uploading
+            change(&state)
+            service.setSyncState(state)
+            await wait { model.sync.state == state }
+            return model.sync.motion
+        }
+        #expect(await motion { _ in } == .up)
+        // It stands, or something else moves.
+        #expect(await motion { $0.moving = [] } == nil)
+        #expect(await motion { ($0.moving, $0.downloadProgress) = ([other], [other: 10]) } == nil)
+        // The last progress may be from a moment ago.
+        for pause in [SyncState.Pause.offline, .stalled, .busy, .storageFull, .noAccount] {
+            #expect(await motion { $0.pause = pause } == nil, "\(pause)")
+        }
+        #expect(await motion { ($0.waitingBytes, $0.progress, $0.moving) = (0, [:], []) } == nil)
+        #expect(await motion { _ in } == .up)
+        await model.beginLocking().value
+        #expect(model.sync.state == uploading)
+        #expect(model.sync.motion == nil)
+    }
+
+    /// The row, the header of the viewer and the end of the motion, all without a change of the percentage.
+    @Test func statusFollowsMotion() async throws {
+        let service = InMemoryVaultService(password: password)
+        let fixture = try await makeFixture(service)
+        let (model, browser, file) = (fixture.model, fixture.browser, fixture.file)
+        await browser.open(file)
+        let viewer = try #require(model.viewer)
+        await viewer.load()
+        service.setSyncState(state { _ in })
+        await wait { model.sync.status == .synchronized && browser.items.count == 1 }
+        browser.rowAppeared(file)
+        await service.setState(.downloading(percent: 40), of: file)
+        for (moving, pause) in [
+            ([file], nil), ([], nil), ([file], nil), ([file], .offline), ([file], .storageFull), ([], .stalled),
+        ] as [(Set<FileID>, SyncState.Pause?)] {
+            service.setSyncState(state { ($0.downloadProgress, $0.moving, $0.pause) = ([file: 40], moving, pause) })
+            let expected = ItemStatus(
+                state: .downloading(percent: 40), isMoving: !moving.isEmpty && pause != .offline)
+            await wait { browser.statuses[file] == expected && viewer.status == expected }
+        }
+        await model.beginLocking().value
+        #expect(browser.statuses.isEmpty)
+    }
+
     /// Of a video that is only played, so there is no progress and the sync has nothing to do.
     @Test func contentLoadedForReaderIsShown() async throws {
         let service = InMemoryVaultService(password: password)

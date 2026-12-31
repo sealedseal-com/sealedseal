@@ -79,6 +79,41 @@ import Testing
         #expect(try await device.store.status(of: folder.id, transfers: [first: 0]).state == .uploading(percent: 50))
     }
 
+    /// The icon must tell the truth, so only what moves in the direction of the state counts.
+    @Test func itemMovesOnlyWithItsTransfer() async throws {
+        let device = try StatusDevice()
+        try await device.sync.bindAccount("account")
+        let folder = try await device.store.createFolder(named: "A", in: nil)
+        let inner = try await device.store.createFolder(named: "B", in: folder.id)
+        let received = try await device.receiveFile(content: 1, into: inner.id)
+        try await device.store.setMode(.alwaysOffline, of: received)
+        func expect(
+            _ isMoving: Bool, _ ids: [FileID], transfers: [FileID: Double], moving: Set<FileID>,
+            sourceLocation: SourceLocation = #_sourceLocation
+        ) async throws {
+            for id in ids {
+                let status = try await device.store.status(of: id, transfers: transfers, moving: moving)
+                #expect(status.isMoving == isMoving, "\(status.state)", sourceLocation: sourceLocation)
+            }
+        }
+        let folders = [folder.id, inner.id]
+        // It waits for its turn, stands and moves.
+        try await expect(false, folders + [received], transfers: [:], moving: [])
+        try await expect(false, folders + [received], transfers: [received: 0.5], moving: [])
+        try await expect(true, folders + [received], transfers: [received: 0.5], moving: [received])
+
+        // The folder speaks of the upload now, which only waits.
+        let sent = try await device.importFile("a.jpg", into: inner.id)
+        #expect(try await device.store.status(of: folder.id).state == .waitingForUpload)
+        try await expect(false, folders + [sent], transfers: [received: 0.5], moving: [received])
+        // Or stands, while the download goes on.
+        try await expect(false, folders + [sent], transfers: [received: 0.5, sent: 0.5], moving: [received])
+        try await expect(true, folders + [sent], transfers: [sent: 0.5], moving: [sent])
+        for index in 0..<5 { try await device.sync.confirmChunk(index, of: sent) }
+        try await device.store.markUploaded(sent)
+        try await expect(false, [sent], transfers: [:], moving: [sent])
+    }
+
     /// By size: the last of the 5 chunks is smaller, and 4 chunks are not 80 percent.
     @Test func partCountsSizeOfLastChunk() async throws {
         let device = try StatusDevice()

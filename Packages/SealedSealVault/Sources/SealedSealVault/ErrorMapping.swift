@@ -109,6 +109,7 @@ extension SealedSealUI.ItemStatus {
             case .folder(let folder): .folder(folder)
             }
         self.init(
-            state: state, mode: mode, source: source, isKeptBySettings: status.isKept && status.mode == .automatic)
+            state: state, mode: mode, source: source, isKeptBySettings: status.isKept && status.mode == .automatic,
+            isMoving: status.isMoving)
     }
 }
