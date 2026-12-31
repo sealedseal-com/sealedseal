@@ -48,9 +48,9 @@ The texts of the app are given in English, with the Czech ones in brackets.
 
 | # | Do | Expect |
 | --- | --- | --- |
-| 18f | **iPhone:** import a video of about 1 GB into a folder. **Mac:** open that folder at once, with **Keep everything on this Mac** on | First **Will download once the other device uploads it** (Stáhne se, až ho druhé zařízení nahraje), within a minute **Uploading from another device** (Nahrává se z jiného zařízení) with a percentage near that of the iPhone. The folder shows a percentage too, the status bar does not count the file |
-| 18g | **iPhone:** turn on airplane mode for 5 minutes, then off | On the Mac the number stays and after about 3 minutes the arrow stands still. Then both go on |
-| 18h | Wait for the end of the upload with the folder open on the Mac | At most a minute or two after the iPhone is done, the Mac goes from 99 % to downloading by itself. Note the time |
+| 18j | **iPhone:** import a video of about 1 GB into a folder. **Mac:** open that folder at once, with **Keep everything on this Mac** on | First **Will download once the other device uploads it** (Stáhne se, až ho druhé zařízení nahraje), within a minute **Uploading from another device** (Nahrává se z jiného zařízení) with a percentage near that of the iPhone. The folder shows a percentage too, the status bar does not count the file |
+| 18k | **iPhone:** turn on airplane mode for 5 minutes, then off | On the Mac the number stays and after about 3 minutes the arrow stands still. Then both go on |
+| 18l | Wait for the end of the upload with the folder open on the Mac | At most a minute or two after the iPhone is done, the Mac goes from 99 % to downloading by itself. Note the time |
 
 ## Upload without the app on iPhone
 
@@ -62,6 +62,17 @@ Prepare a made-up video of about 2 GB and turn on Background App Refresh for Sea
 | 18c | Leave the iPhone locked for two hours. **Mac:** look now and then whether the video is complete, but do not touch the iPhone | Note when it was complete on the Mac. If it is not, that is allowed when the system has closed the app |
 | 18d | **iPhone:** open SealedSeal, unlock it and note the percentage | Most of the video or all of it is sent, and nothing starts from zero. Within a few minutes after the end the video is complete on the Mac and plays |
 | 18e | **iPhone:** import another copy, wait until some percent are sent, close the app in the app switcher and open it after 30 minutes | Note whether the percentage has grown meanwhile. Nothing starts from zero and no error stays |
+
+## Large files and cellular data
+
+Needs an iPhone with cellular data; it uses about 300 MB of them. Note for each step what really happens, because the documentation of Apple does not say how the system treats these uploads.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| 18f | **iPhone:** turn Wi-Fi off and import two made-up videos of about 200 MB and a photo | The photo is uploaded at once. Both videos say **Waiting for Wi-Fi** (Čeká na Wi-Fi), and so does the status bar when nothing else is left |
+| 18g | In the menu of the first video choose **Upload Over Cellular** (Nahrát přes mobilní data) | Only this video is uploaded |
+| 18h | Lock the iPhone and turn Wi-Fi on without opening SealedSeal, for example in the Control Center. **Mac:** look after 30 minutes. Then open SealedSeal | Note whether the second video moved before the app was opened. After that it goes on by itself |
+| 18i | Import another video of about 200 MB on Wi-Fi and turn Wi-Fi off in the middle. Look at the cellular data of SealedSeal in the system settings before and after | The video waits and the cellular data hardly grow. With Wi-Fi it goes on from where it was |
 
 ## Full iCloud
 

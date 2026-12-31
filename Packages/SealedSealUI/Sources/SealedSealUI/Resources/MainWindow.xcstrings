@@ -1145,6 +1145,26 @@
         }
       }
     },
+    "Upload Over Cellular" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nahrát přes mobilní data"
+          }
+        }
+      }
+    },
+    "Waiting for Wi-Fi" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Čeká na Wi-Fi"
+          }
+        }
+      }
+    },
     "Waiting for upload" : {
       "localizations" : {
         "cs" : {

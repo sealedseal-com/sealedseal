@@ -188,7 +188,7 @@ public final class ShareOut {
         for entry in entries {
             let size = entry.layout?.plaintextLength ?? 0
             switch try await service.status(of: entry.id).state {
-            case .onDevice, .onlyOnThisDevice, .uploading, .waitingForUpload: needed += size
+            case .onDevice, .onlyOnThisDevice, .uploading, .waitingForUpload, .waitingForWiFi: needed += size
             case .inCloudOnly, .partial, .downloading, .notUploadedYet, .uploadingElsewhere, .missing:
                 needed += 2 * size
             }

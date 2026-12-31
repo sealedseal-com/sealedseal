@@ -87,6 +87,12 @@ import Testing
         let inner = try await device.store.createFolder(named: "B", in: folder.id)
         let received = try await device.receiveFile(content: 1, into: inner.id)
         try await device.store.setMode(.alwaysOffline, of: received)
+        let forWiFi = try await device.store.importFile(at: device.vault.makeSource("w.pdf", length: 3000), into: nil)
+            .id
+        for transfers in [[:], [forWiFi: 0.5]] {
+            let status = try await device.store.status(of: forWiFi, transfers: transfers, waitingForWiFi: [forWiFi])
+            #expect(status.state == .waitingForWiFi && status.isWaitingForUpload)
+        }
         func expect(
             _ isMoving: Bool, _ ids: [FileID], transfers: [FileID: Double], moving: Set<FileID>,
             sourceLocation: SourceLocation = #_sourceLocation

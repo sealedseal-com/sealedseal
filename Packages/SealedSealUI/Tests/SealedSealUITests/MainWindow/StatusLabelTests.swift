@@ -32,6 +32,9 @@ import Testing
             english: "Waiting for upload",
             czech: "Čeká na nahrání", icon: "icloud.and.arrow.up"),
         Row(
+            status: ItemStatus(state: .waitingForWiFi), english: "Waiting for Wi-Fi", czech: "Čeká na Wi-Fi",
+            icon: "wifi"),
+        Row(
             status: ItemStatus(state: .notUploadedYet), english: "Not uploaded yet from another device",
             czech: "Ještě nenahráno z jiného zařízení", icon: "hourglass"),
         Row(

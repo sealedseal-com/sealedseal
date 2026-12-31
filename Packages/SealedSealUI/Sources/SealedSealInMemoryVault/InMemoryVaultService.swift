@@ -47,6 +47,7 @@ public actor InMemoryVaultService: VaultService {
     /// The last ones given to `setShownItems`.
     public internal(set) var shownItems: Set<FileID> = []
     var isKeepingEverything = true
+    var isWaitingForWiFi: Bool? = true
     var cloudState = CloudVaultState.noAccount
     var cloudKeys: (password: String?, recoveryKey: RecoveryKeyCode?)
     let syncing = Mutex((state: SyncState(), watchers: [AsyncStream<SyncState>.Continuation]()))
@@ -406,7 +407,8 @@ public actor InMemoryVaultService: VaultService {
 
     private func localChunkCount(of id: FileID) -> Int {
         switch states[id] {
-        case .onDevice, .onlyOnThisDevice, .waitingForUpload, .uploading, nil: entries[id]?.layout?.chunkCount ?? 0
+        case .onDevice, .onlyOnThisDevice, .waitingForUpload, .waitingForWiFi, .uploading, nil:
+            entries[id]?.layout?.chunkCount ?? 0
         case .partial, .downloading, .missing: localChunks[id] ?? 0
         case .inCloudOnly, .notUploadedYet, .uploadingElsewhere: 0
         }
@@ -557,7 +559,7 @@ extension InMemoryVaultService {
             case .onDevice, .partial, .downloading: states[file] = .inCloudOnly
             case .inCloudOnly, .notUploadedYet, .uploadingElsewhere: break
             case .missing where localChunkCount(of: file) == 0: break
-            case .missing, .uploading, .waitingForUpload, .onlyOnThisDevice:
+            case .missing, .uploading, .waitingForUpload, .waitingForWiFi, .onlyOnThisDevice:
                 guard isFolder else { throw VaultError.notInCloudYet(files: 1) }
                 if !isInTrash(file) { stayingCount += 1 }
             }

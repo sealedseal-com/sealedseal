@@ -76,6 +76,50 @@ import Testing
         #expect(try await phone.service.status(of: file).state == .onDevice)
     }
 
+    /// With the settings of a new or updated app and files just over and under the limit.
+    @Test func largeFileWaitsForWiFi() async throws {
+        let daemon = await FakeDaemon(cloud)
+        daemon.setCellular(.waits)
+        var phone = await TestDevice(cloud, isMac: false, daemon: daemon)
+        await phone.service.networkChanged(to: .cellular)
+        _ = try await phone.service.createVault(password: password)
+        try await phone.service.startSync()
+        func importFile(_ name: String, _ length: Int) async throws -> FileID {
+            let source = phone.place.directory.appending(path: name)
+            try Data(repeating: 3, count: length).write(to: source)
+            return try await phone.service.importFile(at: source, into: nil) { _ in }.id
+        }
+        /// The bytes are sent before iCloud has confirmed the file. The time limit of the suite ends the waiting.
+        func arrives(_ id: FileID) async throws {
+            while try await phone.service.status(of: id).state != .onDevice {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+        }
+        let large = [try await importFile("a.mov", 50_000_001), try await importFile("b.mov", 50_000_001)]
+        let small = try await importFile("c.mov", 50_000_000)
+        await phone.service.engine?.syncNow()
+        await phone.waitForState { $0.waitingForWiFi == Set(large) && $0.waitingBytes == $0.wifiBytes }
+        // Nothing else is left, so the status bar speaks of Wi-Fi.
+        await phone.waitForState { $0.waitingForWiFi == Set(large) && $0.waitingChanges == 0 }
+        for id in large { #expect(try await phone.service.status(of: id).state == .waitingForWiFi) }
+        try await arrives(small)
+
+        try await phone.service.uploadOverCellular([large[0]])
+        await phone.waitForState { $0.waitingForWiFi == [large[1]] && $0.waitingBytes == $0.wifiBytes }
+        try await arrives(large[0])
+        #expect(try await phone.service.status(of: large[1]).state == .waitingForWiFi)
+
+        // The next start still has the setting, and turning it off lets the file go.
+        await phone.restart()
+        await phone.service.networkChanged(to: .cellular)
+        try await phone.service.unlock(password: password)
+        await phone.service.engine?.syncNow()
+        await phone.waitForState { $0.waitingForWiFi == [large[1]] }
+        await phone.service.setLargeFilesWaitForWiFi(false)
+        await phone.waitForState { $0.waitingForWiFi.isEmpty && $0.waitingBytes == 0 && $0.phase == .idle }
+        try await arrives(large[1])
+    }
+
     /// A file and its folder say that they move only after the first progress, and not without a connection.
     @Test func statusSaysWhetherUploadMoves() async throws {
         let mac = try await UploadedVault.make(in: cloud, password: password).mac

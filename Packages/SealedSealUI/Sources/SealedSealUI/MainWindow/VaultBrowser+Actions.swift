@@ -54,7 +54,7 @@ extension VaultBrowser {
         do { try await service.export(id, to: target) } catch { report(error) }
     }
 
-    private func change(_ body: () async throws -> Void) async {
+    func change(_ body: () async throws -> Void) async {
         do { try await body() } catch { report(error) }
         await reload()
     }

@@ -55,7 +55,7 @@ The files need no change. No protection class is set, so by the default of iOS t
 
 ## Wi-Fi
 
-The sync engine has the rule since #239, turned off; the setting on iPhone and iPad turns it on. The Mac has neither.
+The setting on iPhone and iPad is on by default. The Mac has neither the setting nor the rule.
 
 | Statement | Source |
 | --- | --- |
@@ -73,6 +73,7 @@ Rules:
 - **A change of the rule** (the setting, or a file the user allowed) cancels the operations that have the wrong one. Only after the answer of the operation, and after iCloud was asked for the chunks without a confirmation, the rest goes into a new operation. The same happens at the first start after the update. Until then an operation from before may go on over cellular data.
 - **Small files first.** Eight of the 64 operations are never used for files that wait for Wi-Fi. When only such files are left on cellular data, the entries of the finished files are sent at once.
 - **Waiting is no standstill:** on cellular data the watch of rule 6 does not count for these operations, and the continued processing task does not run for them. The wakes of part B are still asked for, because they may come on Wi-Fi.
+- **The message** that the app may be left is not shown while a file waits for Wi-Fi, because only a device can tell whether the system goes on with it. With the setting on it also says that large files go on only over Wi-Fi.
 - **The exception** for one file is stored by the identifier of its content, until its upload is finished or it is deleted. It never leaves the device.
 - **Cellular data** means that the system uses only that. A personal hotspot joined over Wi-Fi counts as Wi-Fi, as it does for `allowsCellularAccess`.
 

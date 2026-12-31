@@ -6,10 +6,11 @@ extension StoredVaultService {
     public func status(of id: FileID) async throws -> SealedSealUI.ItemStatus {
         let store = try openStore()
         let (transfers, moving) = (engine?.transfers ?? [:], syncStatus.transferring)
-        let elsewhere = syncStatus.uploadsElsewhere
+        let (waiting, elsewhere) = (syncStatus.waitingForWiFi, syncStatus.uploadsElsewhere)
         return try await mappingErrors {
             SealedSealUI.ItemStatus(
-                try await store.status(of: id, transfers: transfers, moving: moving, elsewhere: elsewhere))
+                try await store.status(
+                    of: id, transfers: transfers, moving: moving, waitingForWiFi: waiting, elsewhere: elsewhere))
         }
     }
 

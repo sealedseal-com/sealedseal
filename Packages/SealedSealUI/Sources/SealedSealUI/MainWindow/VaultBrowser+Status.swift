@@ -96,6 +96,15 @@ extension VaultBrowser {
         return ModeChoice(items) { folder($0)?.entry.name }
     }
 
+    /// Those of the files that wait for Wi-Fi, as far as their status is known.
+    func waitingForWiFi(_ entries: [CatalogEntry]) -> [FileID] {
+        entries.filter { $0.kind != .folder && statuses[$0.id]?.state == .waitingForWiFi }.map(\.id)
+    }
+
+    func uploadOverCellular(_ ids: [FileID]) async {
+        await change { try await service.uploadOverCellular(ids) }
+    }
+
     func setMode(_ mode: StorageMode, of ids: [FileID]) async {
         await changeEach(ids) { id in try await service.setMode(mode, of: id) }
     }

@@ -19,6 +19,9 @@ public enum CacheLimit {
 
 /// What the sync is doing.
 public struct SyncState: Sendable, Equatable {
+    /// Files with more bytes wait for Wi-Fi on iPhone and iPad. Decided by the owner.
+    public static let largeFile: Int64 = 50_000_000
+
     public enum Phase: Sendable {
         /// The vault is not synchronized, or was not unlocked since the start of the app.
         case off
@@ -76,6 +79,10 @@ public struct SyncState: Sendable, Equatable {
     public var waitingChanges = 0
     /// Content that waits to be sent.
     public var waitingBytes: Int64 = 0
+    /// Large files that wait for Wi-Fi, because there is only cellular data now.
+    public var waitingForWiFi: Set<FileID> = []
+    /// How much of `waitingBytes` they have.
+    public var wifiBytes: Int64 = 0
     /// How many times the user added files or did something else that may upload a lot.
     public var transferRequests = 0
     /// The system has got everything that waits to be uploaded and goes on with it without the app.

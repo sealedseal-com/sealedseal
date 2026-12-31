@@ -39,6 +39,9 @@ import Testing
         #expect(VaultSyncStatus(state { $0.phase = .fetching }) == .synchronizing)
         #expect(VaultSyncStatus(state { ($0.waitingBytes, $0.waitingChanges) = (5, 2) }) == .uploading(bytes: 5))
         #expect(VaultSyncStatus(state { $0.waitingChanges = 2 }) == .waitingChanges(2))
+        // Only what can be sent now counts as being uploaded.
+        #expect(VaultSyncStatus(state { ($0.waitingBytes, $0.wifiBytes) = (5, 3) }) == .uploading(bytes: 2))
+        #expect(VaultSyncStatus(state { ($0.waitingBytes, $0.wifiBytes) = (5, 5) }) == .waitingForWiFi(bytes: 5))
         #expect(VaultSyncStatus(state { $0.loadedItems = 3 }) == .loadingCatalog(items: 3))
         #expect(VaultSyncStatus(state { $0.failure = .cloud(code: 1) }) == .failed(.cloud(code: 1)))
         let pauses: [(SyncState.Pause, VaultSyncStatus)] = [
@@ -207,29 +210,6 @@ import Testing
         #expect(model.sync.motion == nil)
     }
 
-    /// The vault learns which rows can be seen. An upload of another device is not one of this device.
-    @Test func uploadOfOtherDeviceIsFollowedOnlyWhileSeen() async throws {
-        let service = InMemoryVaultService(password: password)
-        let fixture = try await makeFixture(service)
-        let (model, browser, file) = (fixture.model, fixture.browser, fixture.file)
-        browser.pauseUsageUpdates = { _ in await Task.yield() }
-        service.setSyncState(state { _ in })
-        await wait { model.sync.status == .synchronized && browser.items.count == 1 }
-        browser.rowAppeared(file)
-        while await service.shownItems != [file] { await Task.yield() }
-        await service.setState(.uploadingElsewhere(percent: 13), of: file)
-        service.setSyncState(state { ($0.uploadsElsewhere, $0.moving) = ([file: 1000], [file]) })
-        await wait { browser.statuses[file]?.state == .uploadingElsewhere(percent: 13) }
-        #expect(model.sync.status == .synchronized && model.sync.motion == nil)
-
-        model.isCovered = true
-        while await !service.shownItems.isEmpty { await Task.yield() }
-        model.isCovered = false
-        while await service.shownItems != [file] { await Task.yield() }
-        browser.rowDisappeared(file)
-        while await !service.shownItems.isEmpty { await Task.yield() }
-    }
-
     /// The row, the header of the viewer and the end of the motion, all without a change of the percentage.
     @Test func statusFollowsMotion() async throws {
         let service = InMemoryVaultService(password: password)
@@ -370,8 +350,39 @@ import Testing
         #expect(!sync.showsUploadHint)
         await show(4, 3_000_000_000, isHandedOver: true)
         #expect(!sync.showsUploadHint)
-        let texts = try UploadTaskText.hint.map { try StringCatalogTests.text($0, in: "cs") }
-        #expect(texts.last?.contains("odemknete") == true)
+        let texts = try UploadTaskText.hint(isForWiFi: true).map { try StringCatalogTests.text($0, in: "cs") }
+        #expect(texts.count == 3 && texts[1].contains("Wi-Fi") && texts.last?.contains("odemknete") == true)
+        #expect(UploadTaskText.hint(isForWiFi: false).count == 2)
+    }
+
+    /// The system may have the operations of a file that waits for Wi-Fi, but nobody knows whether it goes on with them.
+    @Test func waitingForWiFiDoesNotSayThatAppMayBeLeft() async throws {
+        let service = InMemoryVaultService(password: password)
+        let sync = SyncModel(service: service, defaults: MemoryDefaults()) { _ in await Task.yield() }
+        sync.vaultDidOpen()
+        func show(_ waiting: Set<FileID>) async {
+            for changes in 1...2 {
+                let new = state {
+                    ($0.transferRequests, $0.waitingBytes, $0.isHandedOver) = (1, 2_000_000_000, true)
+                    ($0.waitingForWiFi, $0.waitingChanges) = (waiting, changes)
+                }
+                service.setSyncState(new)
+                await wait { sync.state == new }
+            }
+        }
+        await show([FileID()])
+        #expect(!sync.showsUploadHint)
+        await show([])
+        #expect(sync.showsUploadHint && sync.largeFilesWaitForWiFi == true)
+    }
+
+    @Test func wifiSettingChanges() async throws {
+        let model = try await unlockedModel(InMemoryVaultService(password: password))
+        #expect(model.sync.largeFilesWaitForWiFi == nil)
+        await model.sync.refresh()
+        #expect(model.sync.largeFilesWaitForWiFi == true)
+        await model.sync.setLargeFilesWaitForWiFi(false)
+        #expect(model.sync.largeFilesWaitForWiFi == false)
     }
 
     // MARK: Turning on
@@ -442,5 +453,30 @@ import Testing
         var subtitle = UploadTaskText.subtitle(done: 120_000_000, total: 3_200_000_000)
         subtitle.locale = Locale(identifier: "en_US")
         #expect(String(localized: subtitle) == "120 MB of 3.2 GB")
+    }
+}
+
+extension SyncModelTests {
+    /// The vault learns which rows can be seen. An upload of another device is not one of this device.
+    @Test func uploadOfOtherDeviceIsFollowedOnlyWhileSeen() async throws {
+        let service = InMemoryVaultService(password: password)
+        let fixture = try await makeFixture(service)
+        let (model, browser, file) = (fixture.model, fixture.browser, fixture.file)
+        browser.pauseUsageUpdates = { _ in await Task.yield() }
+        service.setSyncState(state { _ in })
+        await wait { model.sync.status == .synchronized && browser.items.count == 1 }
+        browser.rowAppeared(file)
+        while await service.shownItems != [file] { await Task.yield() }
+        await service.setState(.uploadingElsewhere(percent: 13), of: file)
+        service.setSyncState(state { ($0.uploadsElsewhere, $0.moving) = ([file: 1000], [file]) })
+        await wait { browser.statuses[file]?.state == .uploadingElsewhere(percent: 13) }
+        #expect(model.sync.status == .synchronized && model.sync.motion == nil)
+
+        model.isCovered = true
+        while await !service.shownItems.isEmpty { await Task.yield() }
+        model.isCovered = false
+        while await service.shownItems != [file] { await Task.yield() }
+        browser.rowDisappeared(file)
+        while await !service.shownItems.isEmpty { await Task.yield() }
     }
 }

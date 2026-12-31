@@ -41,6 +41,11 @@ struct ItemMenu: View {
                     .disabled(!ShareOut.canShare(entries))
             }
             Button(.mainWindow("Move to…")) { onPrompt(.move(ids)) }
+            let waiting = model.waitingForWiFi(entries)
+            if !waiting.isEmpty {
+                Divider()
+                Button(.mainWindow("Upload Over Cellular")) { Task { await model.uploadOverCellular(waiting) } }
+            }
             if let choice = model.modeChoice(for: entries) {
                 Divider()
                 ModeChoiceItems(choice: choice) { mode in
