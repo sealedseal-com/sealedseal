@@ -99,7 +99,7 @@ The trash is emptied after 30 days by the first device that is unlocked and onli
 | iCloud is busy | The same, at least as long as iCloud asks. After a minute of waiting the app says so and until when |
 | A chunk does not move | After 30 seconds the app says that nothing is moving. After 120 seconds the chunk is cancelled and transferred again, see below |
 | Another request gets no answer | It is cancelled after 300 seconds and repeated |
-| The storage of iCloud is full | Uploads stop, everything stays on the device. Downloads and deletions go on. It is tried again after an hour, or at once when the user asks |
+| The storage of iCloud is full | Uploads stop, everything stays on the device. Downloads and deletions go on, and what was handed over to the system before is settled without sending the rest. It is tried again after an hour, or at once when the user asks |
 | The device is full | Downloads stop, uploads go on |
 | The app ends at any moment | The next start goes on from what was confirmed; at most the chunks on their way are sent again |
 | A damaged header in iCloud | A device with the vault keeps its own and says so; a change of the password repairs iCloud. A new device cannot join until then |

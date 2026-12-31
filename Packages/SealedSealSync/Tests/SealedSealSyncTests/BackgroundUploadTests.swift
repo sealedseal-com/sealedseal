@@ -343,6 +343,58 @@ private final class DaemonGate: Sendable {
         await device.close()
     }
 
+    /// A new entry does not fit into iCloud, so nothing is sent. The operation of a deleted file is settled anyway, because
+    /// the deletion that frees the space waits for it.
+    @Test func fullStorageDoesNotHoldBackDeletion() async throws {
+        let gate = DaemonGate()
+        let first = try await phone()
+        await first.sync()
+        await hold(gate) { !$0.hasSuffix("-0") }
+        let deleted = try await first.importFile("a.mov", chunks: 5, vaults)
+        await first.engine.syncNow()
+        #expect(await eventually { await !cloud.names(in: .chunks).isEmpty })
+        await first.die()
+
+        let device = try await phone()
+        try await device.vault.moveToTrash(deleted.id)
+        try await device.vault.deletePermanently(deleted.id)
+        _ = try await device.importFile("b.jpg", chunks: 1, vaults)
+        await cloud.setQuota(await cloud.usedBytes())
+        await device.sync()
+        #expect(await cloud.names(in: .chunks).filter { $0.hasPrefix(deleted.id.hex) }.isEmpty)
+        gate.open()
+        await cloud.setQuota(nil)
+        for _ in 0..<2 { await device.sync() }
+        #expect(try await device.store.handovers().isEmpty)
+        #expect(try await device.isSettled)
+        await device.close()
+    }
+
+    /// What the system sent before the storage got full counts, and the rest is not sent until there is space.
+    @Test func fullStorageOnlySettlesOperations() async throws {
+        let gate = DaemonGate()
+        _ = try await dieDuringUpload(chunks: 20, gate)
+        await cloud.setDuringTransfer { call, _ in
+            if call.names[0].hasSuffix("-7") { throw CloudError.storageFull }
+        }
+        gate.open()
+        #expect(await eventually { daemon.isIdle })
+        await cloud.setDuringTransfer(nil)
+        let sent = await cloud.sentChunks().count
+        let device = try await phone()
+        _ = try await device.importFile("b.jpg", chunks: 1, vaults)
+        await cloud.setQuota(await cloud.usedBytes())
+        await device.sync()
+        #expect(try await device.state.pause == .storageFull)
+        #expect(try await device.store.handovers().isEmpty)
+        #expect(try await device.store.nextUpload()?.chunks.count == 1)
+        #expect(await cloud.sentChunks().count == sent)
+        await cloud.setQuota(nil)
+        for _ in 0..<2 { await device.sync() }
+        try await expectComplete(device)
+        await device.close()
+    }
+
     /// The server takes only smaller operations.
     @Test func tooLargeOperationIsDivided() async throws {
         let device = try await phone()

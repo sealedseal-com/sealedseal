@@ -88,7 +88,7 @@ extension SyncEngine {
             while true {
                 // A full storage is tried with one chunk.
                 let limit = isStorageFull ? 1 : configuration.handedOperations
-                while running < limit, let chunks = try await nextChunks(&queue) {
+                while maySend, running < limit, let chunks = try await nextChunks(&queue) {
                     group.addTask { try await self.deliver(chunks, of: nil, by: uploads) }
                     running += 1
                 }
@@ -188,6 +188,8 @@ extension SyncEngine {
             }
             try await store.removeHandover(handover.operation)
             delivery.handover = nil
+            // With a full storage the rest waits for space.
+            if !maySend, failure == nil || failure == .storageFull || failure?.stopsSync == false { return }
             if let failure { throw failure }
         }
     }
@@ -274,7 +276,8 @@ extension SyncEngine {
         publisher.confirm(chunk.index, of: id)
         publisher.moved(.up, id, at: now())
         hasConfirmedChunk = true
-        setStorageFull(false)
+        // An operation from before says nothing about the storage now.
+        if maySend { setStorageFull(false) }
     }
 
     private static func name(of chunk: Handover.Chunk) -> String {

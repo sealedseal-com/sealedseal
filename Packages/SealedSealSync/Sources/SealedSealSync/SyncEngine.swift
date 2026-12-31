@@ -61,6 +61,8 @@ public actor SyncEngine {
     var hasConfirmedChunk = false
     /// Chunks in operations handed over to the system, see `handOverWaiting`.
     var handedChunks: Set<Handover.Chunk> = []
+    /// Otherwise the storage is full, and the running uploads only settle the operations handed over before.
+    var maySend = true
     /// A smaller operation the server asked for.
     var handoverLimit: Int?
     /// Tells the running uploads that there may be new files.
@@ -252,6 +254,9 @@ public actor SyncEngine {
         if mayUpload {
             mayTransfer = true
             startUploads()
+        } else if cloud.backgroundUploads != nil, try await !store.handovers().isEmpty {
+            // Deletions that free the storage may wait for them.
+            startUploads(sends: false)
         }
         if !isCheckDue { _ = try await checkConfirmations(ifSuspensionsAre: suspensions) }
     }

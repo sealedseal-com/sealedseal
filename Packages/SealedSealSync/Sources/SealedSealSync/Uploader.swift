@@ -10,10 +10,12 @@ struct UploadQueue {
 }
 
 extension SyncEngine {
-    /// Uploads run next to the cycles. Those already running then look for files from the first one again.
-    func startUploads() {
+    /// Uploads run next to the cycles. Those already running then look for files from the first one again. Without `sends`
+    /// they only settle the operations handed over before, unless others already run.
+    func startUploads(sends: Bool = true) {
         // The system goes on with what it has got, so there is nothing to pause.
         guard !isPaused || cloud.backgroundUploads != nil else { return }
+        if sends || uploads == nil { maySend = sends }
         needsUploads = true
         uploadSignal?.yield()
         if uploads == nil { uploads = Task { await runUploads() } }
@@ -34,14 +36,15 @@ extension SyncEngine {
                 } else {
                     try await uploadWaiting()
                 }
-                setStorageFull(false)
+                if maySend { setStorageFull(false) }
             } catch {
+                if error as? CloudError == .storageFull { maySend = false }
                 await report(error)
             }
         }
         uploads = nil
         // Asked for after these were cancelled.
-        if needsUploads { return startUploads() }
+        if needsUploads { return startUploads(sends: maySend) }
         // The entries of the finished files go together in the next cycle.
         if hasConfirmedChunk, !Task.isCancelled { startCycle() }
     }
