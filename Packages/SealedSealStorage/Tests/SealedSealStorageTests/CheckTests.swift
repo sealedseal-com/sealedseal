@@ -86,6 +86,19 @@ import Testing
         #expect(try marks(of: file) == [.int(1), .int(0)])
     }
 
+    /// Another device has finished the upload, so a later loss of the zone does not send the file over cellular data.
+    @Test func finishedUploadEndsCellularException() async throws {
+        let file = try await confirmedFile("a.pdf")
+        try await sync.suspendConfirmations()
+        _ = try vault.query("UPDATE contents SET uploaded = 0")
+        try await sync.allowCellular(for: [file.id])
+        let exceptions = "SELECT key FROM meta WHERE key LIKE 'cellular.%'"
+        #expect(try vault.query(exceptions).count == 1)
+        _ = try await check()
+        #expect(try marks(of: file) == [.int(1), .int(1)])
+        #expect(try vault.query(exceptions).isEmpty)
+    }
+
     @Test func onlyMissingChunksAreUploaded() async throws {
         let whole = try await confirmedFile("a.pdf")
         try await sync.suspendConfirmations()

@@ -36,6 +36,16 @@ final class Delivery: Sendable {
         set { state.withLock { $0.handover = newValue } }
     }
 
+    /// `false` when it was replaced meanwhile, so the operation must not start. In one step with the question, so that
+    /// whoever replaces it later has an operation to cancel.
+    func begin(_ handover: Handover) -> Bool {
+        state.withLock {
+            guard !$0.isReplaced else { return false }
+            $0.handover = handover
+            return true
+        }
+    }
+
     func settle(_ chunk: Handover.Chunk) { state.withLock { $0.rest.removeAll { $0 == chunk } } }
 }
 
@@ -222,22 +232,8 @@ extension SyncEngine {
                     try await uploads.attach(to: handover.operation, progress: progress)
                 }
             } else {
-                let suspensions = try await currentSuspensions()
-                let files = try await filesToSend(delivery)
-                if files.isEmpty { return }
-                answer = try await watched(delivery, patience) { [store] progress in
-                    try await uploads.send(files, allowsCellular: delivery.allowsCellular) { operation in
-                        let handover = Handover(
-                            operation: operation, chunks: delivery.rest, suspensions: suspensions,
-                            allowsCellular: delivery.allowsCellular)
-                        try await store.addHandover(handover)
-                        delivery.handover = handover
-                        // Not awaited, because the operation starts only after this returns.
-                        Task { try? await self.publishHandover() }
-                    } progress: {
-                        progress($0, $1)
-                    }
-                }
+                guard let sent = try await start(delivery, patience, by: uploads) else { return }
+                answer = sent
             }
             guard let handover = delivery.handover else { throw CancellationError() }
             var failure: CloudError?
@@ -260,6 +256,36 @@ extension SyncEngine {
             // With a full storage the rest waits for space.
             if !maySend, failure == nil || failure == .storageFull || failure?.stopsSync == false { return }
             if let failure { throw failure }
+        }
+    }
+
+    /// `nil` when nothing was sent: the files are gone, or the rule about cellular data has changed before the start.
+    private func start(
+        _ delivery: Delivery, _ patience: Patience, by uploads: any BackgroundUploads
+    ) async throws -> UploadAnswer? {
+        let suspensions = try await currentSuspensions()
+        let files = try await filesToSend(delivery)
+        if files.isEmpty { return nil }
+        do {
+            return try await watched(delivery, patience) { [store] progress in
+                try await uploads.send(files, allowsCellular: delivery.allowsCellular) { operation in
+                    let handover = Handover(
+                        operation: operation, chunks: delivery.rest, suspensions: suspensions,
+                        allowsCellular: delivery.allowsCellular)
+                    try await store.addHandover(handover)
+                    guard delivery.begin(handover) else {
+                        try await store.removeHandover(operation)
+                        throw CancellationError()
+                    }
+                    // Not awaited, because the operation starts only after this returns.
+                    Task { try? await self.publishHandover() }
+                } progress: {
+                    progress($0, $1)
+                }
+            }
+        } catch is CancellationError where delivery.isReplaced && delivery.handover == nil {
+            try Task.checkCancellation()
+            return nil
         }
     }
 
