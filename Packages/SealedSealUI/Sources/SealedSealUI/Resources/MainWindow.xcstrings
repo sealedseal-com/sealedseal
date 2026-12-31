@@ -865,16 +865,6 @@
         }
       }
     },
-    "Pinned on device" : {
-      "localizations" : {
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Připnuto v zařízení"
-          }
-        }
-      }
-    },
     "Preparing %lld of %lld" : {
       "localizations" : {
         "cs" : {

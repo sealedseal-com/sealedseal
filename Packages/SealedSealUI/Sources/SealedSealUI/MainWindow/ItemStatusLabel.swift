@@ -18,6 +18,8 @@ struct StatusText {
     let mode: StorageMode?
     /// The icon already says the mode, so it is not shown a second time.
     var isModeInIcon: Bool { icon == mode?.icon }
+    /// What VoiceOver says for the icon before the text, because the text alone does not say the mode.
+    var iconTitle: LocalizedStringResource? { isModeInIcon ? mode?.title : nil }
 
     /// Without sync the content that is here is only "On device", whoever keeps it: nothing in the app speaks of iCloud
     /// until the vault synchronizes.
@@ -34,9 +36,9 @@ struct StatusText {
         case .downloading(let percent):
             let part = Self.part(percent)
             (text, icon, self.part) = (.mainWindow("Downloading · \(part)"), "arrow.down.circle", part)
-        case .onDevice where mode == .alwaysOffline:
-            (text, icon) = (.mainWindow("Pinned on device"), StorageMode.alwaysOffline.icon)
-        case .onDevice, .onlyOnThisDevice: (text, icon) = (.mainWindow("On device"), "checkmark.circle")
+        case .onDevice, .onlyOnThisDevice:
+            let isPinned = status.state == .onDevice && mode == .alwaysOffline
+            (text, icon) = (.mainWindow("On device"), isPinned ? StorageMode.alwaysOffline.icon : "checkmark.circle")
         case .partial(let percent):
             let part = Self.part(percent)
             (text, icon, share) = (.mainWindow("On device · \(part)"), "circle", Double(percent) / 100)
@@ -72,8 +74,8 @@ struct StatusLabel: View {
         let label = HStack(spacing: Self.spacing) {
             Image(systemName: status.icon, variableValue: status.share).symbolVariableValueMode(.draw)
                 .frame(width: Self.iconWidth)
-                .accessibilityHidden(!status.isModeInIcon)
-                .accessibilityLabel(Text(status.mode?.title ?? status.text))
+                .accessibilityHidden(status.iconTitle == nil)
+                .accessibilityLabel(Text(status.iconTitle ?? status.text))
             Group {
                 if let part = status.part {
                     WordsWithPart(words: status.words(in: locale), part: part)
@@ -233,10 +235,11 @@ struct ModeChoiceItems: View {
         }
     }
 
-    private func marks(of mode: StorageMode) -> [Binding<Bool>] {
+    func marks(of mode: StorageMode) -> [Binding<Bool>] {
         let isUsed = choice.modes.contains(mode)
         let values = isUsed && choice.mode == nil ? [true, false] : [isUsed]
-        // Choosing a mode is never undone by choosing it again, and doing it twice changes nothing.
+        // Choosing the mode again never undoes it: a folder gives it to everything in it again. The mixed state calls this
+        // twice, which changes nothing more.
         return values.map { value in Binding(get: { value }, set: { _ in onChange(mode) }) }
     }
 }

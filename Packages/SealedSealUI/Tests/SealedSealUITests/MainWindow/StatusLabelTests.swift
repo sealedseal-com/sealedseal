@@ -37,13 +37,13 @@ import Testing
             english: "Downloading · 58\u{A0}%",
             czech: "Stahuje se · 58\u{A0}%", icon: "arrow.down.circle", part: "58\u{A0}%"),
         Row(
-            status: ItemStatus(state: .onDevice, mode: .alwaysOffline, source: .own), english: "Pinned on device",
-            czech: "Připnuto v zařízení",
+            status: ItemStatus(state: .onDevice, mode: .alwaysOffline, source: .own), english: "On device",
+            czech: "V zařízení",
             icon: "pin.fill", isAlsoInCloud: true),
         Row(
             status: ItemStatus(state: .onDevice, mode: .alwaysOffline, source: .folder(FileID())),
-            english: "Pinned on device",
-            czech: "Připnuto v zařízení", icon: "pin.fill", isAlsoInCloud: true),
+            english: "On device",
+            czech: "V zařízení", icon: "pin.fill", isAlsoInCloud: true),
         Row(
             status: ItemStatus(state: .onDevice), english: "On device", czech: "V zařízení", icon: "checkmark.circle",
             isAlsoInCloud: true),
@@ -87,6 +87,18 @@ import Testing
         for (mode, czech) in zip(StorageMode.allCases, ["Automaticky", "Vždy offline", "Vždy online"]) {
             #expect(try StringCatalogTests.text(mode.title, in: "cs", argument: "") == czech)
         }
+    }
+
+    /// Both read "On device", and VoiceOver does not read out a pin.
+    @Test func offlineFileIsClearToVoiceOver() throws {
+        let offline = StatusText(ItemStatus(state: .onDevice, mode: .alwaysOffline, source: .own), isSynchronized: true)
+        let title = try #require(offline.iconTitle)
+        #expect(shown(title) == "Always Offline")
+        #expect(try StringCatalogTests.text(title, in: "cs", argument: "") == "Vždy offline")
+        #expect(StatusText(ItemStatus(state: .onDevice), isSynchronized: true).iconTitle == nil)
+        // Its mode is a second icon with a title of its own.
+        let waiting = ItemStatus(state: .waitingForUpload, mode: .alwaysOffline, source: .own)
+        #expect(StatusText(waiting, isSynchronized: true).iconTitle == nil)
     }
 
     #if os(macOS)
