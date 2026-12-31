@@ -12,6 +12,8 @@ public enum ViewerProblem: Error, Equatable, Sendable {
     case notPlayable
     case tooLarge
     case passwordProtected
+    /// Bought in a shop whose own app is the only one that can play it.
+    case copyProtected
 
     public var message: LocalizedStringResource {
         switch self {
@@ -20,6 +22,8 @@ public enum ViewerProblem: Error, Equatable, Sendable {
         case .notPlayable: .viewers("The video cannot be played right now. Try again.")
         case .tooLarge: .viewers("The file is too large to be displayed.")
         case .passwordProtected: .viewers("PDF files protected with their own password cannot be displayed yet.")
+        case .copyProtected:
+            .viewers("This video is protected against copying and plays only in the app of the shop it comes from.")
         }
     }
 
@@ -31,6 +35,14 @@ struct DecodedPhoto {
     let image: CGImage
     /// The pixels of the photo at its best, so that a better image can replace a smaller one without a jump.
     let size: CGSize
+    /// `nil` when no part of the photo is transparent.
+    let checkerboard: CGImage?
+
+    init(image: CGImage, size: CGSize) {
+        (self.image, self.size) = (image, size)
+        let isOpaque = [.none, .noneSkipFirst, .noneSkipLast].contains(image.alphaInfo)
+        checkerboard = isOpaque ? nil : Checkerboard.image(for: size)
+    }
 
     var isAtItsBest: Bool { CGFloat(image.width) >= size.width }
 }
@@ -98,8 +110,8 @@ final class ProtectedPDFDocument: PDFDocument {
 }
 
 enum PhotoDecoder {
-    /// A larger photo is scaled down: decoded pixels take 4 bytes each, and a texture has at most 16,384 per side.
-    static let maximumPixels = 100_000_000.0
+    /// A larger photo is scaled down: this many bytes of decoded pixels, and a texture has at most 16,384 per side.
+    static let maximumBytes = 400_000_000.0
     static let maximumSide = 16_384.0
 
     static func decode(_ data: Data, maximumSide: Double) throws -> CGImage {
@@ -116,8 +128,7 @@ enum PhotoDecoder {
             let width = properties[kCGImagePropertyPixelWidth] as? Double,
             let height = properties[kCGImagePropertyPixelHeight] as? Double, width > 0, height > 0
         else { throw ViewerProblem.unreadable }
-        let side = max(width, height)
-        let best = side * min(1, (maximumPixels / (width * height)).squareRoot(), Self.maximumSide / side)
+        let best = bestSide(width: width, height: height, depth: properties[kCGImagePropertyDepth] as? Int ?? 8)
         let decoding: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
@@ -131,6 +142,14 @@ enum PhotoDecoder {
         let size = CGSize(
             width: (Double(image.width) * factor).rounded(), height: (Double(image.height) * factor).rounded())
         return DecodedPhoto(image: image, size: size)
+    }
+
+    /// The longer side of the photo within the limits. `depth` is in bits for each channel.
+    static func bestSide(width: Double, height: Double, depth: Int) -> Double {
+        // With 16 bits a pixel takes 8 bytes; 10 bits still fit into 4 bytes.
+        let maximumPixels = maximumBytes / (depth > 10 ? 8 : 4)
+        let side = max(width, height)
+        return side * min(1, (maximumPixels / (width * height)).squareRoot(), maximumSide / side)
     }
 }
 

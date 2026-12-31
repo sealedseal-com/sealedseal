@@ -117,7 +117,7 @@ final class ItemsDrag: NSObject, Identifiable {
         return item
     }
 
-    private static func type(of entry: CatalogEntry) -> UTType {
+    static func type(of entry: CatalogEntry) -> UTType {
         let byName = UTType(filenameExtension: (entry.name as NSString).pathExtension, conformingTo: .data)
         if let byName, !byName.isDynamic { return byName }
         return switch entry.kind {

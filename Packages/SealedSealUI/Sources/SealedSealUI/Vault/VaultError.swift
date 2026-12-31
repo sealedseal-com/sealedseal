@@ -74,7 +74,9 @@ public enum VaultError: Error, Equatable, Sendable {
             .error("The key for Touch ID or Face ID is no longer on this device. Unlock with the password.")
         case .diskFull: .error("There is not enough free space on this device. Free some space and try again.")
         case .unsupportedType:
-            .error("This file type is not supported. You can import JPG, HEIC, MP4, MOV, PDF and TXT files.")
+            .error(
+                "This file type is not supported. You can import JPG, PNG, HEIC, HEIF, WebP, MP4, M4V, MOV, PDF and TXT files."
+            )
         case .notARegularFile: .error("Only files can be imported, not folders.")
         case .sourceUnreadable: .error("The file could not be read.")
         case .sourceDownloadFailed:

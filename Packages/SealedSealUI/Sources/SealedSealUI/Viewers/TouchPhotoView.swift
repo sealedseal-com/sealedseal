@@ -108,8 +108,7 @@ private struct PhotoPager: View {
     @ViewBuilder private func neighbor(_ photo: DecodedPhoto?) -> some View {
         if let photo {
             let fit = PhotoZoom.fit(photo.size, in: window)
-            Image(decorative: photo.image, scale: 1).resizable().interpolation(.high)
-                .frame(width: photo.size.width * fit, height: photo.size.height * fit)
+            PhotoPicture(photo: photo, size: CGSize(width: photo.size.width * fit, height: photo.size.height * fit))
         } else {
             ProgressView()
         }

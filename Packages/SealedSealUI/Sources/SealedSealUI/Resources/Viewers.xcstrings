@@ -251,6 +251,16 @@
         }
       }
     },
+    "This video is protected against copying and plays only in the app of the shop it comes from." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toto video je chráněné proti kopírování a přehraje ho jen aplikace obchodu, ze kterého pochází."
+          }
+        }
+      }
+    },
     "Unmute" : {
       "localizations" : {
         "cs" : {

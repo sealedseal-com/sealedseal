@@ -71,12 +71,12 @@
         }
       }
     },
-    "Not supported. The vault takes JPG, HEIC, MP4, MOV, PDF and TXT files." : {
+    "Not supported. The vault takes JPG, PNG, HEIC, HEIF, WebP, MP4, M4V, MOV, PDF and TXT files." : {
       "localizations" : {
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nepodporovaný soubor. Do trezoru lze uložit soubory JPG, HEIC, MP4, MOV, PDF a TXT."
+            "value" : "Nepodporovaný soubor. Do trezoru lze uložit soubory JPG, PNG, HEIC, HEIF, WebP, MP4, M4V, MOV, PDF a TXT."
           }
         }
       }

@@ -160,9 +160,9 @@ enum ThumbnailMemory {
         return needed(for: source, kind: kind) <= available - reserve
     }
 
-    /// An estimate on the safe side. A HEIC photo is decoded by parts: one of 49 megapixels took less than 20 MB on an
-    /// iPhone. A JPEG may have to be decoded whole, with 4 bytes for each pixel.
-    private static func needed(for source: URL, kind: EntryKind) -> Int {
+    /// An estimate on the safe side. A photo may have to be decoded whole, and then the bytes for each pixel depend on
+    /// its format. See `docs/local-storage.md` for the measured values.
+    static func needed(for source: URL, kind: EntryKind) -> Int {
         guard kind == .photo else { return 64 << 20 }
         let options = [kCGImageSourceShouldCache: false] as CFDictionary
         guard let image = CGImageSourceCreateWithURL(source as CFURL, options),
@@ -171,8 +171,26 @@ enum ThumbnailMemory {
             let width = properties[kCGImagePropertyPixelWidth] as? Int,
             let height = properties[kCGImagePropertyPixelHeight] as? Int
         else { return 0 }
-        let isHEIC = CGImageSourceGetType(image).flatMap { UTType($0 as String) }?.conforms(to: .heic) ?? false
-        let (pixels, isTooLarge) = width.multipliedReportingOverflow(by: isHEIC ? height : 4 * height)
-        return isTooLarge ? .max : pixels
+        let (pixels, isTooLarge) = width.multipliedReportingOverflow(by: height)
+        guard !isTooLarge, pixels < .max / 16 else { return .max }
+        let type = CGImageSourceGetType(image).flatMap { UTType($0 as String) }
+        switch type {
+        case .jpeg?: return 4 * pixels
+        case .png?: return ((properties[kCGImagePropertyDepth] as? Int ?? 16) > 8 ? 8 : 4) * pixels
+        case .heic?, .heif?: return pixels + 8 * largestPart(properties, isHEIC: type == .heic, pixels: pixels)
+        default: return 8 * pixels
+        }
+    }
+
+    /// The pixels of a HEIF picture that are decoded at once. A photo of an iPhone has parts of 512 × 512, but the format
+    /// also allows a picture in one piece.
+    private static func largestPart(_ properties: [CFString: Any], isHEIC: Bool, pixels: Int) -> Int {
+        let tiff = properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
+        guard let width = tiff?[kCGImagePropertyTIFFTileWidth] as? Int,
+            let height = tiff?[kCGImagePropertyTIFFTileLength] as? Int
+            // A HEIC photo of 49 megapixels took less than 20 MB on an iPhone.
+        else { return isHEIC ? 0 : pixels }
+        let (part, isTooLarge) = width.multipliedReportingOverflow(by: height)
+        return isTooLarge ? pixels : min(max(part, 0), pixels)
     }
 }

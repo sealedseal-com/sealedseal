@@ -327,15 +327,14 @@ struct PhotoCanvas: View {
         let fit = PhotoZoom.fit(photo.size, in: window)
         let scale = model.zoom.scale(fit: fit)
         ScrollView([.horizontal, .vertical]) {
-            Image(decorative: photo.image, scale: 1)
-                .resizable()
-                .interpolation(.high)
-                .frame(width: photo.size.width * scale, height: photo.size.height * scale)
-                .frame(minWidth: window.width, minHeight: window.height)
-                .accessibilityElement()
-                .accessibilityLabel(Text(verbatim: model.entry.name))
-                .accessibilityAddTraits(.isImage)
-                .modifier(PhotoActions(model: model))
+            PhotoPicture(
+                photo: photo, size: CGSize(width: photo.size.width * scale, height: photo.size.height * scale)
+            )
+            .frame(minWidth: window.width, minHeight: window.height)
+            .accessibilityElement()
+            .accessibilityLabel(Text(verbatim: model.entry.name))
+            .accessibilityAddTraits(.isImage)
+            .modifier(PhotoActions(model: model))
         }
         .defaultScrollAnchor(.center)
         .scrollBounceBehavior(.basedOnSize, axes: [.horizontal, .vertical])
