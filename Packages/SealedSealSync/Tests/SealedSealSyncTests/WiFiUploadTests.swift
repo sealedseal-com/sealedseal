@@ -224,6 +224,24 @@ import Testing
         await device.close()
     }
 
+    /// There is no operation to cancel yet.
+    @Test func ruleTurnedOnBeforeStartHoldsForOperation() async throws {
+        daemon.setCellular(.waits)
+        let device = try await phone(waits: false)
+        await device.engine.syncNow()
+        daemon.setBeforeSend { [engine = device.engine] in await engine.setLargeFilesWaitForWiFi(true) }
+        _ = try await device.importFile("a.mov", chunks: 4, vaults)
+        await device.engine.syncNow()
+        #expect(try await eventually { try await device.store.handovers().map(\.allowsCellular) == [false] })
+        #expect(daemon.known.count == 1 && daemon.sentOverCellular.isEmpty)
+        await change(device, to: nil)
+        #expect(await completes(1))
+        #expect(daemon.sentOverCellular.isEmpty)
+        await device.sync()
+        #expect(try await device.isSettled)
+        await device.close()
+    }
+
     /// As after the update of an app whose operations knew no rule.
     @Test func operationsFromBeforeRuleAreReplaced() async throws {
         daemon.setCellular(.waits)

@@ -45,6 +45,13 @@ public final class FakeDaemon: Sendable {
         while attaching.withLock({ $0.isHeld }) { try await Task.sleep(for: .milliseconds(1)) }
     }
 
+    private let beforeSend = Mutex<(@Sendable () async -> Void)?>(nil)
+
+    /// Called before each operation is made.
+    public func setBeforeSend(_ action: (@Sendable () async -> Void)?) { beforeSend.withLock { $0 = action } }
+
+    fileprivate func willSend() async { await beforeSend.withLock { $0 }?() }
+
     /// Names of the chunks sent over cellular data.
     public var sentOverCellular: [String] { cellular.withLock { $0.sent } }
 
@@ -145,6 +152,7 @@ struct FakeBackgroundUploads: BackgroundUploads {
         _ chunks: [ChunkFile], allowsCellular: Bool, willStart: @escaping @Sendable (String) async throws -> Void,
         progress: @escaping @Sendable (String, Double) -> Void
     ) async throws -> UploadAnswer {
+        await daemon.willSend()
         let id = UUID().uuidString
         try await willStart(id)
         if device.isClosed { throw CancellationError() }
