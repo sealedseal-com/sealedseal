@@ -285,7 +285,7 @@ A modern, minimalist interface with the emphasis on Mac, where there is room for
 ### Locked screen
 
 - The same on iPhone, iPad and Mac: the seal with the metal door from the app icon (`assets/brand/lock-seal.svg`, 150 points wide), the title and the form described in section 3.
-- On Mac the seal is at the left edge of the column. On iPhone and iPad it is in the middle of the whole display, or of the window on iPad, with the title and the form under it, and the cover shows it at the same place. When the form does not fit there, the seal first moves up.
+- On Mac the seal and the title are centered above the form, in the middle of the width of the window. On iPhone and iPad the seal is in the middle of the whole display, or of the window on iPad, with the title and the form under it, and the cover shows it at the same place. When the form does not fit there, the seal first moves up.
 - In a low window, above the software keyboard or with large text the picture gets smaller, down to 48 points, so that the controls fit. VoiceOver skips it.
 
 The screens for iPhone (file list), the sharing warning, vault setup and settings have not been designed yet.
