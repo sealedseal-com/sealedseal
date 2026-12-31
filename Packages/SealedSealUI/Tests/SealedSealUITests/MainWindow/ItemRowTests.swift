@@ -180,7 +180,8 @@ import Testing
                 .environment(\.locale, Locale(identifier: "cs"))
         }
         let states: [ItemState] = [
-            .missing, .uploading(percent: 100), .waitingForUpload, .notUploadedYet, .downloading(percent: 100),
+            .missing, .uploading(percent: 100), .waitingForUpload, .notUploadedYet, .uploadingElsewhere(percent: 100),
+            .downloading(percent: 100),
             .onDevice, .partial(percent: 100), .inCloudOnly,
         ]
         let line = height(Text(verbatim: "photo.jpg").font(Theme.Fonts.body))
@@ -357,13 +358,16 @@ import Testing
         _ = try await service.createFolder(named: "Smlouvy", in: nil)
         let states: [(String, ItemState)] = [
             ("foto.heic", .onDevice), ("video.mov", .uploading(percent: 43)), ("najem.pdf", .waitingForUpload),
-            ("smlouva.pdf", .notUploadedYet), ("zaloha.zip", .missing), ("nahravka.m4a", .inCloudOnly),
+            ("smlouva.pdf", .notUploadedYet), ("zaloha.zip", .missing), ("chata.mov", .uploadingElsewhere(percent: 13)),
+            ("nahravka.m4a", .inCloudOnly),
             ("poznamky.txt", .partial(percent: 12)), (Self.longName, .downloading(percent: 58)),
         ]
         for (number, (name, state)) in states.enumerated() {
             let id = try await service.addFile(named: name, content: Data(count: 1_200_000), into: nil).id
             if number < 3 { await service.setThumbnail(try ThumbnailTests.thumbnail(shift: number), of: id) }
             await service.setState(state, of: id)
+            // The longest text.
+            if state == .notUploadedYet { try await service.setMode(.alwaysOffline, of: id) }
         }
         await load(browser)
         for isSelecting in [false, true] {

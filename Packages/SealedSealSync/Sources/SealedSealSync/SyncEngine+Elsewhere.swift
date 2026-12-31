@@ -152,9 +152,10 @@ extension SyncEngine {
         let byName = Dictionary(uniqueKeysWithValues: chunks.map { (Self.chunkName($0.index, of: $0.file), $0) })
         // In an order that does not tell the server which files belong together.
         let names = byName.keys.shuffled()
+        let limit = configuration.answerLimit
         do {
-            let found = try await Watchdog(sleep: sleep).run(
-                { try await cloud.existing(names, in: .chunks) }, limit: { [configuration] in configuration.answerLimit })
+            let ask = { @Sendable in try await cloud.existing(names, in: .chunks) }
+            let found = try await Watchdog(sleep: sleep).run(ask, limit: { limit })
             return Set(found.compactMap { byName[$0] })
         } catch CloudError.tooLarge where names.count > 1 {
             batchLimits[.chunks] = names.count / 2
@@ -166,15 +167,15 @@ extension SyncEngine {
         let now = now()
         let foundIn = Dictionary(grouping: found, by: \.file)
         let missedIn = Set(chunks.subtracting(found).map(\.file))
-        for file in files where chunks.contains(where: { $0.file == file.id }) {
+        let asked = Set(chunks.map(\.file))
+        for file in files where asked.contains(file.id) {
             let id = file.id
             elsewhere.askedIn[id] = elsewhere.round
             if let new = foundIn[id] {
                 let all = elsewhere.found[id, default: []].union(new.map(\.index))
                 (elsewhere.found[id], elsewhere.bytes[id]) = (all, file.bytes(of: all))
-                if let missed = elsewhere.missedAt[id], now.timeIntervalSince(missed) < configuration.elsewherePatience {
-                    elsewhere.movedAt[id] = now
-                }
+                let missed = elsewhere.missedAt[id] ?? .distantPast
+                if now.timeIntervalSince(missed) < configuration.elsewherePatience { elsewhere.movedAt[id] = now }
             }
             if missedIn.contains(id) { elsewhere.missedAt[id] = now }
         }

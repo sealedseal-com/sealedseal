@@ -82,10 +82,10 @@ extension VaultError {
     }
 }
 
-extension SealedSealUI.ItemStatus {
-    init(_ status: SealedSealStorage.ItemStatus) {
-        let state: SealedSealUI.ItemState =
-            switch status.state {
+extension SealedSealUI.ItemState {
+    fileprivate init(_ state: SealedSealStorage.ItemState) {
+        self =
+            switch state {
             case .missing: .missing
             case .uploading(let percent): .uploading(percent: percent)
             case .waitingForUpload: .waitingForUpload
@@ -97,6 +97,11 @@ extension SealedSealUI.ItemStatus {
             case .partial(let percent): .partial(percent: percent)
             case .inCloudOnly: .inCloudOnly
             }
+    }
+}
+
+extension SealedSealUI.ItemStatus {
+    init(_ status: SealedSealStorage.ItemStatus) {
         let mode: SealedSealUI.StorageMode =
             switch status.mode {
             case .automatic: .automatic
@@ -110,7 +115,8 @@ extension SealedSealUI.ItemStatus {
             case .folder(let folder): .folder(folder)
             }
         self.init(
-            state: state, mode: mode, source: source, isKeptBySettings: status.isKept && status.mode == .automatic,
+            state: SealedSealUI.ItemState(status.state), mode: mode, source: source,
+            isKeptBySettings: status.isKept && status.mode == .automatic,
             isMoving: status.isMoving)
     }
 }

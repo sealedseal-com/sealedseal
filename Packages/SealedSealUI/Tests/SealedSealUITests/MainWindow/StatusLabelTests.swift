@@ -13,6 +13,8 @@ import Testing
         /// The percentage in the text.
         var part = ""
         var isAlsoInCloud = false
+        /// What the help text and VoiceOver add.
+        var note: String?
 
         var testDescription: String { english }
     }
@@ -32,6 +34,19 @@ import Testing
         Row(
             status: ItemStatus(state: .notUploadedYet), english: "Not uploaded yet from another device",
             czech: "Ještě nenahráno z jiného zařízení", icon: "hourglass"),
+        Row(
+            status: ItemStatus(state: .notUploadedYet, mode: .alwaysOffline, source: .folder(FileID())),
+            english: "Will download once the other device uploads it",
+            czech: "Stáhne se, až ho druhé zařízení nahraje", icon: "hourglass"),
+        Row(
+            status: ItemStatus(state: .uploadingElsewhere(percent: 13)),
+            english: "Uploading from another device · 13\u{A0}%",
+            czech: "Nahrává se z jiného zařízení · 13\u{A0}%", icon: "arrow.up.circle.dotted", part: "13\u{A0}%"),
+        Row(
+            status: ItemStatus(state: .uploadingElsewhere(percent: 13), isKeptBySettings: true),
+            english: "Uploading from another device · 13\u{A0}%",
+            czech: "Nahrává se z jiného zařízení · 13\u{A0}%", icon: "arrow.up.circle.dotted", part: "13\u{A0}%",
+            note: "Will download once the other device uploads it"),
         Row(
             status: ItemStatus(state: .downloading(percent: 58), mode: .alwaysOffline, source: .own),
             english: "Downloading · 58\u{A0}%",
@@ -68,6 +83,7 @@ import Testing
         #expect(try StringCatalogTests.text(label.text, in: "cs", argument: row.part) == row.czech)
         #expect(label.icon == row.icon)
         #expect(label.isAlsoInCloud == row.isAlsoInCloud)
+        #expect(label.note.map(shown) == row.note ?? (row.isAlsoInCloud ? "Also in iCloud" : nil))
         #expect(label.isProblem == (row.status.state == .missing))
     }
 
@@ -77,7 +93,7 @@ import Testing
         #expect(still.motion == nil)
         let moving = StatusText(ItemStatus(state: row.status.state, isMoving: true), isSynchronized: true)
         switch row.status.state {
-        case .uploading: #expect(moving.motion == .up)
+        case .uploading, .uploadingElsewhere: #expect(moving.motion == .up)
         case .downloading: #expect(moving.motion == .down)
         default: #expect(moving.motion == nil)
         }
@@ -137,8 +153,12 @@ import Testing
     }
 
     /// The words before the number in both languages.
-    private static func words() throws -> [String] {
-        try table.filter { !$0.part.isEmpty }.flatMap { row in
+    private static func words(ofOtherDevice: Bool = false) throws -> [String] {
+        let rows = table.filter { row in
+            let isOther = if case .uploadingElsewhere = row.status.state { true } else { false }
+            return !row.part.isEmpty && isOther == ofOtherDevice
+        }
+        return try rows.flatMap { row in
             let label = StatusText(row.status, isSynchronized: true)
             #expect(label.part == row.part)
             #expect(label.words(in: Locale(identifier: "en")) + row.part == row.english)
@@ -165,7 +185,7 @@ import Testing
     @MainActor @Test func wordsGiveWayToPercentage() throws {
         let number = width("", 100, size: 19)
         #expect(number > 50)
-        for words in try Self.words() {
+        for words in try Self.words() + Self.words(ofOtherDevice: true) {
             #expect(width(words, 100, size: 19) > 130)
             #expect(width(words, 100, size: 19, in: 130) <= 130)
             #expect(width(words, 100, size: 19, in: 1) >= number)

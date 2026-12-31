@@ -44,6 +44,14 @@ The texts of the app are given in English, with the Czech ones in brackets.
 | 18a | **iPhone:** import a video of about 1 GB, leave the app when a few percent are sent and lock the iPhone for an hour, once also in Low Power Mode. Then open the app | The percentage moves within a minute without closing the app. If it does not, note the exact text of the status |
 | 18b | **iPhone and Mac:** while a video of about 1 GB is being uploaded and then downloaded on the other device, look at its icon in the list, in the grid, in the open file, at its folder and at the status bar. Scroll a long list meanwhile. Then turn on airplane mode, and later Reduce Motion | The arrow moves gently up for the upload and down for the download, the text does not move and the list scrolls smoothly. In airplane mode the icon stops and the status bar says why. With Reduce Motion it is always still |
 
+## Upload of another device
+
+| # | Do | Expect |
+| --- | --- | --- |
+| 18f | **iPhone:** import a video of about 1 GB into a folder. **Mac:** open that folder at once, with **Keep everything on this Mac** on | First **Will download once the other device uploads it** (Stáhne se, až ho druhé zařízení nahraje), within a minute **Uploading from another device** (Nahrává se z jiného zařízení) with a percentage near that of the iPhone. The folder shows a percentage too, the status bar does not count the file |
+| 18g | **iPhone:** turn on airplane mode for 5 minutes, then off | On the Mac the number stays and after about 3 minutes the arrow stands still. Then both go on |
+| 18h | Wait for the end of the upload with the folder open on the Mac | At most a minute or two after the iPhone is done, the Mac goes from 99 % to downloading by itself. Note the time |
+
 ## Upload without the app on iPhone
 
 Prepare a made-up video of about 2 GB and turn on Background App Refresh for SealedSeal in the system settings. Do steps 18b to 18d on a charger and on Wi-Fi, then repeat them with another copy of the video without the charger.

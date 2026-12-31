@@ -44,6 +44,8 @@ public actor InMemoryVaultService: VaultService {
     public private(set) var takeOverCount = 0
     /// How many times `syncNow` was called.
     public internal(set) var syncCount = 0
+    /// The last ones given to `setShownItems`.
+    public internal(set) var shownItems: Set<FileID> = []
     var isKeepingEverything = true
     var cloudState = CloudVaultState.noAccount
     var cloudKeys: (password: String?, recoveryKey: RecoveryKeyCode?)

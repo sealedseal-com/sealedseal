@@ -57,6 +57,8 @@ extension InMemoryVaultService {
         endPause()
     }
 
+    public func setShownItems(_ ids: Set<FileID>) { shownItems = ids }
+
     public func isUploadHandedOver() -> Bool { syncing.withLock { $0.state.isHandedOver } }
 
     public func itemsWithMissingContent() throws -> [CatalogEntry] {

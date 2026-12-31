@@ -11,24 +11,35 @@ import Testing
 @Suite(.timeLimit(.minutes(1))) struct ElsewhereTests {
     /// What iCloud lets the Mac send.
     private final class Gate: Sendable {
-        private let state: Mutex<(chunks: Int, isAnnounced: Bool, entry: Bool)>
+        struct State {
+            var chunks: Int
+            /// The first entry, without the content, is there.
+            var isAnnounced = false
+            /// The entry of the whole file may go.
+            var entry = false
+        }
 
-        init(chunks: Int = 0) { state = Mutex((chunks, false, false)) }
+        private let state: Mutex<State>
 
-        var chunks: Int {
-            get { state.withLock { $0.chunks } }
-            set { state.withLock { $0.chunks = newValue } }
+        init(chunks: Int = 0) { state = Mutex(State(chunks: chunks)) }
+
+        func change(_ body: (inout State) -> Void) { state.withLock { body(&$0) } }
+
+        func isOpen(for call: FakeCloud.Call) -> Bool {
+            state.withLock { state in
+                switch call.operation {
+                case .saveChunk: Int(call.names[0].split(separator: "-")[1]).map { $0 < state.chunks } ?? true
+                case .save where call.zone == .catalog: state.entry || !state.isAnnounced
+                default: true
+                }
+            }
         }
-        /// The first entry, without the content, is there.
-        var isAnnounced: Bool {
-            get { state.withLock { $0.isAnnounced } }
-            set { state.withLock { $0.isAnnounced = newValue } }
-        }
-        /// The entry of the whole file may go.
-        var entry: Bool {
-            get { state.withLock { $0.entry } }
-            set { state.withLock { $0.entry = newValue } }
-        }
+    }
+
+    private struct Upload {
+        let mac: Device
+        let phone: Device
+        let file: FileID
     }
 
     private static let interval = SyncConfiguration().elsewhereInterval
@@ -78,30 +89,21 @@ import Testing
     }
 
     /// A Mac that is uploading a file of ten chunks as far as the gate allows, and a phone that knows about it.
-    private func startUpload(_ gate: Gate) async throws -> (mac: Device, phone: Device, file: FileID) {
+    private func startUpload(_ gate: Gate) async throws -> Upload {
         await cloud.setBeforeCall { call in
-            while !Task.isCancelled {
-                let isOpen =
-                    switch call.operation {
-                    case .saveChunk: Int(call.names[0].split(separator: "-")[1]).map { $0 < gate.chunks } ?? true
-                    case .save where call.zone == .catalog: gate.entry || !gate.isAnnounced
-                    default: true
-                    }
-                if isOpen { return }
-                try? await Task.sleep(for: .milliseconds(2))
-            }
+            while !gate.isOpen(for: call), !Task.isCancelled { try? await Task.sleep(for: .milliseconds(2)) }
         }
         let mac = try await Device("Mac", vaults, cloud)
         let file = try await mac.importFile("a.mov", chunks: 10, vaults).id
         await mac.engine.syncNow()
-        gate.isAnnounced = true
+        gate.change { $0.isAnnounced = true }
         let phone = try await Device("phone", vaults, cloud, clock: clock, time: time)
         await phone.sync()
-        return (mac, phone, file)
+        return Upload(mac: mac, phone: phone, file: file)
     }
 
     private func open(_ gate: Gate, _ chunks: Int) async {
-        gate.chunks = chunks
+        gate.change { $0.chunks = chunks }
         #expect(await eventually { await cloud.names(in: .chunks).count == chunks })
     }
 
@@ -131,7 +133,9 @@ import Testing
     /// From the first chunk to the content on the phone. What was found must change nothing before the entry comes.
     @Test func uploadIsShownUntilItsEntryComes() async throws {
         let gate = Gate()
-        let (mac, phone, file) = try await startUpload(gate)
+        let upload = try await startUpload(gate)
+        let (mac, phone) = (upload.mac, upload.phone)
+        let file = upload.file
         try await phone.vault.setMode(.alwaysOffline, of: file)
         await phone.engine.setShown([file])
         await roundEnds(phone)
@@ -146,16 +150,18 @@ import Testing
         #expect(await loads() == 0)
         #expect(try await phone.vault.contentsToCheck().isEmpty)
         #expect(try await phone.vault.status(of: file).state == .notUploadedYet)
-        #expect(try await phone.state.waitingBytes == 0 && phone.state.progress.isEmpty)
+        let state = try await phone.state
+        #expect(state.waitingBytes == 0 && state.progress.isEmpty)
 
-        gate.entry = true
+        gate.change { $0.entry = true }
         await mac.engine.waitUntilIdle()
         #expect(await cloud.contents().values.first == 1)
         // Nobody tells the phone, and its regular cycle is far away.
         for _ in 0..<4 where await loads() == 0 { await nextRoundOrEnd(phone) }
         #expect(await loads() == 10)
         #expect(try await phone.vault.status(of: file).state == .onDevice)
-        #expect(await eventually { try await phone.isSettled })
+        await nextRoundOrEnd(phone)
+        #expect(try await phone.isSettled)
         for device in [mac, phone] { await device.close() }
     }
 
@@ -170,7 +176,9 @@ import Testing
 
     @Test func iconStandsWhenNumberDoes() async throws {
         let gate = Gate(chunks: 2)
-        let (mac, phone, file) = try await startUpload(gate)
+        let upload = try await startUpload(gate)
+        let (mac, phone) = (upload.mac, upload.phone)
+        let file = upload.file
         #expect(await eventually { await cloud.names(in: .chunks).count == 2 })
         await phone.engine.setShown([file])
         await roundEnds(phone)
@@ -200,7 +208,9 @@ import Testing
     /// The other device was closed before it sent the entry. The phone looks for it less and less.
     @Test func entryThatNeverComes() async throws {
         let gate = Gate(chunks: 10)
-        let (mac, phone, file) = try await startUpload(gate)
+        let upload = try await startUpload(gate)
+        let (mac, phone) = (upload.mac, upload.phone)
+        let file = upload.file
         #expect(await eventually { await cloud.names(in: .chunks).count == 10 })
         func cycles() async -> Int {
             await cloud.calls.filter { $0.operation == .changes && $0.zone == .catalog }.count
@@ -352,14 +362,16 @@ import Testing
 
     @Test func deletedFileIsForgotten() async throws {
         let gate = Gate(chunks: 4)
-        let (mac, phone, file) = try await startUpload(gate)
+        let upload = try await startUpload(gate)
+        let (mac, phone) = (upload.mac, upload.phone)
+        let file = upload.file
         #expect(await eventually { await cloud.names(in: .chunks).count == 4 })
         await phone.engine.setShown([file])
         await roundEnds(phone)
         #expect(try await percent(file, on: phone) == 40)
         try await mac.vault.moveToTrash(file)
         try await mac.vault.deletePermanently(file)
-        (gate.chunks, gate.entry) = (10, true)
+        gate.change { ($0.chunks, $0.entry) = (10, true) }
         await mac.sync()
         await phone.sync()
         let count = await questions().count

@@ -53,7 +53,7 @@ public actor StoredVaultService: VaultService {
     var network = NetworkKind.wifi
     let syncStatus = SyncStatus()
     /// Kept also here, because the interface may tell it before the engine has the vault.
-    private var shownItems: Set<FileID> = []
+    var shownItems: Set<FileID> = []
 
     /// Without `biometrics` the vault opens only with the password and the recovery key, without `cloud` it stays on this
     /// device. Without `handoff`, the container from `HandoffDescriptor`, there is no share extension.
@@ -343,22 +343,6 @@ public actor StoredVaultService: VaultService {
     }
 
     // MARK: Status
-
-    public func status(of id: FileID) async throws -> SealedSealUI.ItemStatus {
-        let store = try openStore()
-        let (transfers, moving) = (engine?.transfers ?? [:], syncStatus.transferring)
-        let elsewhere = syncStatus.uploadsElsewhere
-        return try await mappingErrors {
-            SealedSealUI.ItemStatus(
-                try await store.status(of: id, transfers: transfers, moving: moving, elsewhere: elsewhere))
-        }
-    }
-
-    public func setShownItems(_ ids: Set<FileID>) async {
-        guard store != nil else { return }
-        shownItems = ids
-        await engine?.setShown(ids)
-    }
 
     public func isSynchronized() async throws -> Bool {
         let store = try openStore()

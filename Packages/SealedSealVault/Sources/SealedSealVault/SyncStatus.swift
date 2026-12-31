@@ -107,7 +107,9 @@ extension SealedSealUI.SyncState {
         (transferRequests, isHandedOver) = (state.transferRequests, state.isHandedOver)
         (progress, downloadProgress) = (state.progress, state.downloadProgress)
         (retryAt, wasInterrupted) = (state.retryAt, state.wasInterrupted)
-        (uploadsElsewhere, moving) = (state.uploadsElsewhere, state.moving.union(state.movingElsewhere))
+        // What is known about the other device ends a while after the download has begun.
+        let elsewhere = state.movingElsewhere.subtracting(state.downloadProgress.keys)
+        (uploadsElsewhere, moving) = (state.uploadsElsewhere, state.moving.union(elsewhere))
     }
 }
 
