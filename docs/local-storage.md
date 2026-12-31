@@ -33,7 +33,18 @@ The name of the directory is the record name of the sealed entry, which has no p
 
 `HandoffWriter.write` reads and checks the source in the same way as an import, steps 1 to 7 below, with the same code (`SourceSealer`). Then it flushes the chunks and the entry, moves the directory from `staging` to `ready` in one step and flushes that too. Only then does it report success. After an error, a cancellation or `close` nothing stays; after a killed process there is only a directory in `staging` that nobody locks. If the process is killed right after the move, the file is whole and ready although nobody was told.
 
-An extension may use much less memory than an app. When the free memory is lower than an estimate for the thumbnail and 48 MB for the rest, the file is stored without a thumbnail. The estimate is 1 byte for each pixel of a HEIC photo, 4 bytes for a JPEG and 64 MB for a video or a PDF.
+An extension may use much less memory than an app. When the free memory is lower than an estimate for the thumbnail and 48 MB for the rest, the file is stored without a thumbnail. The estimate is 64 MB for a video or a PDF. For a photo it depends on the content, not on the name:
+
+| Format | Estimate for each pixel | Measured at the peak |
+| --- | --- | --- |
+| JPEG | 4 bytes | 0.2 bytes |
+| PNG, 8 bits for each channel | 4 bytes | 4.1 bytes interlaced, 0.3 otherwise |
+| PNG, 16 bits for each channel | 8 bytes | 8.1 bytes interlaced, 0.8 otherwise |
+| HEIC and HEIF coded by parts | 1 byte, and 8 bytes for each pixel of one part | 0.4 bytes |
+| HEIC and HEIF in one piece | 9 bytes | 5.6 bytes with 8 bits, 7.2 with 10 bits |
+| WebP and anything else | 8 bytes | 8.1 bytes lossless, 5.6 lossy with transparency, 4.1 lossy without it |
+
+Measured with made-up pictures of 50 megapixels (HEIF in one piece 35) on a Mac with macOS 27, one process for each picture. What is over the estimate fits into the 48 MB. The estimate does not count on the lower values of JPEG and PNG, because a file may also be of the kind that is decoded whole.
 
 `VaultStore.takeOverHandoff` looks only into the directory of its own vault and does this for each file in `ready`:
 
@@ -99,10 +110,10 @@ A date in the file is ignored if it cannot be read, does not exist in the calend
 
 The thumbnail is a JPEG in sRGB, at most 512 pixels wide and high, never enlarged, upright and with no metadata of the original, so also without the location:
 
-- Photo: the whole picture, not the preview some files carry in them.
+- Photo: the whole picture, not the preview some files carry in them. The first one of an animated picture. Transparent parts show a checkerboard of two grays, #606060 and #909090: black and white have a contrast of at least 3 : 1 to both of them, and a gray picture differs from at least one. The viewer uses the same grays.
 - Video: the picture at 1 second. In a shorter video, or when there is no picture at that time, the first one.
 - PDF: the first page on white.
-- A text, a PDF protected by a password and a damaged file have none.
+- A text, a PDF protected by a password, a video protected against copying and a damaged file have none.
 
 It is made by ImageIO, AVFoundation and PDFKit from the source in place and exists only in memory until it is sealed. QuickLook is never used, because it keeps previews of its own. With the first video a process renders, macOS 26 may store its own compiled programs for the graphics chip in the cache directory of the user (`com.apple.metal`); they are the same for every video and hold nothing of it. A test checks that nothing else is written. `thumbnail(of:)` returns it also when the content is only in iCloud or the file is in the trash, and nothing when it is missing or cannot be opened. Files imported before thumbnails existed have none.
 

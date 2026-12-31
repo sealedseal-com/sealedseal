@@ -260,13 +260,14 @@ private func openRaw(_ sealed: Data) throws -> String? {
 
 @Test(arguments: [
     ("a.JPG", EntryKind.photo), ("a.jpeg", .photo), ("b.heic", .photo), ("c.MOV", .video), ("d.mp4", .video),
-    ("e.pdf", .pdf), ("f.txt", .text), ("Nájemní smlouva.v2.PDF", .pdf),
+    ("e.pdf", .pdf), ("f.txt", .text), ("g.PNG", .photo), ("h.heif", .photo), ("i.HIF", .photo), ("j.webp", .photo),
+    ("k.M4V", .video), ("Nájemní smlouva.v2.PDF", .pdf),
 ])
 func supportedExtensions(name: String, kind: EntryKind) {
     #expect(CatalogCipher.kind(forFilename: name) == kind)
 }
 
-@Test(arguments: ["a.docx", "b.raw", "c.mkv", "no-extension", "", "pdf", ".pdf", "a.pdf.zip", "a."])
+@Test(arguments: ["a.docx", "b.raw", "c.mkv", "d.gif", "no-extension", "", "pdf", ".pdf", "a.pdf.zip", "a."])
 func unsupportedExtensions(name: String) {
     #expect(CatalogCipher.kind(forFilename: name) == nil)
 }

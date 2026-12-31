@@ -70,9 +70,9 @@ final class VideoPlayerModel {
     /// Until the content that the player did not wait for arrives.
     @ObservationIgnored private var lateContent: Task<Void, Never>?
 
-    /// `onFailure` gets an error of the vault, `ViewerProblem.unreadable` when the content cannot be decoded, or
-    /// `ViewerProblem.notPlayable` when the player refuses the video for another reason. It may be called more than
-    /// once. Damage is a failure only when nothing of the video can be played.
+    /// `onFailure` gets an error of the vault, `ViewerProblem.unreadable` when the content cannot be decoded,
+    /// `ViewerProblem.copyProtected`, or `ViewerProblem.notPlayable` when the player refuses the video for another
+    /// reason. It may be called more than once. Damage is a failure only when nothing of the video can be played.
     /// `isSharing` is asked right before every start, because the sound may begin to go elsewhere only then. When it
     /// returns `true`, the video does not start; it may already be closed by the lock.
     init(
@@ -143,6 +143,20 @@ final class VideoPlayerModel {
             }
             .store(in: &itemSubscriptions)
         player.replaceCurrentItem(with: item)
+        // The player calls such an item ready and then shows nothing.
+        Task { [weak self, asset = item.asset] in
+            if await Self.isCopyProtected(asset) { self?.onFailure(ViewerProblem.copyProtected) }
+        }
+    }
+
+    private static func isCopyProtected(_ asset: AVAsset) async -> Bool {
+        (try? await asset.load(.hasProtectedContent)) == true
+    }
+
+    /// Unless the reason is the protection, which may not be known yet.
+    private func report(_ problem: ViewerProblem) {
+        guard let asset = item?.asset else { return onFailure(problem) }
+        Task { [onFailure] in onFailure(await Self.isCopyProtected(asset) ? ViewerProblem.copyProtected : problem) }
     }
 
     private func itemIsReady(_ item: AVPlayerItem) {
@@ -282,9 +296,9 @@ final class VideoPlayerModel {
         } else if let chunk = damagedChunks.min() {
             onFailure(VaultError.contentDamaged(chunk: chunk))
         } else if let error, VideoFailure.isUndecodable(error) {
-            onFailure(ViewerProblem.unreadable)
+            report(.unreadable)
         } else if itemHasFailed {
-            onFailure(ViewerProblem.notPlayable)
+            report(.notPlayable)
         } else {
             giveUp()
         }

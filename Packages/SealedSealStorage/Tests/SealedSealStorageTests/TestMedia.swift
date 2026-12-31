@@ -7,15 +7,58 @@ import UniformTypeIdentifiers
 
 /// Made-up files with a real picture: the left half is red and the right half blue, unless said otherwise.
 enum TestMedia {
-    static func photo(width: Int, height: Int, properties: [CFString: Any] = [:]) throws -> Data {
+    static func photo(
+        width: Int, height: Int, as type: UTType = .jpeg, properties: [CFString: Any] = [:]
+    ) throws -> Data {
         let context = try #require(
             CGContext(
                 data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                 space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
         drawHalves(in: context, CGRect(x: 0, y: 0, width: width, height: height))
+        return try encoded(context, as: type, properties: properties)
+    }
+
+    /// 800 × 400. The lower half is transparent.
+    static func picture(_ type: UTType, bits: Int = 8, properties: [CFString: Any] = [:]) throws -> Data {
+        let order = bits == 16 ? CGBitmapInfo.byteOrder16Little.rawValue : 0
+        let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+        let context = try #require(
+            CGContext(
+                data: nil, width: 800, height: 400, bitsPerComponent: bits, bytesPerRow: 0, space: space,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | order))
+        drawHalves(in: context, CGRect(x: 0, y: 200, width: 800, height: 200))
+        return try encoded(context, as: type, properties: properties)
+    }
+
+    /// The same as `picture`. The system cannot write WebP, so it was made with `cwebp -lossless` of libwebp. The dated
+    /// one has the EXIF date 13 September 2020, 14:26:40 +02:00.
+    static func webP(isDated: Bool = false) throws -> Data {
+        let plain =
+            "UklGRk4AAABXRUJQVlA4TEIAAAAvH8NjEBcQ8y8gKPJ/tPkP+MBM2zYlWZLj2neO6P8E3MRO5D/+4z/+4z/+4z/+478HXPif"
+            + "//mf//mf//mf//nfEQE="
+        let dated =
+            "UklGRuAAAABXRUJQVlA4WAoAAAAYAAAAHwMAjwEAVlA4TEIAAAAvH8NjEBcQ8y8gKPJ/tPkP+MBM2zYlWZLj2neO6P8E3MRO"
+            + "5D/+4z/+4z/+4z/+478HXPif//mf//mf//mf//nfEQFFWElGeAAAAE1NACoAAAAIAAGHaQAEAAAAAQAAABoAAAAAAAWQAwAC"
+            + "AAAAFAAAAFyQEQACAAAABwAAAHCgAQADAAAAAQABAACgAgAEAAAAAQAAAyCgAwAEAAAAAQAAAZAAAAAAMjAyMDowOToxMyAx"
+            + "NDoyNjo0MAArMDI6MDAAAA=="
+        return try #require(Data(base64Encoded: isDated ? dated : plain))
+    }
+
+    /// The first picture is red and the second one blue. Made with `img2webp`.
+    static func animatedWebP() throws -> Data {
+        let content =
+            "UklGRqgAAABXRUJQVlA4WAoAAAACAAAAHwMAjwEAQU5JTQYAAAD/////AABBTk1GOgAAAAAAAAAAAB8DAI8BAGQAAAJWUDhM"
+            + "IgAAAC8fw2MABxD9j/4HABTp/3+K6H/qf//73//+97///e//IwBBTk1GOgAAAAAAAAAAAB8DAI8BAGQAAABWUDhMIgAAAC8f"
+            + "w2MABxDR//4HABTp/3+K6H/qf//73//+97///e//IwA="
+        return try #require(Data(base64Encoded: content))
+    }
+
+    private static func encoded(
+        _ context: CGContext, as type: UTType, properties: [CFString: Any]
+    ) throws -> Data {
         let data = NSMutableData()
         let destination = try #require(
-            CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil))
+            CGImageDestinationCreateWithData(data, type.identifier as CFString, 1, nil))
         CGImageDestinationAddImage(destination, try #require(context.makeImage()), properties as CFDictionary)
         try #require(CGImageDestinationFinalize(destination))
         return data as Data
@@ -38,12 +81,12 @@ enum TestMedia {
 
     /// 640 × 320 in 10 frames per second. The first half of the time, or always, it is black.
     static func movie(
-        seconds: Double, transform: CGAffineTransform = .identity, isBlack: Bool = false
+        seconds: Double, transform: CGAffineTransform = .identity, isBlack: Bool = false, type: AVFileType = .mov
     ) async throws -> Data {
         let url = FileManager.default.testDirectory.appending(path: "\(UUID().uuidString).mov")
         defer { try? FileManager.default.removeItem(at: url) }
         let (width, height) = (640, 320)
-        let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+        let writer = try AVAssetWriter(outputURL: url, fileType: type)
         let input = AVAssetWriterInput(
             mediaType: .video,
             outputSettings: [
@@ -117,6 +160,16 @@ struct Picture {
     }
 
     var size: [Int] { [width, height] }
+
+    /// Relative luminance according to WCAG, at the same position as `color`.
+    func luminance(_ across: Double, _ down: Double) -> Double {
+        let start = (Int(down * Double(height)) * width + Int(across * Double(width))) * 4
+        let linear = pixels[start..<start + 3].map { byte in
+            let value = Double(byte) / 255
+            return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+    }
 
     /// The position is from 0 to 1 from the top left corner.
     func color(_ across: Double, _ down: Double) -> Color {

@@ -9,7 +9,7 @@ A native app for iPhone, iPad and Mac that keeps sensitive and private files in 
 - **Audience:** one user with their own devices. The app may be published on the App Store. Sharing a vault with other people is not planned.
 - **Core promise:** nobody but the owner can reach the content: not Apple, not anyone on the network, and not someone who obtains the disk or an unlocked phone without the vault password.
 - **Size:** a vault of several gigabytes.
-- **File types:** photos (JPG, HEIC), videos (MP4, MOV), PDF, TXT.
+- **File types:** photos (JPG, PNG, HEIC, HEIF, WebP), videos (MP4, M4V, MOV), PDF, TXT. The stored file is always the original.
 - **App name:** SealedSeal. The domain sealedseal.com was purchased on 29 December 2026.
 - **Repository:** <https://github.com/sealedseal-com/sealedseal>
 
@@ -151,14 +151,16 @@ The vault is a tree of folders holding files of four types; each type opens in a
 
 | Type               | Behavior                                                                                                                                 |
 |--------------------|------------------------------------------------------------------------------------------------------------------------------------------|
-| Photos (JPG, HEIC) | Zooming, paging through the photos in a folder                                                                                           |
-| Video (MP4, MOV)   | Playback with seeking; a video that is not whole on the device is downloaded and decrypted chunk by chunk according to the playback position; full-screen mode |
+| Photos (JPG, PNG, HEIC, HEIF, WebP) | Zooming, paging through the photos in a folder; transparent parts show a gray checkerboard; an animated picture shows its first image |
+| Video (MP4, M4V, MOV) | Playback with seeking; a video that is not whole on the device is downloaded and decrypted chunk by chunk according to the playback position; full-screen mode |
 | PDF                | Paging, zooming, search within the document                                                                                              |
 | TXT                | Reading the text                                                                                                                         |
 
 Everything is displayed from memory; no readable form is ever written to disk.
 
 **Damaged video:** the healthy part plays and a message says that a part of the file is damaged. The player skips the time that depends on the damaged data, up to the next key frame. A chunk that fails authentication is never used. When the index of the video is damaged, nothing can be played and only a message is shown.
+
+**Video protected against copying:** a film bought in a shop (some M4V files) can be stored and shared like any other file. The viewer says that it plays only in the app of the shop it comes from, and never that it is damaged.
 
 **Video that does not play now:** the app says that a file is damaged only when a chunk failed authentication or the content cannot be decoded. When the player gives up for another reason, for example because the device plays no sound at the moment, the video stays open at its place, and a message asks to check the sound output and offers to try again. While content is on its way from iCloud, the app waits for it, however long it takes, and shows no such message.
 

@@ -116,13 +116,8 @@ public struct CatalogCipher: Sendable {
 
     /// The kind of a supported file by its extension, `nil` for any other file.
     public static func kind(forFilename name: String) -> EntryKind? {
-        switch (name as NSString).pathExtension.lowercased() {
-        case "jpg", "jpeg", "heic": .photo
-        case "mp4", "mov": .video
-        case "pdf": .pdf
-        case "txt": .text
-        default: nil
-        }
+        let own = (name as NSString).pathExtension.lowercased()
+        return FileType.all.first { $0.extensions.contains(own) }?.kind
     }
 
     private func authenticatedData(recordName: String) -> Data {

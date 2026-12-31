@@ -61,7 +61,7 @@ struct ScopedAccess: Sendable {
 /// A file from the share sheet.
 public struct ProvidedItem: SharedItem {
     /// The types the vault accepts.
-    static let types: [UTType] = [.jpeg, .heic, .mpeg4Movie, .quickTimeMovie, .pdf, .plainText]
+    static let types: [UTType] = FileType.all.map(\.contentType)
 
     /// It may be used from any thread, but is not marked so.
     private nonisolated(unsafe) let provider: NSItemProvider

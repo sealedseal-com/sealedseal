@@ -15,13 +15,13 @@ import VideoToolbox
 
     /// 10 seconds in 720p with the index at the end of the file. Without `draw` it is noise of about 20 MB.
     static func makeVideo(
-        hasSound: Bool = true,
+        hasSound: Bool = true, type: AVFileType = .mov,
         draw: ((_ context: CGContext, _ size: CGSize, _ frame: Int) -> Void)? = nil
     ) async throws -> Data {
         let url = FileManager.default.testDirectory.appending(path: "\(UUID().uuidString).mov")
         defer { try? FileManager.default.removeItem(at: url) }
         let (width, height, frames) = (1280, 720, 100)
-        let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+        let writer = try AVAssetWriter(outputURL: url, fileType: type)
         let input = AVAssetWriterInput(
             mediaType: .video,
             outputSettings: [

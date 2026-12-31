@@ -20,12 +20,18 @@ import UniformTypeIdentifiers
     @Test func everyAcceptedTypeIsOffered() throws {
         for type in ProvidedItem.types { #expect(try isOffered([[type]]), "\(type)") }
         #expect(try isOffered([[.utf8PlainText]]))
+        for name in ["png", "heif", "hif", "webp", "m4v"] {
+            #expect(try isOffered([[#require(UTType(filenameExtension: name))]]), "\(name)")
+        }
+        #expect(try isOffered([[.appleProtectedMPEG4Video]]))
         // Photos offers the original together with a JPEG.
         #expect(try isOffered([[.rawImage, .jpeg]]))
     }
 
     @Test func onlyFilesForVaultAreOffered() throws {
-        for type in [UTType.png, .zip, .url, .folder, .html, .mp3] { #expect(try !isOffered([[type]]), "\(type)") }
+        for type in [UTType.gif, .rawImage, .zip, .url, .folder, .html, .mp3] {
+            #expect(try !isOffered([[type]]), "\(type)")
+        }
         #expect(try !isOffered([]))
         // The sheet then says which file was refused.
         #expect(try isOffered([[.zip], [.pdf]]))

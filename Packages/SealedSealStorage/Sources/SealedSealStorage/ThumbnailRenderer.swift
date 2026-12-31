@@ -20,6 +20,11 @@ protocol ThumbnailRendering: Sendable {
 struct SystemThumbnailRenderer: ThumbnailRendering {
     static let maximumSide = 512
     private static let quality = 0.8
+    /// Two grays: black and white stand out against both, any other gray at least against one. The viewer in
+    /// `SealedSealUI` has the same ones.
+    private static let grays = [0x60, 0x90].map { CGFloat($0) / 255 }
+    /// Of one square of the checkerboard.
+    private static let squareSide = 32
 
     @concurrent
     func render(_ source: URL, named name: String, kind: EntryKind) async -> Data? {
@@ -80,9 +85,20 @@ struct SystemThumbnailRenderer: ThumbnailRendering {
     /// Drawing the image again leaves out everything but the pixels.
     private static func jpeg(_ image: CGImage) -> Data? {
         guard let (context, _) = canvas(for: CGSize(width: image.width, height: image.height)) else { return nil }
+        if image.isTransparent { drawCheckerboard(in: context) }
         context.interpolationQuality = .high
         context.draw(image, in: CGRect(x: 0, y: 0, width: context.width, height: context.height))
         return encoded(context)
+    }
+
+    private static func drawCheckerboard(in context: CGContext) {
+        for (row, top) in stride(from: 0, to: context.height, by: squareSide).enumerated() {
+            for (column, left) in stride(from: 0, to: context.width, by: squareSide).enumerated() {
+                let gray = grays[(row + column) % 2]
+                context.setFillColor(CGColor(srgbRed: gray, green: gray, blue: gray, alpha: 1))
+                context.fill(CGRect(x: left, y: top, width: squareSide, height: squareSide))
+            }
+        }
     }
 
     /// White, of the given size or scaled down to the limit.
@@ -112,15 +128,20 @@ struct SystemThumbnailRenderer: ThumbnailRendering {
     }
 }
 
+extension CGImage {
+    /// Whether some parts may be transparent.
+    fileprivate var isTransparent: Bool { ![.none, .noneSkipFirst, .noneSkipLast].contains(alphaInfo) }
+}
+
 extension AVURLAsset {
     /// A source of an import. `name` is the one the file gets in the vault.
     convenience init(source: URL, named name: String) {
-        let isMP4 = (name as NSString).pathExtension.lowercased() == "mp4"
+        let isQuickTime = (name as NSString).pathExtension.lowercased() == "mov"
         self.init(
             url: source,
             options: [
                 // Otherwise the extension of the source decides.
-                AVURLAssetOverrideMIMETypeKey: isMP4 ? "video/mp4" : "video/quicktime",
+                AVURLAssetOverrideMIMETypeKey: isQuickTime ? "video/quicktime" : "video/mp4",
                 // A movie can refer to other files and servers.
                 AVURLAssetReferenceRestrictionsKey: AVAssetReferenceRestrictions.forbidAll.rawValue,
             ])

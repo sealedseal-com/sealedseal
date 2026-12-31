@@ -1,4 +1,5 @@
 import Foundation
+import SealedSealCore
 import SealedSealStorage
 import Testing
 import UniformTypeIdentifiers
@@ -96,6 +97,8 @@ import UniformTypeIdentifiers
         // The content decides, not the name of the original.
         NameCase("IMG_1.HEIC", "tmp.jpeg", "heic", "IMG_1.jpeg"),
         NameCase("IMG_1.JPG", "tmp.jpeg", "jpeg", "IMG_1.JPG"),
+        NameCase("IMG_1.JPG", "tmp.png", "png", "IMG_1.png"), NameCase("IMG_1.PNG", "tmp", "png", "IMG_1.PNG"),
+        NameCase("IMG_1.hif", "tmp.heif", "heif", "IMG_1.hif"), NameCase("clip.m4v", "tmp", "m4v", "clip.m4v"),
         // Names the vault does not accept.
         NameCase("a/b", "a:b.pdf", "pdf", "a:b.pdf"), NameCase("a\0b.pdf", "tmp.pdf", "pdf", "tmp.pdf"),
         // Not supported whatever it is called.
@@ -239,11 +242,32 @@ import UniformTypeIdentifiers
         #expect(hasEnded.value)
     }
 
+    /// As a screenshot, which often comes without a name.
+    @Test(arguments: ["png", "heif", "hif", "webp", "m4v"])
+    func newerTypesAreDelivered(fileExtension: String) async throws {
+        let type = try #require(UTType(filenameExtension: fileExtension))
+        let source = try place.makeSource("A.\(fileExtension.uppercased())", "content")
+        let item = ProvidedItem(
+            provider(type) {
+                $0(source, false, nil); return nil
+            })
+        #expect(item.isSupported)
+        #expect(item.fileExtension == type.preferredFilenameExtension)
+        let read = Box<(kind: EntryKind?, text: String)?>(nil)
+        try await item.withFile { _ in
+        } _: { url in
+            let kind = CatalogCipher.kind(forFilename: item.savedName(delivered: url))
+            read.value = (kind, try String(contentsOf: url, encoding: .utf8))
+        }
+        let (kind, text) = try #require(read.value)
+        #expect(kind == (fileExtension == "m4v" ? .video : .photo) && text == "content")
+    }
+
     @Test func onlySupportedTypesAreAskedFor() async throws {
         for type in [UTType.jpeg, .heic, .mpeg4Movie, .quickTimeMovie, .pdf, .plainText] {
             #expect(ProvidedItem(provider(type) { _ in nil }).isSupported)
         }
-        for type in [UTType.zip, .png, .folder, .url] {
+        for type in [UTType.zip, .gif, .rawImage, .folder, .url] {
             let item = ProvidedItem(
                 provider(type) { _ in
                     Issue.record("Asked for \(type)")
