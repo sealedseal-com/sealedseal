@@ -45,6 +45,14 @@ public protocol CloudDatabase: Sendable {
 
     /// Deletes all records, or none. A missing record is a success.
     func delete(_ names: [String], in zone: CloudZone) async throws
+
+    /// Where chunks are sent instead of `saveChunk`, so that the upload does not need the app. `nil` where it runs only
+    /// with the app.
+    var backgroundUploads: (any BackgroundUploads)? { get }
+}
+
+extension CloudDatabase {
+    public var backgroundUploads: (any BackgroundUploads)? { nil }
 }
 
 /// A sealed record as it is in iCloud.

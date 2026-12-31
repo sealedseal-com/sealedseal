@@ -36,9 +36,12 @@ extension SyncEngine {
     func removeDeletedContent() async throws -> Bool {
         guard let vault else { return false }
         var files: [(id: FileID, chunkCount: Int)] = []
-        for file in try await store.contentToRemove() {
+        let deleted = try await store.contentToRemove()
+        let handed = try await handedFiles(deleting: Set(deleted.map(\.id)))
+        for file in deleted {
             // A chunk on its way could arrive after the deletion. No other one of a deleted file starts.
-            if sendingChunks[file.id] == nil { files.append(file) } else { awaitedChunks.insert(file.id) }
+            let isAwaited = sendingChunks[file.id] != nil || handed.contains(file.id)
+            if isAwaited { awaitedChunks.insert(file.id) } else { files.append(file) }
         }
         var rest = files[...]
         while !rest.isEmpty {

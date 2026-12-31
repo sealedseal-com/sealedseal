@@ -153,12 +153,12 @@ struct Device: Sendable {
         configuration: SyncConfiguration = SyncConfiguration(),
         failsOnce: Bool = false, clock: TestClock = TestClock(), vaultClock: TestClock? = nil,
         retry: RetryPolicy? = nil, time: ManualTime? = nil,
-        freeBytes: (@Sendable () -> Int64?)? = nil
+        freeBytes: (@Sendable () -> Int64?)? = nil, daemon: FakeDaemon? = nil
     ) async throws {
         self.name = name
         vault = try vaults.open(name, clock: vaultClock)
         store = try SyncStore(root: vaults.directory.appending(path: name))
-        self.cloud = await cloud.device()
+        self.cloud = await cloud.device(daemon: daemon)
         let retry =
             retry
             ?? RetryPolicy(sleep: { _ in
@@ -182,6 +182,12 @@ struct Device: Sendable {
     func close() async {
         await engine.stop()
         await vault.close()
+    }
+
+    /// The system ends the app, so nothing is cancelled and nobody is told.
+    func die() async {
+        cloud.close()
+        await close()
     }
 
     func importFile(_ name: String, chunks: Int, _ vaults: TestVaults) async throws -> CatalogEntry {

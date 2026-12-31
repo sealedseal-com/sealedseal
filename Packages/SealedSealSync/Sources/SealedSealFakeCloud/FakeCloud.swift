@@ -57,8 +57,8 @@ public actor FakeCloud {
     public init() {}
 
     /// A new device; `nil` is a device without an account.
-    public func device(account: String? = FakeCloud.defaultAccount) -> FakeDevice {
-        FakeDevice(cloud: self, account: account)
+    public func device(account: String? = FakeCloud.defaultAccount, daemon: FakeDaemon? = nil) -> FakeDevice {
+        FakeDevice(cloud: self, account: account, daemon: daemon)
     }
 
     // MARK: Control by the test
@@ -124,6 +124,7 @@ public actor FakeCloud {
         _ work: (inout FakeAccount, _ refused: (name: String, error: CloudError)?) throws -> Value
     ) async throws -> Value {
         try Task.checkCancellation()
+        if device.isClosed { throw CancellationError() }
         let call = Call(number: calls.count + 1, operation: operation, zone: zone, names: names)
         calls.append(call)
         await beforeCall?(call)

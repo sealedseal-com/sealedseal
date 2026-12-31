@@ -177,8 +177,9 @@ struct DeletionTests {
         #expect(await cloud.records(in: .chunks).keys.allSatisfy { $0.hasPrefix(other.id.hex) })
         #expect(await cloud.records(in: .chunks).count == 2)
         #expect(await cloud.contents().values.sorted() == [1, 2])
-        #expect(
-            await cloud.sentChunks().filter { $0.hasPrefix(file.id.hex) }.count <= SyncConfiguration().parallelUploads)
+        // One whose file was deleted before it was read is tried again, so only different ones count.
+        let sent = Set(await cloud.sentChunks().filter { $0.hasPrefix(file.id.hex) })
+        #expect(sent.count <= SyncConfiguration().parallelUploads)
         #expect(try await mac.state.failure == nil)
         #expect(try await mac.state.progress.isEmpty)
         #expect(try await mac.store.contentToRemove().isEmpty)

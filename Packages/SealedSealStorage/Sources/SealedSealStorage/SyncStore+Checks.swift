@@ -103,7 +103,11 @@ extension SyncStore {
         try database.transaction {
             try Suspensions.add(in: database)
             for zone in CloudZone.allCases { try drop(zone) }
-            try database.run("DELETE FROM meta WHERE key LIKE 'zone.%' OR key LIKE 'token.%' OR key = 'account'")
+            try database.run(
+                """
+                DELETE FROM meta
+                WHERE key LIKE 'zone.%' OR key LIKE 'token.%' OR key LIKE 'handover.%' OR key = 'account'
+                """)
             try database.run("DELETE FROM outbox WHERE kind = 'header'")
             try leaveCloudHeader(for: account)
             // The rest of the catalog will not arrive.

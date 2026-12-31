@@ -50,6 +50,23 @@ import Testing
         #expect(try confirmations() == expected)
     }
 
+    /// They outlive the process and a stop of the sync, but not the account.
+    @Test func handoversAreKeptUntilTheirEnd() async throws {
+        let id = try await importFile().id
+        let handovers = ["B", "A"].enumerated().map { index, name in
+            Handover(operation: name, chunks: [Handover.Chunk(index, of: id)], suspensions: 0)
+        }
+        for handover in handovers { try await sync.addHandover(handover) }
+        try await lose(.suspension)
+        let reopened = try SyncStore(root: vault.root)
+        #expect(try await reopened.handovers() == handovers)
+        #expect(try await reopened.handovers().flatMap(\.chunks).map(\.id) == [id, id])
+        try await reopened.removeHandover("B")
+        #expect(try await sync.handovers() == [handovers[1]])
+        try await lose(.account)
+        #expect(try await sync.handovers().isEmpty)
+    }
+
     @Test(arguments: Loss.allCases, [true, false])
     func downloadedChunkIsRefused(_ loss: Loss, isRequested: Bool) async throws {
         let file = try await importFile()

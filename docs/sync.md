@@ -99,7 +99,7 @@ The trash is emptied after 30 days by the first device that is unlocked and onli
 | iCloud is busy | The same, at least as long as iCloud asks. After a minute of waiting the app says so and until when |
 | A chunk does not move | After 30 seconds the app says that nothing is moving. After 120 seconds the chunk is cancelled and transferred again, see below |
 | Another request gets no answer | It is cancelled after 300 seconds and repeated |
-| The storage of iCloud is full | Uploads stop, everything stays on the device. Downloads and deletions go on. It is tried again after an hour, or at once when the user asks |
+| The storage of iCloud is full | Uploads stop, everything stays on the device. Downloads and deletions go on, and what was handed over to the system before is settled without sending the rest. It is tried again after an hour, or at once when the user asks |
 | The device is full | Downloads stop, uploads go on |
 | The app ends at any moment | The next start goes on from what was confirmed; at most the chunks on their way are sent again |
 | A damaged header in iCloud | A device with the vault keeps its own and says so; a change of the password repairs iCloud. A new device cannot join until then |
@@ -122,8 +122,21 @@ The icon of a status is animated by that and by nothing else:
 - **A file** when it is in `moving` and its status is uploading or downloading. One that waits for its turn, waits for a repeat or stands is still.
 - **A folder** when that applies to a file in it and to the direction its own status tells. A folder that waits for an upload is still although a file in it is being downloaded.
 - **The status bar** while it speaks of the upload and a file being uploaded moves. It has no arrow for downloads.
+- **After the return to an upload that went on without the app** what arrived meanwhile changes the percentage, but only new progress moves the icon. The reports of the first 5 seconds after attaching to an operation are taken for old ones.
 - Without a connection, an account or the vault in iCloud nothing is animated, even when the last progress was a moment ago.
 - Rows outside the screen, a covered or locked vault, an app that is not active and Reduce Motion: no animation. VoiceOver does not announce it.
+
+### Uploads without the app
+
+On iPhone and iPad the chunks are not sent by the app but handed over to the system as long-lived operations of CloudKit, 16 chunks in each and everything that waits at once. The system goes on with them while the app is suspended or closed and keeps their answers for it. The reasons and what only a device can tell are in the [plan](superpowers/plans/2026-12-31-background-uploads.md).
+
+- **Nothing is sent twice.** Before an operation starts, the device stores its identifier, its chunks and the number of suspensions. After the next start the first cycle checks the account and the zones, and then the app attaches to the operations: finished ones confirm their chunks, running ones go on.
+- **Forgotten operations.** The system may forget an operation a day after its end. iCloud is then asked which chunks it has, and only the missing ones are sent.
+- **The same rules for a confirmation.** When the confirmations were suspended or lost since the operation was sent, its answer does not count and iCloud is asked again. A stop of the sync cancels the operations.
+- **A deletion waits** for the operations that carry chunks of the file. One that carries nothing else is cancelled.
+- **Standing still.** An operation may only wait for its turn, so it is replaced when no chunk at all has moved for 120 seconds while the app runs.
+
+When the whole file is there, its entry must still be sent. The device does not store which entry belongs to which file, so if the system has ended the app meanwhile, this waits for the next unlock.
 
 ## Password and recovery key
 
@@ -147,6 +160,7 @@ When the account changes in the middle of an upload, a few sealed chunks and ent
 
 - `TwoDevicesTests`: a Mac and a phone through the whole service, with files up to 100 MB.
 - `StalledTransferTests`: requests without an answer, a transfer that stops in the middle or is only slow, a suspension, a long throttling and the return after an expired background task, with a clock the test controls.
+- `BackgroundUploadTests`: `FakeDaemon` goes on with uploads after the app was closed; the return to finished, running, failed and forgotten operations, a loss or a deletion meanwhile.
 - `LongRunTests`: a device offline for 200 days, and 2,000 random steps with failures and changes of the account. After each step every file that was not deleted is whole on a device or in iCloud.
 
 | Case that must not bring a deleted file back | Test |

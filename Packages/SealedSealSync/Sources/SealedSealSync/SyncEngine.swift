@@ -6,6 +6,10 @@ import Synchronization
 public struct SyncConfiguration: Sendable {
     public var parallelUploads = 6
     public var parallelDownloads = 3
+    /// Where the system goes on with uploads without the app: how many chunks one operation carries and how many
+    /// operations are handed over at once. Together 4 GiB.
+    public var handedChunks = 16
+    public var handedOperations = 64
     public var maxBatchRecords = 200
     public var maxBatchBytes = 1_000_000
     /// Seconds from the last local change to the cycle that sends it.
@@ -55,6 +59,14 @@ public actor SyncEngine {
     var uploads: Task<Void, Never>?
     var needsUploads = false
     var hasConfirmedChunk = false
+    /// Chunks in operations handed over to the system, see `handOverWaiting`.
+    var handedChunks: Set<Handover.Chunk> = []
+    /// Otherwise the storage is full, and the running uploads only settle the operations handed over before.
+    var maySend = true
+    /// A smaller operation the server asked for.
+    var handoverLimit: Int?
+    /// Tells the running uploads that there may be new files.
+    var uploadSignal: AsyncStream<Void>.Continuation?
     /// How many chunks of each file are on their way, and the deleted files whose content waits for them.
     var sendingChunks: [FileID: Int] = [:]
     var awaitedChunks: Set<FileID> = []
@@ -242,6 +254,9 @@ public actor SyncEngine {
         if mayUpload {
             mayTransfer = true
             startUploads()
+        } else if cloud.backgroundUploads != nil, try await !store.handovers().isEmpty {
+            // Deletions that free the storage may wait for them.
+            startUploads(sends: false)
         }
         if !isCheckDue { _ = try await checkConfirmations(ifSuspensionsAre: suspensions) }
     }
@@ -274,6 +289,7 @@ public actor SyncEngine {
         mayTransfer = false
         cancelUploads()
         cancelDownloads(because: reason.requestError)
+        await cancelHandovers()
         publisher.setStop(reason)
         do { try await store.suspendConfirmations() } catch { publisher.update { $0.failure = .other } }
     }
