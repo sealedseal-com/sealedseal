@@ -1,91 +1,60 @@
 import AVFoundation
 import SwiftUI
 
-/// The picture with the controls below it. In full screen they hide on the Mac when the pointer rests; on iPhone and iPad
-/// they are `FullScreenControlsView` over the picture, which then has the whole display.
+/// The picture with the controls below it. In full screen they are `FullScreenControlsView` over the picture, which then
+/// has the whole display.
 struct VideoView<Info: View>: View {
     let model: VideoPlayerModel
-    @Binding var isFullScreen: Bool
+    let isFullScreen: Bool
+    let toggleFullScreen: () -> Void
     @ViewBuilder let info: Info
-    #if os(macOS)
-    @State private var window: NSWindow?
-    #endif
     @Environment(\.isTouch) private var isTouch
     @Environment(\.isNarrow) private var isNarrow
     @Environment(\.verticalSizeClass) private var heightClass
     @Environment(\.accessibilityVoiceOverEnabled) private var hasVoiceOver
     @Environment(\.accessibilitySwitchControlEnabled) private var hasSwitchControl
-    @State private var pointerRests = false
-    @State private var pointerMoves = 0
 
-    private var showsControls: Bool { !isFullScreen || !pointerRests || !model.isPlaying }
     /// iPhone in landscape.
     private var isLow: Bool { heightClass == .compact }
 
     var body: some View {
         VStack(spacing: 0) {
             picture
-                // In full screen it would otherwise be hidden with the controls.
-                .onChange(of: model.isDamaged) {
-                    pointerRests = false
-                    pointerMoves += 1
-                }
-                .onChange(of: model.isStuck) {
-                    pointerRests = false
-                    pointerMoves += 1
-                }
                 .overlay { if !model.isReady, !model.isStuck { ProgressView() } }
                 .contentShape(Rectangle())
-                .onTapGesture { tapPicture() }
-            if !isTouch {
-                // Hidden, not removed, so that the keyboard shortcuts keep working.
-                controls
-                    .opacity(showsControls ? 1 : 0)
-                    .frame(height: showsControls ? nil : 0, alignment: .top)
-                    .clipped()
-            } else if !isFullScreen {
-                touchControls
+                // Only there: a click on the Mac must not come from two places.
+                .gesture(TapGesture().onEnded(tapPicture), isEnabled: isTouch)
+                .overlay { clicks }
+            if !isFullScreen {
+                if isTouch { touchControls } else { controls }
             }
         }
         .overlay {
-            if isTouch, isFullScreen { FullScreenControlsView(model: model, onLeave: toggleFullScreen) }
+            if isFullScreen { FullScreenControlsView(model: model, onLeave: toggleFullScreen) }
         }
         .onChange(of: hasVoiceOver || hasSwitchControl, initial: true) { model.controls.isAlwaysShown = $1 }
-        .onContinuousHover { _ in
-            pointerRests = false
-            pointerMoves += 1
+        // On the Mac they hide only during playback.
+        .onChange(of: isFullScreen && !model.isPlaying, initial: true) {
+            if $1, !isTouch { model.controls.show() }
         }
-        .task(id: pointerMoves) {
-            try? await Task.sleep(for: .seconds(3))
-            if !Task.isCancelled { pointerRests = true }
-        }
-        #if os(macOS)
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEnterFullScreenNotification)) {
-            if $0.object as? NSWindow === window { isFullScreen = true }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willExitFullScreenNotification)) {
-            if $0.object as? NSWindow === window { isFullScreen = false }
-        }
-        #endif
     }
 
     @ViewBuilder private var picture: some View {
         #if os(macOS)
-        PlayerLayerView(player: model.player, window: $window)
+        PlayerLayerView(player: model.player)
         #else
         PlayerLayerView(player: model.player).ignoresSafeArea(edges: isFullScreen ? .all : [])
         #endif
     }
 
-    private func tapPicture() {
-        if isTouch, isFullScreen { model.controls.toggle() } else { model.togglePlayback() }
+    @ViewBuilder private var clicks: some View {
+        #if os(macOS)
+        if !isTouch { PictureClicks(model: model, onDoubleClick: toggleFullScreen) }
+        #endif
     }
 
-    private func toggleFullScreen() {
-        guard !isTouch else { return isFullScreen.toggle() }
-        #if os(macOS)
-        window?.toggleFullScreen(nil)
-        #endif
+    private func tapPicture() {
+        if isFullScreen { model.controls.toggle() } else { model.togglePlayback() }
     }
 
     /// Only as high as the buttons, so that the picture gets the rest.
@@ -128,7 +97,7 @@ struct VideoView<Info: View>: View {
     @ViewBuilder private var screenButtons: some View {
         // The only way to turn the sound on again outside full screen.
         if model.isMuted { MuteButton(model: model) }
-        fullScreenButton
+        EnterFullScreenButton(action: toggleFullScreen)
     }
 
     private var backButton: some View {
@@ -145,13 +114,6 @@ struct VideoView<Info: View>: View {
         .keyboardShortcut(.rightArrow, modifiers: [])
     }
 
-    private var fullScreenButton: some View {
-        IconButton(
-            icon: isFullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
-            title: .viewers("Full Screen")
-        ) { toggleFullScreen() }
-    }
-
     private var controls: some View {
         VStack(spacing: 12) {
             if model.isDamaged { VideoWarning.damaged }
@@ -161,26 +123,16 @@ struct VideoView<Info: View>: View {
                 backButton
                 playButton
                 forwardButton
-                volume
+                VideoVolume(model: model, width: 90)
                 Spacer(minLength: 0)
                 info
-                fullScreenButton
+                EnterFullScreenButton(action: toggleFullScreen)
             }
         }
         .tint(Theme.Colors.accent)
         .disabled(!model.isReady && !model.isStuck)
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
-    }
-
-    @ViewBuilder private var volume: some View {
-        Image(systemName: "speaker.wave.2").foregroundStyle(Theme.Colors.textSecondary).accessibilityHidden(true)
-        Slider(value: Binding(get: { model.volume }, set: { model.volume = $0 }), in: 0...1) {
-            Text(.viewers("Volume"))
-        }
-        .labelsHidden()
-        .controlSize(.mini)
-        .frame(width: 90)
     }
 
     private var playButton: some View {
@@ -196,6 +148,25 @@ struct VideoView<Info: View>: View {
         .buttonStyle(.plain)
         .keyboardShortcut(.space, modifiers: [])
         .accessibilityLabel(Text(model.isPlaying ? .viewers("Pause") : .viewers("Play")))
+    }
+}
+
+/// On the Mac, where the video has its own volume.
+struct VideoVolume: View {
+    let model: VideoPlayerModel
+    let width: CGFloat
+    var iconColor = Theme.Colors.textSecondary
+
+    var body: some View {
+        Image(systemName: "speaker.wave.2").foregroundStyle(iconColor).accessibilityHidden(true)
+        Slider(value: Binding(get: { model.volume }, set: { model.volume = $0 }), in: 0...1) {
+            Text(.viewers("Volume"))
+        } onEditingChanged: {
+            model.controls.isDragging = $0
+        }
+        .labelsHidden()
+        .controlSize(.mini)
+        .frame(width: width)
     }
 }
 
@@ -250,29 +221,47 @@ struct VideoPosition: View {
 }
 
 #if os(macOS)
+/// A click waits for a possible second one, so that a double click never starts or stops the video.
+struct PictureClicks: NSViewRepresentable {
+    final class ClickView: NSView {
+        var model: VideoPlayerModel?
+        var onDoubleClick: () -> Void = {}
+
+        override func mouseDown(with event: NSEvent) {
+            if event.clickCount > 1 { model?.cancelClick() }
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            guard bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
+            if event.clickCount == 2 { return onDoubleClick() }
+            if event.clickCount == 1 { model?.click(waiting: .seconds(NSEvent.doubleClickInterval)) }
+        }
+    }
+
+    let model: VideoPlayerModel
+    let onDoubleClick: () -> Void
+
+    func makeNSView(context: Context) -> ClickView { ClickView() }
+
+    func updateNSView(_ view: ClickView, context: Context) {
+        (view.model, view.onDoubleClick) = (model, onDoubleClick)
+    }
+}
+
 /// Only the picture. `AVPlayerView` would add its own menu, picture in picture and the Now Playing information.
 private struct PlayerLayerView: NSViewRepresentable {
     final class LayerView: NSView {
         let playerLayer = AVPlayerLayer()
-        var onWindowChange: ((NSWindow?) -> Void)?
 
         override func makeBackingLayer() -> CALayer { playerLayer }
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            // Not during the update of the views that is running now.
-            DispatchQueue.main.async { [weak self] in self?.onWindowChange?(self?.window) }
-        }
     }
 
     let player: AVPlayer
-    @Binding var window: NSWindow?
 
     func makeNSView(context: Context) -> LayerView {
         let view = LayerView()
         view.wantsLayer = true
         view.playerLayer.player = player
-        view.onWindowChange = { window = $0 }
         return view
     }
 
@@ -280,7 +269,6 @@ private struct PlayerLayerView: NSViewRepresentable {
 
     static func dismantleNSView(_ view: LayerView, coordinator: ()) {
         view.playerLayer.player = nil
-        view.onWindowChange = nil
     }
 }
 #else
