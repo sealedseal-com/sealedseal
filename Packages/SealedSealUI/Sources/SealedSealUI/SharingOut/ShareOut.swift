@@ -63,7 +63,10 @@ public final class ShareOut {
     static let completionLimit = Duration.seconds(10)
     static let lockLimit = Duration.seconds(120)
 
-    private(set) var step: Step?
+    private(set) var step: Step? {
+        didSet { if !isPreparing, case .preparing = oldValue { onPreparationEnd() } }
+    }
+    var isPreparing: Bool { if case .preparing = step { true } else { false } }
     /// Why the last sharing failed.
     var problem: VaultError?
 
@@ -76,6 +79,8 @@ public final class ShareOut {
     /// The preparation moved forward or ended, which holds off the lock for inactivity. It may lock the vault when the
     /// time is already over. Never called while the sheet is open.
     @ObservationIgnored var onProgress: () -> Void = {}
+    /// The preparation ended in any way: the sheet can open, it failed, was cancelled or the vault locked.
+    @ObservationIgnored var onPreparationEnd: () -> Void = {}
     /// Set when the app starts on iPhone and iPad.
     @ObservationIgnored var backgroundTime: (any BackgroundTime)?
 

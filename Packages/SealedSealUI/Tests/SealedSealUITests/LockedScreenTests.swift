@@ -244,8 +244,8 @@ import SwiftUI
         }
     }
 
-    /// What the view draws in a window that does not exist.
-    private func seal(in view: some View, size: CGSize, isTouch: Bool) throws -> Seal {
+    /// The rows of what the view draws in a window that does not exist.
+    private func rows(of view: some View, size: CGSize, isTouch: Bool) throws -> [[UInt8]] {
         let host = NSHostingView(
             rootView: view.environment(\.isTouch, isTouch).environment(\.isNarrow, isTouch)
                 .environment(\.colorScheme, .dark).environment(\.locale, Locale(identifier: "cs"))
@@ -261,9 +261,13 @@ import SwiftUI
         bitmap.size = size
         host.cacheDisplay(in: host.bounds, to: bitmap)
         let data = try #require(bitmap.bitmapData)
-        let rows = (0..<bitmap.pixelsHigh).map { row in
+        return (0..<bitmap.pixelsHigh).map { row in
             Array(UnsafeBufferPointer(start: data + row * bitmap.bytesPerRow, count: bitmap.pixelsWide * 4))
         }
+    }
+
+    private func seal(in view: some View, size: CGSize, isTouch: Bool) throws -> Seal {
+        let rows = try rows(of: view, size: size, isTouch: isTouch)
         let top = try #require(rows.firstIndex { $0 != rows[0] })
         // Up to the empty space above the title.
         return Seal(top: top, pixels: Array(rows[top...].prefix { $0 != rows[0] }))
@@ -340,6 +344,52 @@ import SwiftUI
         }
         #expect(unlock.error != nil)
         try check(displays[0])
+    }
+
+    /// The horizontal middle of the title, which is the first thing under the seal.
+    private func titleMiddle(in view: some View, under seal: Seal, size: CGSize) throws -> Double {
+        let rows = try rows(of: view, size: size, isTouch: false)
+        let title = rows[(seal.top + seal.pixels.count)...].drop { $0 == rows[0] }.prefix { $0 != rows[0] }
+        let columns = (0..<Int(size.width)).filter { column in
+            title.contains { $0[column * 4..<column * 4 + 3] != rows[0][column * 4..<column * 4 + 3] }
+        }
+        return Double(try #require(columns.first) + #require(columns.last) + 1) / 2
+    }
+
+    /// On the Mac the seal and the title are in the middle of the column, which is in the middle of the window.
+    @Test(arguments: [
+        (BiometricStatus(method: .touchID, isReady: true, key: .on), 300.0), (.unavailable, 380),
+    ])
+    func sealIsInMiddleOfColumnOnMac(status: BiometricStatus, lowHeight: Double) async throws {
+        try #require(Bundle.module.image(forResource: "LockSeal") != nil, "Run the tests with make test")
+        await service.setBiometrics(status)
+        let model = try await lockedModel(cancelled: status.canUnlock)
+        let unlock = try unlockModel(model)
+        func check(_ view: some View, _ size: CGSize, isReduced: Bool = false) throws {
+            let seal = try seal(in: view, size: size, isTouch: false)
+            let (middle, height) = (seal.middle.x, seal.pixels.count)
+            #expect(isReduced ? (48..<130).contains(height) : height > 130, "\(size): \(height)")
+            #expect(abs(middle - size.width / 2) <= 1, "\(size): \(middle)")
+            let title = try titleMiddle(in: view, under: seal, size: size)
+            #expect(abs(title - size.width / 2) <= 2, "\(size): \(title)")
+        }
+        let windows = [(860.0, 720.0), (1281, 800), (860, lowHeight)].map { CGSize(width: $0, height: $1) }
+        for size in windows {
+            try check(UnlockView(model: unlock), size, isReduced: size.height == lowHeight)
+            // Other tests need the main actor too.
+            await Task.yield()
+            try check(CoverView(model: model), size, isReduced: size.height == lowHeight)
+            await Task.yield()
+        }
+        if status.canUnlock {
+            await service.setFailure(.biometricsNotRecognized, for: .biometrics)
+            await unlock.unlockWithBiometrics()
+        } else {
+            unlock.password = "wrong"
+            await unlock.submit()
+        }
+        #expect(unlock.error != nil)
+        try check(UnlockView(model: unlock), windows[0])
     }
 
     /// Without enough room the seal first moves up and only then gets smaller; the form stays whole.

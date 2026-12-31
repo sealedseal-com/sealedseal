@@ -30,6 +30,7 @@ public final class AppModel {
     /// after the return.
     public internal(set) var isCovered = false {
         didSet {
+            autoLock?.screen.isActive = !isCovered
             if isCovered {
                 viewer?.pause()
             } else if oldValue {
@@ -50,7 +51,10 @@ public final class AppModel {
     /// Locks after inactivity; the app sets it when it starts. Call its `registerActivity` for a use of the app that is
     /// not an event of the system.
     public var autoLock: AutoLock? {
-        didSet { observeVideo() }
+        didSet {
+            autoLock?.screen.isActive = !isCovered
+            observeVideo()
+        }
     }
     @ObservationIgnored private var videoObserver: Task<Void, Never>?
 
@@ -94,7 +98,11 @@ public final class AppModel {
         }
         sync.onProgress = { [weak self] in await self?.contentDidMove() }
         shareOut.onLocked = { [weak self] in self?.beginLocking() }
-        shareOut.onProgress = { [weak self] in self?.autoLock?.workDidProgress() }
+        shareOut.onProgress = { [weak self] in
+            guard let self else { return }
+            autoLock?.workDidProgress(shareOut.isPreparing ? .sharingOut : nil)
+        }
+        shareOut.onPreparationEnd = { [weak self] in self?.autoLock?.screen.workDidEnd(.sharingOut) }
         sharing.start { [weak self] in self?.beginLocking() }
     }
 
@@ -146,6 +154,7 @@ public final class AppModel {
         keys.vaultDidLock()
         sync.vaultDidLock()
         shareOut.vaultDidLock()
+        autoLock?.screen.endAll()
         isShowingSettings = false
         switch phase {
         case .unlocked(let browser):
@@ -272,7 +281,10 @@ public final class AppModel {
             // The Lock button.
             onLocked: { [weak self] in self?.beginLocking(isByHand: true) })
         browser.backgroundImport = backgroundImport
-        browser.onImportProgress = { [weak self] in self?.autoLock?.workDidProgress() }
+        browser.onImportProgress = { [weak self, weak browser] in
+            self?.autoLock?.workDidProgress(browser?.isImportRunning == true ? .importing : nil)
+        }
+        browser.onImportEnd = { [weak self] in self?.autoLock?.screen.workDidEnd(.importing) }
         browser.onUnreportedFiles = { [weak self] in self?.addUnreportedFiles($0) }
         browser.notImportedCount = unreportedFileCount
         unreportedFileCount = 0

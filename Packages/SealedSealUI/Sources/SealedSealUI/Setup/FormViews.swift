@@ -104,9 +104,9 @@ struct FormScreen<Content: View>: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// The title is under the middle of the seal, which is in the middle of the display.
+    /// The title is under the middle of the seal, which is in the middle of the display or the window.
     private var isCentered: Bool {
-        if case .seal = picture { isTouch } else { false }
+        if case .seal = picture { true } else { false }
     }
 
     private var form: some View {
@@ -122,7 +122,7 @@ struct FormScreen<Content: View>: View {
     }
 }
 
-/// A square picture above a form. It gets smaller when the form would not fit under it.
+/// A square picture above the middle of a form. It gets smaller when the form would not fit under it.
 struct PictureColumn: Layout {
     static let sides: ClosedRange<CGFloat> = 48...150
     private static let spacing: CGFloat = 16
@@ -143,7 +143,9 @@ struct PictureColumn: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let form = ProposedViewSize(width: bounds.width, height: nil)
         let side = pictureSide(width: bounds.width, rest: subviews[1].sizeThatFits(form).height)
-        subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(width: side, height: side))
+        subviews[0].place(
+            at: CGPoint(x: bounds.midX, y: bounds.minY), anchor: .top,
+            proposal: ProposedViewSize(width: side, height: side))
         subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.minY + side + Self.spacing), proposal: form)
     }
 }
