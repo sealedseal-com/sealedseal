@@ -3,6 +3,7 @@ import AVFoundation
 import AudioToolbox
 import SealedSealCore
 import SealedSealInMemoryVault
+import SwiftUI
 import Testing
 import VideoToolbox
 
@@ -143,6 +144,23 @@ import VideoToolbox
         try await wait { !failures.all.isEmpty }
         #expect(failures.all.first as? VaultError == .contentDamaged(chunk: 5))
         video.close()
+    }
+
+    /// On the Mac, where the controls hide during playback.
+    @Test func warningStaysInFullScreenWithoutControls() async throws {
+        func brightest(damaging chunk: Int?) async throws -> Double {
+            let (video, _) = open(try await reader(damaging: chunk))
+            try await wait { video.isReady && video.isDamaged == (chunk != nil) }
+            video.controls.hide()
+            let host = NSHostingView(
+                rootView: Color.black.overlay { FullScreenControlsView(model: video) {} }
+                    .transaction { $0.disablesAnimations = true })
+            host.frame = CGRect(x: 0, y: 0, width: 600, height: 400)
+            defer { video.close() }
+            return try Pixels(of: host).all.map(\.luminance).max() ?? 0
+        }
+        #expect(try await brightest(damaging: nil) < 0.01)
+        #expect(try await brightest(damaging: 5) > 0.5)
     }
 
     /// The player itself waits only about 18 seconds for the index, which is in the last chunk. Before it the

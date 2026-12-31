@@ -21,10 +21,15 @@ public final class ViewerModel {
     public private(set) var entry: CatalogEntry
     private(set) var content = Content.loading
     var zoom = PhotoZoom()
-    /// Always starts with the video alone.
-    var isFullScreen = false {
-        didSet { if case .video(let video) = content { video.controls.hide() } }
+    /// Only the content, without the header. Always starts without the controls over it.
+    var isFullScreen = false { didSet { controls.isFullScreen = isFullScreen } }
+    let photoControls = FullScreenControls()
+    var controls: FullScreenControls {
+        if case .video(let video) = content { video.controls } else { photoControls }
     }
+    #if os(macOS)
+    @ObservationIgnored private(set) lazy var fullScreenWindow = FullScreenWindow(viewer: self)
+    #endif
     /// `nil` until it is known and in a vault that does not synchronize.
     private(set) var status: ItemStatus?
     private(set) var modeChoice: ModeChoice?
@@ -74,6 +79,7 @@ public final class ViewerModel {
         self.isSharing = isSharing
         self.playbackSession = playbackSession
         photos = entry.kind == .photo ? folderItems.filter { $0.kind == .photo } : []
+        photoControls.isPlaying = true
     }
 
     /// Reads and decodes the current file. A newer load or `close()` replaces a running one.
@@ -114,6 +120,7 @@ public final class ViewerModel {
                     guard let self, number == self.loadNumber else { return }
                     self.fail(error)
                 })
+            controls.isFullScreen = isFullScreen
         case .success(.noPreview): content = .noPreview
         case .failure(let error): fail(error)
         }
@@ -203,6 +210,24 @@ public final class ViewerModel {
         if case .video(let video) = content { video.suspend() }
     }
 
+    /// Leaving is always possible.
+    var canToggleFullScreen: Bool {
+        switch content {
+        case .photo: true
+        case .video(let video): isFullScreen || video.isReady || video.isStuck
+        default: isFullScreen
+        }
+    }
+
+    /// On the Mac together with the window.
+    func toggleFullScreen() {
+        #if os(macOS)
+        fullScreenWindow.toggle()
+        #else
+        isFullScreen.toggle()
+        #endif
+    }
+
     /// Releases the decrypted content for good.
     public func close() {
         loadNumber += 1
@@ -210,6 +235,8 @@ public final class ViewerModel {
         loading = nil
         preparing?.cancel()
         prepared = [:]
+        // The way back must be visible again, for example above an error message, and so must the pointer.
+        isFullScreen = false
         switch content {
         case .pdf(let pdf): pdf.close()
         case .video(let video): video.close()
@@ -217,8 +244,6 @@ public final class ViewerModel {
         }
         content = .closed
         (status, modeChoice, refusal) = (nil, nil, nil)
-        // The way back must be visible again, for example above an error message.
-        isFullScreen = false
     }
 
     /// Called also when the view disappears, which includes locking the vault and closing the window.

@@ -28,7 +28,7 @@ struct ViewerRenderings {
         let items = try await vault.children(of: nil)
         for entry in items {
             for isNarrow in [false, true] {
-                for isFullScreen in entry.name.hasSuffix(".mov") ? [false, true] : [false] {
+                for isFullScreen in [.photo, .video].contains(entry.kind) ? [false, true] : [false] {
                     try await render(entry, of: items, in: vault, isNarrow: isNarrow, isFullScreen: isFullScreen)
                 }
             }
@@ -67,6 +67,20 @@ struct ViewerRenderings {
         }
     }
 
+    /// The same as `videoOnPhone` for the Mac, also without the controls.
+    @Test func videoOnMac() async throws {
+        let opened = try await VideoLayoutTests.openVideo(await VideoViewerTests.video.value)
+        await opened.load()
+        guard case .video(let video) = opened.content else { throw ViewerProblem.unreadable }
+        for isShown in [true, false] {
+            if isShown { video.controls.show() } else { video.controls.hide() }
+            try await OffscreenRenderer.render(
+                Color.white.overlay { FullScreenControlsView(model: video) {} },
+                named: "mac-video-white-\(isShown ? "controls" : "alone")"
+            ) { video.isReady }
+        }
+    }
+
     private func render(
         _ entry: CatalogEntry, of items: [CatalogEntry], in vault: InMemoryVaultService, isNarrow: Bool,
         isFullScreen: Bool
@@ -81,11 +95,14 @@ struct ViewerRenderings {
                 service: vault, entry: entry, folderItems: items, folderName: "Contracts", onClose: {}, onLocked: {})
             model.isFullScreen = isFullScreen
             try await OffscreenRenderer.render(
-                ViewerView(model: model).environment(\.isNarrow, isNarrow), named: name,
+                ViewerView(model: model).environment(\.isNarrow, isNarrow)
+                    // They do not run without a window.
+                    .transaction { $0.disablesAnimations = true }, named: name,
                 size: isNarrow ? CGSize(width: 420, height: 700) : CGSize(width: 1280, height: 800),
                 languages: [language]
             ) {
-                switch model.content {
+                if isFullScreen { model.controls.show() }
+                return switch model.content {
                 case .loading: false
                 case .video(let video): video.isReady
                 default: true
