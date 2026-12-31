@@ -173,6 +173,8 @@ extension SyncEngine {
                             operation: operation, chunks: delivery.rest, suspensions: suspensions)
                         try await store.addHandover(handover)
                         delivery.handover = handover
+                        // Not awaited, because the operation starts only after this returns.
+                        Task { try? await self.publishHandover() }
                     } progress: {
                         progress($0, $1)
                     }
@@ -209,6 +211,22 @@ extension SyncEngine {
         } isStuck: {
             watch.isStuck(limit: patience.limit, at: now())
         }
+    }
+
+    private func publishHandover() async throws {
+        if try await isAllHandedOver() { publisher.update { $0.isHandedOver = true } }
+    }
+
+    /// Whether every chunk that waits is in an operation.
+    func isAllHandedOver() async throws -> Bool {
+        guard cloud.backgroundUploads != nil else { return false }
+        let handed = Set(try await store.handovers().flatMap(\.chunks))
+        var position: Int64 = 0
+        while let item = try await store.nextUpload(after: position) {
+            guard item.chunks.allSatisfy({ handed.contains(Handover.Chunk($0, of: item.id)) }) else { return false }
+            position = item.position
+        }
+        return !handed.isEmpty
     }
 
     /// Without chunks of files deleted meanwhile, which are settled.

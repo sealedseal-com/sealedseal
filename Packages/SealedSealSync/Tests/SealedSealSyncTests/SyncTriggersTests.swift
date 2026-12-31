@@ -44,6 +44,7 @@ private actor FakeTarget: SyncTarget {
     func networkReturned() { add(.networkReturned) }
     func pauseTransfers() { add(.pause) }
     func resumeTransfers() { add(.resume) }
+    func waitUntilIdle() {}
 
     private func add(_ call: Call) {
         calls.append(call)

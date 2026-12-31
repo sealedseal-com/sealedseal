@@ -744,6 +744,36 @@
           }
         }
       }
+    },
+    "The upload goes on without the app" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nahrávání pokračuje i bez aplikace"
+          }
+        }
+      }
+    },
+    "You can leave SealedSeal and lock the device, the system goes on with the upload." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SealedSeal můžete opustit a zařízení zamknout, v nahrávání pokračuje systém."
+          }
+        }
+      }
+    },
+    "Your other devices may get the files only after you open and unlock SealedSeal here again." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vaše ostatní zařízení mohou soubory dostat až poté, co tady SealedSeal znovu otevřete a odemknete."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

@@ -14,6 +14,7 @@ struct MainWindowView: View {
     var onSettings: (() -> Void)?
     @Environment(\.isNarrow) private var isNarrow
     @Environment(ShareOut.self) private var shareOut: ShareOut?
+    @Environment(SyncModel.self) private var sync: SyncModel?
     @State private var prompt: Prompt?
     @State private var isChoosingFiles = false
     #if os(macOS)
@@ -108,6 +109,16 @@ struct MainWindowView: View {
         } message: { problem in
             if let message = problem.message { Text(message) }
         }
+        .alert(
+            Text(UploadTaskText.hintTitle),
+            isPresented: Binding(
+                get: { hasNothingToReport && sync?.showsUploadHint == true },
+                set: { if !$0 { sync?.confirmUploadHint() } })
+        ) {
+            Button(.common("OK")) { sync?.confirmUploadHint() }
+        } message: {
+            Text(verbatim: UploadTaskText.hint.map { String(localized: $0) }.joined(separator: " "))
+        }
         #if os(macOS)
         .modifier(DragExportQuestion(model: model, isFree: prompt == nil))
         // The panel shows the name of a file, so it must not outlive the window content after a lock.
@@ -122,6 +133,10 @@ struct MainWindowView: View {
         #else
         prompt == nil && shareOut?.step == nil
         #endif
+    }
+
+    private var hasNothingToReport: Bool {
+        isFree && model.importOutcome == nil && model.notImportedCount == 0 && model.problem == nil
     }
 
     private var currentFolder: FileID? { model.currentFolder?.id }

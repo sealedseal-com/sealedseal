@@ -251,6 +251,45 @@ import Testing
         #expect(browser.items.isEmpty)
     }
 
+    // MARK: Leaving the app
+
+    /// Only when the system has everything, only for a lot of content, and once on this device.
+    @Test func largeUploadSaysOnceThatAppMayBeLeft() async throws {
+        let (service, defaults) = (InMemoryVaultService(password: password), MemoryDefaults())
+        let sync = SyncModel(service: service, defaults: defaults) { _ in await Task.yield() }
+        sync.vaultDidOpen()
+        func show(_ requests: Int, _ bytes: Int64, isHandedOver: Bool, _ pause: SyncState.Pause? = nil) async {
+            let new = state {
+                ($0.transferRequests, $0.waitingBytes, $0.isHandedOver) = (requests, bytes, isHandedOver)
+                $0.pause = pause
+            }
+            service.setSyncState(new)
+            await wait { sync.state == new }
+        }
+        await show(1, 40_000_000, isHandedOver: true)
+        #expect(!sync.showsUploadHint)
+        await show(2, 2_000_000_000, isHandedOver: false)
+        #expect(!sync.showsUploadHint)
+        await show(2, 2_000_000_000, isHandedOver: true, .storageFull)
+        #expect(!sync.showsUploadHint)
+        // Some of it is already sent.
+        await show(2, 30_000_000, isHandedOver: true)
+        #expect(sync.showsUploadHint)
+
+        // A lock hides it before the user has read it, so the next upload says it again.
+        sync.vaultDidLock()
+        #expect(!sync.showsUploadHint)
+        sync.vaultDidOpen()
+        await show(3, 2_000_000_000, isHandedOver: true)
+        #expect(sync.showsUploadHint)
+        sync.confirmUploadHint()
+        #expect(!sync.showsUploadHint)
+        await show(4, 3_000_000_000, isHandedOver: true)
+        #expect(!sync.showsUploadHint)
+        let texts = try UploadTaskText.hint.map { try StringCatalogTests.text($0, in: "cs") }
+        #expect(texts.last?.contains("odemknete") == true)
+    }
+
     // MARK: Turning on
 
     /// The window speaks of iCloud from then on, although no other device has changed anything.

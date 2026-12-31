@@ -588,4 +588,6 @@ extension StoredVaultService: SyncTarget {
     public func pauseTransfers() async { await engine?.pauseTransfers() }
 
     public func resumeTransfers() async { await engine?.resumeTransfers() }
+
+    public func waitUntilIdle() async { await engine?.waitUntilIdle() }
 }

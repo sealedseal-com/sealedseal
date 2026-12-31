@@ -64,9 +64,10 @@ The app therefore must not promise that other devices get the file before Sealed
 
 ## Part B
 
-- A processing task with a network and an app refresh wake the app, which attaches to the operations and sends the entry when it can. Silent notifications help too, but the system does not guarantee them.
-- After an import of a large file the app says once that it can be left, that the upload goes on, and that the file appears on other devices after SealedSeal is opened again.
-- The manual test with a video of 2 GB.
+- **Two requests wait with the system while content waits:** a refresh, at the earliest after 15 minutes, which has about 30 seconds, and a processing task with a network, which has minutes. A charger is not required, but the system usually waits for one. Each wake asks for the next one, and when nothing waits the requests are cancelled. Silent notifications help too. Nothing of it is guaranteed, and nothing comes when the user has turned off Background App Refresh.
+- **A wake** runs one cycle, attaches to the operations and waits for them. When the time is over, the operations stay with the system. During a wake nothing is taken for standing still (rule 6).
+- **The message** comes after an import when more than 50 MB waits, and only when every waiting chunk is in an operation; until then the app must stay open. It is shown until the user confirms it, once on each device. It says that the other devices may get the files only after SealedSeal is opened and unlocked here again.
+- **The manual test** with a video of 2 GB is in `docs/sync-manual-test.md`.
 
 ## Downloads (#174)
 
@@ -75,3 +76,4 @@ The same way fits them only partly. `CKFetchRecordsOperation` can be long-lived 
 ## Questions for the owner
 
 1. **The last entry after the process ended.** Recommended: do not store which entry belongs to which content, and let the entry wait for the next unlock. Storing it would finish the file without the user, but whoever gets the files of the phone would learn which entry belongs to which content.
+2. **How often the message comes.** Recommended: once on each device, because the advice does not change. The other possibility is after every large import.

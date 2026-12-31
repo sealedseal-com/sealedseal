@@ -43,6 +43,17 @@ The texts of the app are given in English, with the Czech ones in brackets.
 | --- | --- | --- |
 | 18a | **iPhone:** import a video of about 1 GB, leave the app when a few percent are sent and lock the iPhone for an hour, once also in Low Power Mode. Then open the app | The percentage moves within a minute without closing the app. If it does not, note the exact text of the status |
 
+## Upload without the app on iPhone
+
+Prepare a made-up video of about 2 GB and turn on Background App Refresh for SealedSeal in the system settings. Do steps 18b to 18d on a charger and on Wi-Fi, then repeat them with another copy of the video without the charger.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| 18b | **iPhone:** import the video and wait for the message **The upload goes on without the app** (Nahrávání pokračuje i bez aplikace). Note how long it took. Confirm it and lock the iPhone at once | The message comes only once, so not with the second video |
+| 18c | Leave the iPhone locked for two hours. **Mac:** look now and then whether the video is complete, but do not touch the iPhone | Note when it was complete on the Mac. If it is not, that is allowed when the system has closed the app |
+| 18d | **iPhone:** open SealedSeal, unlock it and note the percentage | Most of the video or all of it is sent, and nothing starts from zero. Within a few minutes after the end the video is complete on the Mac and plays |
+| 18e | **iPhone:** import another copy, wait until some percent are sent, close the app in the app switcher and open it after 30 minutes | Note whether the percentage has grown meanwhile. Nothing starts from zero and no error stays |
+
 ## Full iCloud
 
 Only with a test account, because it fills its storage.
