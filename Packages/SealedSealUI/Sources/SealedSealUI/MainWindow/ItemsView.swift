@@ -209,12 +209,11 @@ private struct ListHeading: View {
     }
 }
 
-private struct ItemRow: View {
+struct ItemRow: View {
     let model: VaultBrowser
     let entry: CatalogEntry
     let isSelected: Bool
     @Environment(\.isTouch) private var isTouch
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         Group {
@@ -226,20 +225,65 @@ private struct ItemRow: View {
 
     /// The columns of the Mac do not fit iPhone, and with large text not even iPad.
     private var lines: some View {
-        let layout =
-            typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
-        return layout {
-            if model.isSelecting { SelectionMark(isSelected: isSelected) }
-            VStack(alignment: .leading, spacing: 4) {
-                name.lineLimit(2)
-                // One layout of the same views, because the label would lose its status in a new one.
-                detailsLayout {
-                    ItemSize(model: model, entry: entry)
-                    ItemStatusLabel(model: model, id: entry.id)
+        ItemLines {
+            if model.isSelecting {
+                // Not larger than the picture, so that very large text keeps its space.
+                SelectionMark(isSelected: isSelected).dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            }
+        } picture: {
+            picture
+        } name: {
+            title.lineLimit(2)
+        } details: {
+            Group {
+                ItemSize(model: model, entry: entry)
+                ItemStatusLabel(model: model, id: entry.id)
+            }
+            .font(Theme.Fonts.caption)
+        }
+    }
+
+    private var picture: some View { ItemPicture(model: model, entry: entry, size: .row) }
+
+    private var title: some View {
+        Text(verbatim: entry.name).truncationMode(.middle)
+            .font(isSelected ? Theme.Fonts.bodyEmphasized : Theme.Fonts.body)
+    }
+
+    private var columns: some View {
+        Columns {
+            HStack(spacing: 10) {
+                picture
+                title
+            }
+        } kind: {
+            Text(entry.typeTitle).foregroundStyle(Theme.Colors.textSecondary)
+        } size: {
+            ItemSize(model: model, entry: entry)
+        } status: {
+            ItemStatusLabel(model: model, id: entry.id)
+        }
+    }
+}
+
+/// A row without columns: the mark and the picture are centered against the name and the details under it.
+struct ItemLines<Mark: View, Picture: View, Name: View, Details: View>: View {
+    @ViewBuilder let mark: Mark
+    @ViewBuilder let picture: Picture
+    @ViewBuilder let name: Name
+    @ViewBuilder let details: Details
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        HStack(spacing: 12) {
+            mark
+            HStack(spacing: 10) {
+                picture
+                VStack(alignment: .leading, spacing: 4) {
+                    name
+                    // One layout of the same views, because the label would lose its status in a new one.
+                    detailsLayout { details }
                 }
-                .font(Theme.Fonts.caption)
-                .padding(.leading, ItemPicture.rowSide(isTouch: true) + 10)
             }
         }
         .padding(.vertical, 10)
@@ -250,26 +294,6 @@ private struct ItemRow: View {
     private var detailsLayout: AnyLayout {
         typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
-    }
-
-    private var name: some View {
-        HStack(spacing: 10) {
-            ItemPicture(model: model, entry: entry, size: .row)
-            Text(verbatim: entry.name).truncationMode(.middle)
-                .font(isSelected ? Theme.Fonts.bodyEmphasized : Theme.Fonts.body)
-        }
-    }
-
-    private var columns: some View {
-        Columns {
-            name
-        } kind: {
-            Text(entry.typeTitle).foregroundStyle(Theme.Colors.textSecondary)
-        } size: {
-            ItemSize(model: model, entry: entry)
-        } status: {
-            ItemStatusLabel(model: model, id: entry.id)
-        }
     }
 }
 
