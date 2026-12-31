@@ -203,6 +203,7 @@ extension VaultStore {
     }
 
     private static func forgetContent(of id: FileID, keepsThumbnail: Bool, in database: Database) throws {
+        try SyncStore.forgetCellular(of: id, in: database)
         let id = SQLValue.text(id.hex)
         if !keepsThumbnail {
             try database.run("DELETE FROM thumbnails WHERE file_id = ?", [id])

@@ -21,9 +21,9 @@ public final class SyncTriggers: Sendable {
         self.sleep = sleep ?? { try await Task.sleep(for: .seconds($0)) }
     }
 
-    /// Runs as long as the sources do. `activations` tells that the app became active, `network` whether there is a
-    /// connection.
-    public func run(activations: AsyncStream<Void>, network: AsyncStream<Bool>) async {
+    /// Runs as long as the sources do. `activations` tells that the app became active, `network` which
+    /// connection there is.
+    public func run(activations: AsyncStream<Void>, network: AsyncStream<NetworkKind>) async {
         let target = target
         await withTaskGroup(of: Void.self) { group in
             group.addTask { await target.synchronize() }
@@ -37,10 +37,11 @@ public final class SyncTriggers: Sendable {
                 }
             }
             group.addTask {
-                var wasOnline = true
-                for await isOnline in network {
-                    if isOnline, !wasOnline { await target.networkReturned() }
-                    wasOnline = isOnline
+                var last = NetworkKind.wifi
+                for await kind in network {
+                    await target.networkChanged(to: kind)
+                    if kind != .offline, last == .offline { await target.networkReturned() }
+                    last = kind
                 }
             }
         }
@@ -76,12 +77,27 @@ extension SyncTriggers {
         return stream
     }
 
-    public static func network() -> AsyncStream<Bool> {
-        let (stream, continuation) = AsyncStream<Bool>.makeStream()
+    public static func network() -> AsyncStream<NetworkKind> {
+        let (stream, continuation) = AsyncStream<NetworkKind>.makeStream()
         let monitor = NWPathMonitor()
-        monitor.pathUpdateHandler = { continuation.yield($0.status == .satisfied) }
+        monitor.pathUpdateHandler = { path in
+            continuation.yield(
+                kind(
+                    isOnline: path.status == .satisfied, uses: path.usesInterfaceType,
+                    has: path.availableInterfaces.map(\.type)))
+        }
         continuation.onTermination = { _ in monitor.cancel() }
         monitor.start(queue: DispatchQueue(label: "com.sealedseal.network"))
         return stream
+    }
+
+    /// `has` are the available interfaces. A VPN may use one of its own, and then they tell what is under it.
+    static func kind(
+        isOnline: Bool, uses: (NWInterface.InterfaceType) -> Bool, has: [NWInterface.InterfaceType]
+    ) -> NetworkKind {
+        guard isOnline else { return .offline }
+        if uses(.wifi) || uses(.wiredEthernet) { return .wifi }
+        if uses(.cellular) { return .cellular }
+        return has.contains(.cellular) && !has.contains(.wifi) && !has.contains(.wiredEthernet) ? .cellular : .wifi
     }
 }

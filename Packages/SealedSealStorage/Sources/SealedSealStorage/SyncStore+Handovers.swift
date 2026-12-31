@@ -19,9 +19,15 @@ public struct Handover: Sendable, Equatable, Codable {
     public var chunks: [Chunk]
     /// `SyncStore.suspensions` from before the chunks were sent.
     public let suspensions: Int
+    /// Missing in records from before #239, whose operations use any network.
+    private let isOnlyForWiFi: Bool?
 
-    public init(operation: String, chunks: [Chunk], suspensions: Int) {
+    /// Whether the system may send the chunks over cellular data.
+    public var allowsCellular: Bool { isOnlyForWiFi != true }
+
+    public init(operation: String, chunks: [Chunk], suspensions: Int, allowsCellular: Bool = true) {
         (self.operation, self.chunks, self.suspensions) = (operation, chunks, suspensions)
+        isOnlyForWiFi = !allowsCellular
     }
 }
 

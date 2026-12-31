@@ -8,9 +8,10 @@ public struct TransferProgress: Equatable, Sendable {
 
     init(rest: Int64) { (total, self.rest) = (rest, rest) }
 
-    /// What was added meanwhile makes the total larger, so the finished part never gets smaller.
-    mutating func update(rest new: Int64) {
-        if new > rest { total += new - rest } else { done += rest - new }
+    /// What was added meanwhile makes the total larger, so the finished part never gets smaller. With `isPostponed` the
+    /// rest is smaller because a part of it waits for Wi-Fi.
+    mutating func update(rest new: Int64, isPostponed: Bool = false) {
+        if new > rest || isPostponed { total += new - rest } else { done += rest - new }
         rest = new
     }
 }
@@ -36,6 +37,8 @@ public final class BackgroundTransfer {
     private var handledRequests = 0
     /// `nil` when no task runs.
     private var progress: TransferProgress?
+    /// What waits for Wi-Fi: at the start of the task, and now.
+    private var wifiBytes: (first: Int64, last: Int64) = (0, 0)
 
     /// `isActive` tells whether the user is in the app.
     public init(target: any SyncTarget, task: any TransferTask, isActive: @escaping @MainActor () -> Bool) {
@@ -55,17 +58,20 @@ public final class BackgroundTransfer {
     }
 
     func take(_ state: SyncState) {
-        let rest = max(0, state.waitingBytes - state.sentBytes)
+        // What waits for Wi-Fi may wait for days, so no task runs for it.
+        let rest = max(0, state.waitingBytes - state.wifiBytes - state.sentBytes)
         guard var new = progress else { return startIfNeeded(state, rest: rest) }
         handledRequests = state.transferRequests
-        new.update(rest: rest)
+        new.update(rest: rest, isPostponed: state.wifiBytes > wifiBytes.last)
+        wifiBytes.last = state.wifiBytes
         if new != progress {
             progress = new
             task.show(new)
         }
         if let isComplete = Self.result(of: state) {
             progress = nil
-            task.finish(isComplete: isComplete)
+            // Without Wi-Fi the task has not done all it began with.
+            task.finish(isComplete: isComplete && state.wifiBytes <= wifiBytes.first)
         }
     }
 
@@ -76,6 +82,7 @@ public final class BackgroundTransfer {
             return
         }
         handledRequests = state.transferRequests
+        wifiBytes = (state.wifiBytes, state.wifiBytes)
         let new = TransferProgress(rest: rest)
         if task.start(new, onExpiration: { [weak self] in self?.expire() }) { progress = new }
     }
@@ -92,9 +99,9 @@ public final class BackgroundTransfer {
     /// `nil` while the transfer can go on.
     private static func result(of state: SyncState) -> Bool? {
         guard canGoOn(state.pause) else { return false }
-        guard state.waitingBytes == 0, state.phase == .idle else { return nil }
+        guard state.waitingBytes == state.wifiBytes, state.phase == .idle else { return nil }
         // The entries of the uploaded files are confirmed in the cycle after the last chunk.
-        if state.progress.isEmpty { return true }
+        if state.waitingForWiFi.isSuperset(of: state.progress.keys) { return true }
         return state.failure == nil ? nil : false
     }
 

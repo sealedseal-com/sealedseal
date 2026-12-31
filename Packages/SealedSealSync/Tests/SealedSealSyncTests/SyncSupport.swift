@@ -153,7 +153,7 @@ struct Device: Sendable {
         configuration: SyncConfiguration = SyncConfiguration(),
         failsOnce: Bool = false, clock: TestClock = TestClock(), vaultClock: TestClock? = nil,
         retry: RetryPolicy? = nil, time: ManualTime? = nil,
-        freeBytes: (@Sendable () -> Int64?)? = nil, daemon: FakeDaemon? = nil
+        freeBytes: (@Sendable () -> Int64?)? = nil, daemon: FakeDaemon? = nil, network: NetworkKind = .wifi
     ) async throws {
         self.name = name
         vault = try vaults.open(name, clock: vaultClock)
@@ -169,7 +169,7 @@ struct Device: Sendable {
         if let time { sleep = { try await time.sleep($0) } }
         engine = SyncEngine(
             store: store, cloud: self.cloud, configuration: configuration, retry: retry, now: { clock.now },
-            sleep: sleep, freeBytes: freeBytes)
+            sleep: sleep, freeBytes: freeBytes, network: network)
         await engine.attach(vault)
     }
 

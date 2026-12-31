@@ -28,6 +28,7 @@ private actor RecordingTarget: SyncTarget {
 
     func synchronize() { calls.append("synchronize") }
     func networkReturned() {}
+    func networkChanged(to network: NetworkKind) {}
     func pauseTransfers() { calls.append("pause") }
     func resumeTransfers() { calls.append("resume") }
     func waitUntilIdle() { calls.append("wait") }

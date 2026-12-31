@@ -183,6 +183,7 @@ extension SyncStore {
         guard sent.content == 1 else { throw StorageError.chunksNotConfirmed }
         try storeConfirmation(of: sent, systemFields: systemFields)
         try database.run("UPDATE contents SET uploaded = 1, checked = 1 WHERE file_id = ?", [.text(id.hex)])
+        try Self.forgetCellular(of: id, in: database)
     }
 
     private func checkChunksAreConfirmed(of id: FileID) throws {
