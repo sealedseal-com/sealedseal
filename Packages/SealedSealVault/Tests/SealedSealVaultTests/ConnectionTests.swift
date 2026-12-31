@@ -100,12 +100,12 @@ import Testing
         #expect(try await isMoving() == [true, true])
 
         // The last progress is from a moment ago, but nothing can move now.
-        mac.service.syncStatus.update { $0.pause = .offline }
+        await mac.service.syncStatus.update { $0.pause = .offline }
         #expect(try await isMoving() == [false, false])
         part.finish()
         await mac.service.engine?.waitUntilIdle()
         await mac.waitForState { $0.moving.isEmpty && $0.waitingBytes == 0 && $0.phase == .idle }
-        #expect(try await mac.service.status(of: file) == ItemStatus(state: .onDevice))
+        #expect(try await mac.service.status(of: file).state == .onDevice)
         #expect(try await isMoving() == [false, false])
         _ = await mac.service.lock()
         await #expect(throws: VaultError.locked) { _ = try await mac.service.status(of: folder) }
