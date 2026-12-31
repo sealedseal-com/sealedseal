@@ -145,13 +145,14 @@ extension VaultBrowser {
             importProgress?.finishFile()
         }
         if let backgroundID { backgroundImport?.importDidEnd(backgroundID) }
+        // First the end, so that the last call only starts the time of the lock again.
+        importProgress = nil
         if !isLocked { onImportProgress() }
         // After a lock nobody can be asked, so the originals stay.
         guard !isLocked else {
             onUnreportedFiles(outcome.failures.count)
             return
         }
-        importProgress = nil
         if !outcome.originals.isEmpty || !outcome.failures.isEmpty {
             // The user may not have decided about an earlier import yet.
             let earlier = importOutcome ?? ImportOutcome()
@@ -166,7 +167,11 @@ extension VaultBrowser {
         importQueue = []
         isCurrentFileCancelled = true
         currentImport?.cancel()
+        onImportEnd()
     }
+
+    /// Not while a cancelled or interrupted file still ends.
+    var isImportRunning: Bool { importProgress != nil && !isCurrentFileCancelled && !isImportInterrupted }
 
     /// Ends the import like `cancelImport`, but the files that are not in the vault yet are reported to the user.
     func interruptImport() {
@@ -174,6 +179,7 @@ extension VaultBrowser {
         guard importProgress != nil, !isCurrentFileCancelled || !importQueue.isEmpty else { return }
         isImportInterrupted = true
         currentImport?.cancel()
+        onImportEnd()
     }
 
     /// What a lock would hide from the user. A running import adds the rest when it ends.

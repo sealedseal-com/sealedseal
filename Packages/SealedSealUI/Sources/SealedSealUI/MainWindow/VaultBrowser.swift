@@ -70,7 +70,9 @@ public final class VaultBrowser {
     /// which another error may replace before the user has read it; only the user's confirmation sets it to zero.
     var notImportedCount = 0
 
-    public internal(set) var importProgress: ImportProgress?
+    public internal(set) var importProgress: ImportProgress? {
+        didSet { if importProgress == nil, oldValue != nil { onImportEnd() } }
+    }
     /// The finished import waiting for the user's decision about the originals.
     public internal(set) var importOutcome: ImportOutcome?
     var runningExports = 0
@@ -112,6 +114,8 @@ public final class VaultBrowser {
     @ObservationIgnored var isImportInterrupted = false
     /// Called when a running import moves forward and when it ends, but not while it stands still.
     @ObservationIgnored var onImportProgress: () -> Void = {}
+    /// Called when a running import ends or is told to end, also by a lock. It may be called more than once.
+    @ObservationIgnored var onImportEnd: () -> Void = {}
     @ObservationIgnored var backgroundImport: BackgroundImport?
     /// Gets, after a lock, the number of files that were not imported and that the user has not been told about. It may
     /// be called more than once.
