@@ -18,7 +18,7 @@ extension CloudKitDatabase: BackgroundUploads {
     public var backgroundUploads: (any BackgroundUploads)? { self }
     #endif
 
-    static func uploadOperation(_ chunks: [ChunkFile]) -> CKModifyRecordsOperation {
+    static func uploadOperation(_ chunks: [ChunkFile], allowsCellular: Bool) -> CKModifyRecordsOperation {
         let operation = CKModifyRecordsOperation(
             recordsToSave: chunks.map { CloudKitRecords.chunk($0.file, name: $0.name) })
         operation.savePolicy = .allKeys
@@ -27,15 +27,17 @@ extension CloudKitDatabase: BackgroundUploads {
         // The default of the system: an operation may wait for a network for days.
         let configuration = configuration(timeout: 7 * 24 * 3600)
         configuration.isLongLived = true
+        // The daemon keeps the rule also while the app does not run. A personal hotspot is Wi-Fi.
+        configuration.allowsCellularAccess = allowsCellular
         operation.configuration = configuration
         return operation
     }
 
     public func send(
-        _ chunks: [ChunkFile], willStart: @escaping @Sendable (String) async throws -> Void,
+        _ chunks: [ChunkFile], allowsCellular: Bool, willStart: @escaping @Sendable (String) async throws -> Void,
         progress: @escaping @Sendable (String, Double) -> Void
     ) async throws -> UploadAnswer {
-        let operation = Self.uploadOperation(chunks)
+        let operation = Self.uploadOperation(chunks, allowsCellular: allowsCellular)
         try await willStart(operation.operationID)
         return try await run(operation, progress)
     }

@@ -542,3 +542,30 @@ extension VaultStore {
         return entries.map(\.entry.id)
     }
 }
+
+extension TransferQueueTests {
+    /// The bytes before sealing decide. The exception ends with the upload or with the content.
+    @Test func largeFilesWaitForWiFi() async throws {
+        let (file, other) = (try await importFile(), try await importFile("b.pdf"))
+        let sealed = Int64(Self.length + 5 * ChunkCipher.overhead)
+        #expect(try await sync.filesForWiFi(over: 5000).isEmpty)
+        #expect(try await sync.filesForWiFi(over: 4999) == [file.id: sealed, other.id: sealed])
+        #expect(try await sync.filesForWiFi(over: 4999, among: [file.id]) == [file.id: sealed])
+        try await sync.confirmChunk(0, of: file.id)
+        #expect(try await sync.filesForWiFi(over: 4999)[file.id] == sealed - Int64(1024 + ChunkCipher.overhead))
+
+        try await sync.allowCellular(for: [file.id, other.id])
+        #expect(try await SyncStore(root: vault.root).filesForWiFi(over: 4999).isEmpty)
+        let exceptions = "SELECT key FROM meta WHERE key LIKE 'cellular.%' ORDER BY rowid"
+        #expect(try vault.query(exceptions) == [file, other].map { [.text("cellular.\($0.id.hex)")] })
+        try await store.moveToTrash(other.id)
+        try await store.deletePermanently(other.id)
+        #expect(try vault.query(exceptions).count == 1)
+        for index in 1..<5 { try await sync.confirmChunk(index, of: file.id) }
+        let sent = try #require(try await sync.completedEntry(store.recordName(of: file.id), of: file.id))
+        try await sync.confirmContent(of: file.id, sent: sent, systemFields: Data())
+        #expect(try vault.query(exceptions).isEmpty)
+        try await sync.allowCellular(for: [file.id, other.id])
+        #expect(try vault.query(exceptions).isEmpty)
+    }
+}

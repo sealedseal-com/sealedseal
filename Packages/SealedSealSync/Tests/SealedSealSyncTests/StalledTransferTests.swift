@@ -276,7 +276,7 @@ import Testing
             while !Task.isCancelled { await Task.yield() }
         }
         let activations = AsyncStream<Void>.makeStream()
-        let network = AsyncStream<Bool>.makeStream()
+        let network = AsyncStream<NetworkKind>.makeStream()
         let running = Task {
             await SyncTriggers(target: mac.engine).run(activations: activations.stream, network: network.stream)
         }
@@ -329,6 +329,7 @@ private final class LateAnswer: Sendable {
 
     func synchronize() {}
     func networkReturned() {}
+    func networkChanged(to network: NetworkKind) {}
     func resumeTransfers() { isPaused = false }
     func waitUntilIdle() {}
 

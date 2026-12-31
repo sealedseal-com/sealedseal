@@ -267,11 +267,13 @@ struct CloudKitMappingTests {
     }
 
     /// The daemon of the system goes on with it, and one wrong chunk does not refuse the others.
-    @Test func handedUploadOutlivesApp() {
-        let operation = CloudKitDatabase.uploadOperation([
+    @Test(arguments: [false, true]) func handedUploadOutlivesApp(allowsCellular: Bool) {
+        let chunks = [
             ChunkFile(name: "a-0", file: URL(filePath: "/made-up/0")),
             ChunkFile(name: "a-1", file: URL(filePath: "/made-up/1")),
-        ])
+        ]
+        let operation = CloudKitDatabase.uploadOperation(chunks, allowsCellular: allowsCellular)
+        #expect(operation.configuration.allowsCellularAccess == allowsCellular)
         #expect(operation.configuration.isLongLived)
         #expect(operation.configuration.qualityOfService == .userInitiated)
         #expect(!operation.isAtomic && operation.savePolicy == .allKeys)

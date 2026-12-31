@@ -5,10 +5,11 @@ import Foundation
 ///
 /// A cancellation of the task that waits for an operation cancels the operation too. When the app ends, it goes on.
 public protocol BackgroundUploads: Sendable {
-    /// Sends the chunks in one operation and waits for its answer. `willStart` gets its identifier before it starts.
+    /// Sends the chunks in one operation and waits for its answer. Without `allowsCellular` the operation waits for another
+    /// network, also without the app, or ends with `CloudError.offline`. `willStart` gets its identifier before it starts.
     /// `progress` gets the name of a chunk and its finished part, which is not a confirmation.
     func send(
-        _ chunks: [ChunkFile], willStart: @escaping @Sendable (String) async throws -> Void,
+        _ chunks: [ChunkFile], allowsCellular: Bool, willStart: @escaping @Sendable (String) async throws -> Void,
         progress: @escaping @Sendable (String, Double) -> Void
     ) async throws -> UploadAnswer
 

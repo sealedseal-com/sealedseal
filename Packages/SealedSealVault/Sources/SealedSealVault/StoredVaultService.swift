@@ -49,6 +49,8 @@ public actor StoredVaultService: VaultService {
     private let cloud: (any CloudDatabase)?
     /// Only for a vault that belongs to an account. It goes on while the vault is locked.
     private(set) var engine: SyncEngine?
+    /// For an engine made later.
+    var network = NetworkKind.wifi
     let syncStatus = SyncStatus()
 
     /// Without `biometrics` the vault opens only with the password and the recovery key, without `cloud` it stays on this
@@ -574,7 +576,7 @@ extension StoredVaultService: SyncTarget {
     /// Needs no key, so a vault that was not unlocked since the start of the app synchronizes too.
     private func makeEngine(for cloud: any CloudDatabase) throws {
         guard engine == nil, try storedHeader() != nil, try VaultStore.isSynchronized(at: root) else { return }
-        let new = SyncEngine(store: try SyncStore(root: root), cloud: cloud)
+        let new = SyncEngine(store: try SyncStore(root: root), cloud: cloud, network: network)
         engine = new
         syncStatus.follow(new.states)
     }
@@ -585,15 +587,9 @@ extension StoredVaultService: SyncTarget {
         await engine?.syncNow()
     }
 
-    public func networkReturned() async { await engine?.networkReturned() }
-
     /// Also when the system has just started the app in the background and nothing has made the engine yet.
     public func pauseTransfers() async {
         if let cloud { try? makeEngine(for: cloud) }
         await engine?.pauseTransfers()
     }
-
-    public func resumeTransfers() async { await engine?.resumeTransfers() }
-
-    public func waitUntilIdle() async { await engine?.waitUntilIdle() }
 }
