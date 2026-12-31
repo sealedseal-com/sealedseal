@@ -5,7 +5,6 @@ struct SidebarView: View {
     let model: VaultBrowser
     let onPrompt: (Prompt) -> Void
     let onSettings: (() -> Void)?
-    @Environment(\.isTouch) private var isTouch
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -74,21 +73,7 @@ struct SidebarView: View {
     private var footer: some View {
         VStack(spacing: 8) {
             if let usage = model.shownUsage {
-                VStack(spacing: 8) {
-                    HStack {
-                        Text(isTouch ? .mainWindow("On this device") : .mainWindow("On this Mac"))
-                        Spacer()
-                        Text(
-                            .mainWindow(
-                                "\(usage.localBytes, format: .vaultSize) of \(usage.vaultBytes, format: .vaultSize)"))
-                    }
-                    .font(Theme.Fonts.caption)
-                    .foregroundStyle(Theme.Colors.textSecondary)
-                    ThinProgressBar(value: Double(usage.localBytes) / Double(max(usage.vaultBytes, 1)), height: 4)
-                }
-                .accessibilityElement(children: .combine)
-                // VoiceOver then does not announce every change of the number.
-                .accessibilityAddTraits(.updatesFrequently)
+                UsageView(usage: usage)
             }
             HStack(spacing: 8) {
                 Button {
