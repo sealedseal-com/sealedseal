@@ -105,15 +105,27 @@ final class StoredContentReader: SealedSealUI.ContentReader {
         return result
     }
 
-    /// Downloads the whole content, several chunks at once.
+    /// Downloads the whole content, several chunks at once. Reports each of them, because the progress holds off the lock
+    /// for inactivity, and with a slow connection all together take longer than its limit.
     fileprivate func downloadAll(progress: (ExportStep) -> Void) async throws {
         guard engine != nil, let layout = entry.layout else { return }
         guard !reader.missingChunks(in: 0..<layout.plaintextLength).isEmpty else { return }
         progress(.downloading(0))
+        var finished = 0
         for start in stride(from: 0, to: layout.chunkCount, by: 8) {
-            let end = layout.plaintextRange(ofChunk: min(start + 8, layout.chunkCount) - 1).upperBound
-            try await download(layout.plaintextRange(ofChunk: start).lowerBound..<end)
-            progress(.downloading(Double(end) / Double(max(layout.plaintextLength, 1))))
+            try await withThrowingTaskGroup { group in
+                for index in start..<min(start + 8, layout.chunkCount) {
+                    let range = layout.plaintextRange(ofChunk: index)
+                    group.addTask {
+                        try await self.download(range)
+                        return range.count
+                    }
+                }
+                for try await count in group {
+                    finished += count
+                    progress(.downloading(Double(finished) / Double(max(layout.plaintextLength, 1))))
+                }
+            }
         }
     }
 
