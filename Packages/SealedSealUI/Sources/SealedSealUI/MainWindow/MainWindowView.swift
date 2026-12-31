@@ -25,7 +25,8 @@ struct MainWindowView: View {
             if !isNarrow {
                 SidebarView(model: model, onPrompt: show, onSettings: onSettings)
                     .frame(width: Theme.Metrics.sidebarWidth)
-                Theme.Colors.border.frame(width: 1)
+                // Like the backgrounds next to it, also under the title bar or the status bar.
+                Theme.Colors.border.frame(width: 1).ignoresSafeArea()
             }
             VStack(spacing: 0) {
                 if model.isSelecting {

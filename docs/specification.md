@@ -262,7 +262,7 @@ A modern, minimalist interface with the emphasis on Mac, where there is room for
 ### Layout by window width
 
 - Narrow window (iPhone, iPad in Split View): a single column with drill-down navigation into folders.
-- Wide window (iPad, Mac): the folder tree on the left, content on the right.
+- Wide window (iPad, Mac): the folder tree on the left, content on the right. The line between them has the whole height of the window, also in the area of the title bar or the status bar.
 - Works in portrait and landscape, and on iPad in multiple windows next to other apps. An iPhone does not turn upside down. Turning the device keeps the open file and its state.
 - On iPhone in landscape an open file has the controls of a wide window, because the content needs the height.
 
