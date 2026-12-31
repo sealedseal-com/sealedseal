@@ -39,7 +39,7 @@ extension CloudError {
     /// Whether the error is about the whole request, although CloudKit reports it with a record.
     var concernsWholeRequest: Bool {
         switch self {
-        case .offline, .throttled, .storageFull, .tooLarge, .notSignedIn, .tokenExpired, .zoneMissing,
+        case .offline, .stalled, .throttled, .storageFull, .tooLarge, .notSignedIn, .tokenExpired, .zoneMissing,
             .zoneDeletedByUser:
             true
         case .conflict, .notFound, .other: false

@@ -3,7 +3,8 @@ import Synchronization
 
 /// Repeats a request to iCloud while waiting can help. Everything that needs a decision is thrown at once.
 public struct RetryPolicy: Sendable {
-    /// For errors with an unclear reason. Waiting for the network or for a busy server has no limit.
+    /// For errors with an unclear reason. Waiting for the network, for a busy server or for a request
+    /// that stood still has no limit.
     public var maxAttempts = 5
     /// Doubles after each failure up to `maxDelay`, in seconds.
     public var firstDelay = 1.0
@@ -40,7 +41,7 @@ public struct RetryPolicy: Sendable {
                 var delay = min(maxDelay, firstDelay * pow(2, Double(failures)))
                 failures += 1
                 switch error {
-                case .offline:
+                case .offline, .stalled:
                     onWait(error, delay)
                     // From the first delay again: the network was back, so this is a new failure.
                     if try await waitForNetwork(atMost: delay, returnsBefore: returnsBefore) { failures = 0 }

@@ -3,23 +3,24 @@ import Foundation
 /// The one thing to say about the sync of the whole vault: what stops it first, then what it is doing.
 enum VaultSyncStatus: Equatable {
     case synchronized, synchronizing
-    case uploading(bytes: Int64)
+    case uploading(bytes: Int64, wasInterrupted: Bool = false)
     case waitingChanges(Int)
     case loadingCatalog(items: Int)
-    case offline, busy, storageFull, deviceFull, signedOut, otherAccount, otherVault, removedFromCloud
+    case busy(until: Date? = nil)
+    case offline, stalled, storageFull, deviceFull, signedOut, otherAccount, otherVault, removedFromCloud
     case failed(VaultError)
 
     /// `nil` for a vault that is not synchronized.
     init?(_ state: SyncState) {
         guard state.phase != .off else { return nil }
         if let pause = state.pause {
-            self = Self.paused(pause)
+            self = Self.paused(pause, until: state.retryAt)
         } else if let failure = state.failure {
             self = .failed(failure)
         } else if let items = state.loadedItems {
             self = .loadingCatalog(items: items)
         } else if state.waitingBytes > 0 {
-            self = .uploading(bytes: state.waitingBytes)
+            self = .uploading(bytes: state.waitingBytes, wasInterrupted: state.wasInterrupted)
         } else if state.waitingChanges > 0 {
             self = .waitingChanges(state.waitingChanges)
         } else {
@@ -27,10 +28,11 @@ enum VaultSyncStatus: Equatable {
         }
     }
 
-    private static func paused(_ pause: SyncState.Pause) -> Self {
+    private static func paused(_ pause: SyncState.Pause, until date: Date?) -> Self {
         switch pause {
         case .offline: .offline
-        case .busy: .busy
+        case .stalled: .stalled
+        case .busy: .busy(until: date)
         case .storageFull: .storageFull
         case .deviceFull: .deviceFull
         case .noAccount: .signedOut
@@ -56,11 +58,13 @@ enum VaultSyncStatus: Equatable {
         switch self {
         case .synchronized: .sync("Synchronized")
         case .synchronizing: .sync("Synchronizing…")
-        case .uploading(let bytes): .sync("Uploading · \(bytes, format: .vaultSize) left")
+        case .uploading(let bytes, _): .sync("Uploading · \(bytes, format: .vaultSize) left")
         case .waitingChanges(let count): .sync("\(count) changes waiting to be sent")
         case .loadingCatalog(let items): .sync("Loading the catalog… \(items) items")
         case .offline: .sync("Waiting for a connection")
-        case .busy: .sync("iCloud is busy")
+        case .stalled: .sync("Nothing is moving, trying again")
+        case .busy(nil): .sync("iCloud is busy")
+        case .busy(let date?): .sync("iCloud is busy until \(date, format: .timeOfDay)")
         case .storageFull: .sync("iCloud storage is full")
         case .deviceFull: .sync("Not enough space on this device")
         case .signedOut: .sync("iCloud is not available")
@@ -74,7 +78,18 @@ enum VaultSyncStatus: Equatable {
     /// The whole message, for the settings and VoiceOver. `nil` when the title says everything.
     var explanation: LocalizedStringResource? {
         switch self {
-        case .synchronized, .synchronizing, .uploading, .waitingChanges, .loadingCatalog, .busy: nil
+        case .synchronized, .synchronizing, .uploading(_, false), .waitingChanges, .loadingCatalog: nil
+        case .uploading(let bytes, true):
+            .sync(
+                "The system interrupted the upload in the background. It goes on now, \(bytes, format: .vaultSize) left."
+            )
+        case .stalled:
+            .sync("Transfers have not moved for a while. The app repeats them by itself, nothing is lost.")
+        case .busy(nil): .sync("iCloud asks the app to wait. It goes on by itself, nothing is lost.")
+        case .busy(let date?):
+            .sync(
+                "iCloud asks the app to wait until \(date, format: .timeOfDay). It goes on by itself, nothing is lost."
+            )
         case .offline: .sync("Offline. Changes will be sent later.")
         case .storageFull:
             .sync(
@@ -102,7 +117,8 @@ enum VaultSyncStatus: Equatable {
         case .uploading, .waitingChanges: "icloud.and.arrow.up"
         case .offline, .signedOut: "icloud.slash"
         case .otherVault: "internaldrive"
-        case .busy, .storageFull, .deviceFull, .otherAccount, .removedFromCloud, .failed: "exclamationmark.icloud"
+        case .stalled, .busy, .storageFull, .deviceFull, .otherAccount, .removedFromCloud, .failed:
+            "exclamationmark.icloud"
         }
     }
 }
@@ -122,4 +138,9 @@ extension SyncState.KeyNotice {
         case .changedElsewhere, .damagedInCloud, .newerVersion: nil
         }
     }
+}
+
+extension FormatStyle where Self == Date.FormatStyle {
+    /// Hours and minutes.
+    fileprivate static var timeOfDay: Self { .dateTime.hour().minute() }
 }

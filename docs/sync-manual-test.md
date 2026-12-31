@@ -37,6 +37,12 @@ The texts of the app are given in English, with the Czech ones in brackets.
 | 17 | **iPhone:** sign in to the same account again | **Synchronized** again. Files that iCloud has not been checked for may refuse to be removed from the device for a while |
 | 18 | **Mac:** turn off **Keep everything on this Mac** (Ponechat vše v tomto Macu) and use **Remove from This Device** (Odebrat z tohoto zařízení) for both videos. Then export both videos and the PDF and compare `shasum -a 256` with step 4 of the preparation | All three are the same |
 
+## Interrupted upload on iPhone
+
+| # | Do | Expect |
+| --- | --- | --- |
+| 18a | **iPhone:** import a video of about 1 GB, leave the app when a few percent are sent and lock the iPhone for an hour, once also in Low Power Mode. Then open the app | The percentage moves within a minute without closing the app. If it does not, note the exact text of the status |
+
 ## Full iCloud
 
 Only with a test account, because it fills its storage.

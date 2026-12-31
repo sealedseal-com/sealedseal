@@ -39,7 +39,7 @@ import Testing
         let others: [VaultSyncStatus] = [
             .synchronized, .synchronizing, .uploading(bytes: 1), .waitingChanges(1), .loadingCatalog(items: 1),
             .offline,
-            .busy, .storageFull, .deviceFull, .signedOut, .otherVault, .failed(.cloud(code: 1)),
+            .busy(), .stalled, .storageFull, .deviceFull, .signedOut, .otherVault, .failed(.cloud(code: 1)),
         ]
         #expect(others.allSatisfy { !$0.needsDecision })
         #expect(VaultSyncStatus.removedFromCloud.needsDecision && VaultSyncStatus.otherAccount.needsDecision)

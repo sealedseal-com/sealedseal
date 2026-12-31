@@ -259,9 +259,9 @@ struct CloudKitMappingTests {
         #expect(CloudKitDatabase.containerIdentifier(in: ["CloudContainer": Self.containerName]) == Self.containerName)
     }
 
-    @Test func catalogDoesNotWaitForSystem() {
-        #expect(CloudKitDatabase.quality(of: .catalog) == .userInitiated)
-        #expect(CloudKitDatabase.quality(of: .thumbnails) == .utility)
-        #expect(CloudKitDatabase.quality(of: .chunks) == .utility)
+    @Test func requestsDoNotWaitForSystem() {
+        let configuration = CloudKitDatabase.configuration(timeout: 600)
+        #expect(configuration.qualityOfService == .userInitiated)
+        #expect(configuration.timeoutIntervalForResource == 600)
     }
 }

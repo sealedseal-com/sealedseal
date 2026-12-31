@@ -88,18 +88,7 @@ extension SealedSealUI.SyncState {
             case .applying: .applying
             case .sending: .sending
             }
-        pause = state.pause.map { pause in
-            switch pause {
-            case .offline: .offline
-            case .busy: .busy
-            case .storageFull: .storageFull
-            case .deviceFull: .deviceFull
-            case .noAccount: .noAccount
-            case .otherAccount: .otherAccount
-            case .otherVault: .otherVault
-            case .removedFromCloud: .removedFromCloud
-            }
-        }
+        pause = state.pause.map(Pause.init)
         failure = state.failure.map { failure in
             switch failure {
             case .cloud(let code): .cloud(code: code)
@@ -112,6 +101,24 @@ extension SealedSealUI.SyncState {
         contentVersion = state.contentVersion
         (waitingChanges, waitingBytes) = (state.waitingChanges, state.waitingBytes)
         (progress, downloadProgress) = (state.progress, state.downloadProgress)
+        (retryAt, wasInterrupted, moving) = (state.retryAt, state.wasInterrupted, state.moving)
+    }
+}
+
+extension SealedSealUI.SyncState.Pause {
+    fileprivate init(_ pause: SealedSealSync.SyncState.Pause) {
+        self =
+            switch pause {
+            case .offline: .offline
+            case .stalled: .stalled
+            case .busy: .busy
+            case .storageFull: .storageFull
+            case .deviceFull: .deviceFull
+            case .noAccount: .noAccount
+            case .otherAccount: .otherAccount
+            case .otherVault: .otherVault
+            case .removedFromCloud: .removedFromCloud
+            }
     }
 }
 

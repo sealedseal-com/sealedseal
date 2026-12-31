@@ -325,11 +325,13 @@ extension SyncEngine {
 
     private func requestFile(_ load: Load) async throws -> URL {
         let (chunk, cloud, publisher) = (load.chunk, cloud, publisher)
-        return try await request {
+        let recordStall = { @Sendable in await self.recordOffline(chunk) }
+        return try await transfer(.down, of: chunk.file, onStall: recordStall) { progress in
             try await self.checkIsNeeded(load)
             do {
                 return try await cloud.loadChunk("\(chunk.file.hex)-\(chunk.index)") {
                     publisher.setDownload($0, of: chunk.index, in: chunk.file)
+                    progress($0)
                 }
             } catch CloudError.offline {
                 await self.recordOffline(chunk)

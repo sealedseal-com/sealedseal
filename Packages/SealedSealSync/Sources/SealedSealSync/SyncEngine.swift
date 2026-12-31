@@ -14,6 +14,11 @@ public struct SyncConfiguration: Sendable {
     public var interval = 900.0
     /// Seconds after which a full storage is tried again without the user.
     public var fullStorageRetry = 3600.0
+    /// Seconds without progress of any chunk in the same direction after which one is given up and transferred again. More
+    /// than the 60 seconds after which CloudKit itself should report a dead connection, so that its reason comes first.
+    public var stallLimit = 120.0
+    /// Seconds without an answer after which any other request is given up and repeated.
+    public var answerLimit = 300.0
     /// Bytes that downloads leave free on this device.
     public var freeSpaceReserve: Int64 = 100_000_000
 
@@ -31,8 +36,8 @@ public actor SyncEngine {
     let configuration: SyncConfiguration
     let publisher = StatePublisher()
     let retry: RetryPolicy
-    private let now: @Sendable () -> Date
-    private let sleep: @Sendable (Double) async throws -> Void
+    let now: @Sendable () -> Date
+    let sleep: @Sendable (Double) async throws -> Void
     /// `nil` asks the storage.
     let freeBytes: (@Sendable () -> Int64?)?
 
@@ -60,6 +65,9 @@ public actor SyncEngine {
     var downloadState = DownloadState()
     /// Set by `pauseTransfers`; the cycles go on.
     var isPaused = false
+    /// A cycle has checked the account and the zones since the transfers were last stopped, so a return to the app may
+    /// start them without waiting for another one.
+    var mayTransfer = false
     var isSubscribed = false
 
     /// Of the confirmations in the store when this cycle began.
@@ -127,7 +135,7 @@ public actor SyncEngine {
     public func stop() async {
         timer?.cancel()
         timer = nil
-        (needsCycle, needsUploads) = (false, false)
+        (needsCycle, needsUploads, mayTransfer) = (false, false, false)
         for task in [cycle, uploads] { task?.cancel() }
         cancelDownloads(because: CancellationError())
         await waitUntilIdle()
@@ -231,7 +239,10 @@ public actor SyncEngine {
         // After a loss first, because iCloud may already have the content from another device.
         let isCheckDue = vault == nil ? false : try await store.isCheckDue()
         if isCheckDue, try await !checkConfirmations(ifSuspensionsAre: suspensions) { return }
-        if mayUpload { startUploads() }
+        if mayUpload {
+            mayTransfer = true
+            startUploads()
+        }
         if !isCheckDue { _ = try await checkConfirmations(ifSuspensionsAre: suspensions) }
     }
 
@@ -240,21 +251,6 @@ public actor SyncEngine {
     /// An upload may find out during the cycle that the account or a zone is gone. The next cycle starts by checking them.
     private func checkNotSuspended() async throws {
         if try await store.suspensions != suspensions { throw CancellationError() }
-    }
-
-    /// Repeats the request while waiting can help, and shows why it waits.
-    func request<Value: Sendable>(_ operation: @Sendable () async throws -> Value) async throws -> Value {
-        let publisher = publisher
-        let waited = Mutex(0.0)
-        defer { publisher.endWaiting() }
-        return try await retry.run(
-            onWait: { error, delay in
-                let seconds = waited.withLock {
-                    $0 += delay
-                    return $0
-                }
-                publisher.setWaiting(because: error, for: seconds)
-            }, operation)
     }
 
     /// Shows what ended a cycle or the uploads. The next cycle tries again.
@@ -275,6 +271,7 @@ public actor SyncEngine {
 
     /// The confirmations may not hold now, so nothing may be released from this device.
     func stopSync(_ reason: SyncState.Pause) async {
+        mayTransfer = false
         cancelUploads()
         cancelDownloads(because: reason.requestError)
         publisher.setStop(reason)
@@ -519,7 +516,7 @@ extension CloudError {
 
     fileprivate var asksToWait: Bool {
         switch self {
-        case .offline, .throttled: true
+        case .offline, .stalled, .throttled: true
         default: false
         }
     }
@@ -527,7 +524,7 @@ extension CloudError {
     /// The code of `CKError`, for the message.
     public var code: Int {
         switch self {
-        case .offline: 4
+        case .offline, .stalled: 4
         case .throttled: 7
         case .storageFull: 25
         case .tooLarge: 27

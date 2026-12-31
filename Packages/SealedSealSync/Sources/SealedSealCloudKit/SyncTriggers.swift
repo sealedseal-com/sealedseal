@@ -28,9 +28,12 @@ public final class SyncTriggers: Sendable {
         await withTaskGroup(of: Void.self) { group in
             group.addTask { await target.synchronize() }
             group.addTask {
-                for await _ in activations {
-                    await target.resumeTransfers()
-                    await target.synchronize()
+                // A cycle that stands must not hold back the next return.
+                await withDiscardingTaskGroup { cycles in
+                    for await _ in activations {
+                        await target.resumeTransfers()
+                        cycles.addTask { await target.synchronize() }
+                    }
                 }
             }
             group.addTask {
