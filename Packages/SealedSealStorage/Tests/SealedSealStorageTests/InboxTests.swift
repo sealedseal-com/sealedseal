@@ -564,9 +564,9 @@ actor StubCloud {
     }
 
     /// Changes the bytes of the only record and returns them.
-    func replace(only change: (Data) -> Data) throws -> Data {
+    func replace(only change: (Data) throws -> Data) throws -> Data {
         let (name, record) = try #require(records.first)
-        let sealed = change(record.sealed)
+        let sealed = try change(record.sealed)
         save(name, sealed, record.content)
         return sealed
     }

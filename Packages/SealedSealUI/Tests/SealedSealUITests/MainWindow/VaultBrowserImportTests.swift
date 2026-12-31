@@ -40,22 +40,29 @@ import Testing
         return url
     }
 
+    /// A folder that looks like a file, which cannot be imported.
+    private func makeApp(_ name: String) throws -> URL {
+        let url = directory.appending(path: name)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
     private func exists(_ url: URL) -> Bool {
         FileManager.default.fileExists(atPath: url.path(percentEncoded: false))
     }
 
     @Test func mixedImportKeepsGoingAndNamesFailures() async throws {
         let browser = try await makeBrowser()
-        let files = try ["a.pdf", "notes.docx", "b.txt"].map { try makeFile($0) }
+        let files = try [makeFile("a.pdf"), makeApp("Tool.app"), makeFile("b.docx")]
         let missing = directory.appending(path: "missing.jpg")
         await browser.importFiles(files + [missing], into: nil)
 
-        #expect(browser.items.map(\.name) == ["a.pdf", "b.txt"])
+        #expect(browser.items.map(\.name) == ["a.pdf", "b.docx"])
         #expect(browser.importProgress == nil)
         let outcome = try #require(browser.importOutcome)
-        #expect(outcome.originals.map(\.url.lastPathComponent) == ["a.pdf", "b.txt"])
-        #expect(outcome.failures.map(\.fileName) == ["notes.docx", "missing.jpg"])
-        #expect(outcome.failures.map(\.error) == [.unsupportedType, .sourceUnreadable])
+        #expect(outcome.originals.map(\.url.lastPathComponent) == ["a.pdf", "b.docx"])
+        #expect(outcome.failures.map(\.fileName) == ["Tool.app", "missing.jpg"])
+        #expect(outcome.failures.map(\.error) == [.notARegularFile, .sourceUnreadable])
     }
 
     /// The list is loaded only at the end of the whole import.
@@ -86,7 +93,7 @@ import Testing
         let browser = try await makeBrowser()
         let imported = try makeFile("a.pdf")
         let changed = try makeFile("b.pdf")
-        let refused = try makeFile("c.docx")
+        let refused = try makeApp("c.app")
         await browser.importFiles([imported, changed, refused], into: nil)
         try Data(repeating: 8, count: 200).write(to: changed)
         await browser.moveOriginalsToTrash()
@@ -137,11 +144,11 @@ import Testing
 
     @Test func undecidedImportIsKeptWhenAnotherOneEnds() async throws {
         let browser = try await makeBrowser()
-        let files = try ["a.pdf", "b.docx", "c.pdf"].map { try makeFile($0) }
+        let files = try [makeFile("a.pdf"), makeApp("b.app"), makeFile("c.pdf")]
         await browser.importFiles(Array(files[...1]), into: nil)
         await browser.importFiles([files[2]], into: nil)
         #expect(browser.importOutcome?.originals.map(\.url) == [files[0], files[2]])
-        #expect(browser.importOutcome?.failures.map(\.fileName) == ["b.docx"])
+        #expect(browser.importOutcome?.failures.map(\.fileName) == ["b.app"])
     }
 
     @Test func cancelledImportKeepsFinishedFiles() async throws {

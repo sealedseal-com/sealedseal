@@ -19,7 +19,7 @@ public final class ShareModel {
 
     /// Why nothing more is saved.
     public enum StopReason: Equatable, Sendable, CaseIterable {
-        case captured, noVault, biometricsOff, nothingSupported
+        case captured, noVault, biometricsOff, noFile
         case promptCancelled, notRecognized, keyUnavailable
         case cancelled
         /// The system was going to suspend the extension.
@@ -124,7 +124,7 @@ public final class ShareModel {
         guard !capture.isCaptured else { return .captured }
         guard let container, let vault = HandoffDescriptor.read(from: container) else { return .noVault }
         guard vault.isBiometricsOn else { return .biometricsOff }
-        guard items.contains(where: \.isSupported) else { return .nothingSupported }
+        guard items.contains(where: \.isFile) else { return .noFile }
 
         let writer: HandoffWriter
         do {
@@ -167,7 +167,7 @@ public final class ShareModel {
     }
 
     private func save(_ item: any SharedItem, at index: Int, with writer: HandoffWriter) async -> File.State {
-        guard item.isSupported else { return .failed(.unsupportedType) }
+        guard item.isFile else { return .failed(.notAFile) }
         files[index].state = .delivering(nil)
         let show: @Sendable (File.State) -> Void = { [weak self] state in
             Task { @MainActor in self?.show(state, at: index) }

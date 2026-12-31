@@ -19,7 +19,7 @@ public enum VaultError: Error, Equatable, Sendable {
     case biometricsCancelled, biometricsNotRecognized
     case biometricKeyLost(BiometricLoss)
     case diskFull
-    case unsupportedType, notARegularFile, sourceUnreadable, sourceChanged
+    case notARegularFile, sourceUnreadable, sourceChanged
     /// The file is only in the cloud and could not be downloaded.
     case sourceDownloadFailed
     /// The time the system gives the app in the background ran out.
@@ -73,11 +73,10 @@ public enum VaultError: Error, Equatable, Sendable {
         case .biometricKeyLost(.keyMissing):
             .error("The key for Touch ID or Face ID is no longer on this device. Unlock with the password.")
         case .diskFull: .error("There is not enough free space on this device. Free some space and try again.")
-        case .unsupportedType:
+        case .notARegularFile:
             .error(
-                "This file type is not supported. You can import JPG, PNG, HEIC, HEIF, WebP, MP4, M4V, MOV, PDF and TXT files."
+                "Only files can be imported, not folders. Some documents and apps are folders too: compress them and import the archive."
             )
-        case .notARegularFile: .error("Only files can be imported, not folders.")
         case .sourceUnreadable: .error("The file could not be read.")
         case .sourceDownloadFailed:
             .error(

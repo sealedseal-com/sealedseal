@@ -175,6 +175,8 @@ func export(
     let file = open(target.path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0o600)
     guard file >= 0 else { throw VaultError(exportErrno: errno) }
     defer { close(file) }
+    // Before the first byte, so that the file is never there without it.
+    quarantine(target)
     do {
         try Task.checkCancellation()
         try write(first, to: file)
@@ -189,6 +191,20 @@ func export(
         unlink(target.path)
         throw error
     }
+}
+
+/// Marks the file as downloaded, so that the Mac checks a program or a document before it is opened, as it would have
+/// before the import. The system marks new files of an app in a sandbox itself, but maybe not one that is replaced.
+///
+/// Some volumes cannot keep the mark of any file, so a failure does not stop the export.
+private func quarantine(_ target: URL) {
+    #if os(macOS)
+    guard getxattr(target.path, "com.apple.quarantine", nil, 0, 0, 0) < 0 else { return }
+    var values = URLResourceValues()
+    values.quarantineProperties = [kLSQuarantineTypeKey as String: kLSQuarantineTypeOtherDownload as String]
+    var target = target
+    try? target.setResourceValues(values)
+    #endif
 }
 
 private func write(_ data: Data, to file: Int32) throws {

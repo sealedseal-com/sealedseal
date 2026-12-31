@@ -296,6 +296,44 @@ import Testing
         await #expect(throws: (any Error).self) { try await service.export(entry.id, to: missing) }
     }
 
+    #if os(macOS)
+    /// A program that came from the internet must be checked by the Mac also after it was in the vault. The tests do not
+    /// run in a sandbox, so nothing is marked by the system.
+    @Test(arguments: ["Installer.pkg", "Tool", "photo.jpg"]) func exportedFileIsQuarantined(name: String) async throws {
+        let service = StoredVaultService(root: place.root)
+        _ = try await service.createVault(password: password)
+        let source = try makeSource(name, length: 5 << 20)
+        let entry = try await service.importFile(at: source.url, into: nil) { _ in }
+        // A new file and one that is replaced.
+        for number in 0..<2 {
+            let target = place.directory.appending(path: "export-\(number)")
+            if number == 1 { try Data("an older file".utf8).write(to: target) }
+            #expect(getxattr(target.path, "com.apple.quarantine", nil, 0, 0, 0) < 0)
+            try await service.export(entry.id, to: target)
+            #expect(getxattr(target.path, "com.apple.quarantine", nil, 0, 0, 0) > 0)
+            #expect(try Data(contentsOf: target) == source.content)
+        }
+    }
+
+    /// A mark that is already there says more than ours.
+    @Test func earlierQuarantineStays() async throws {
+        let service = StoredVaultService(root: place.root)
+        _ = try await service.createVault(password: password)
+        let entry = try await service.importFile(at: try makeSource("a.zip", length: 10).url, into: nil) { _ in }
+        let target = place.directory.appending(path: "export")
+        try Data().write(to: target)
+        let mark = Data("0083;00000000;Made up;".utf8)
+        try #require(
+            mark.withUnsafeBytes { setxattr(target.path, "com.apple.quarantine", $0.baseAddress, 22, 0, 0) } == 0)
+        try await service.export(entry.id, to: target)
+        var stored = Data(count: 200)
+        let length = stored.withUnsafeMutableBytes {
+            getxattr(target.path, "com.apple.quarantine", $0.baseAddress, 200, 0, 0)
+        }
+        #expect(stored.prefix(max(length, 0)) == mark)
+    }
+    #endif
+
     @Test func lockAndCancellationEndImport() async throws {
         let service = StoredVaultService(root: place.root)
         _ = try await service.createVault(password: password)

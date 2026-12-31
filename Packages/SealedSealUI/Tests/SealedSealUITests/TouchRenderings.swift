@@ -171,8 +171,9 @@ struct TouchRenderings {
         try await service.addFile(named: pdf, content: ViewerTests.pdf(pages: pages), into: documents)
         try await service.addFile(named: "4.txt", content: Data("Příliš žluťoučký kůň".utf8), into: documents)
         try await service.addFile(named: "5.mov", content: await VideoViewerTests.video.value, into: documents)
+        try await service.addFile(named: "6-zaloha.zip", content: Data(count: 48_000), into: documents)
         await browser.go(to: .folder(documents))
-        for (number, entry) in browser.items.enumerated() where ![.folder, .text].contains(entry.kind) {
+        for (number, entry) in browser.items.enumerated() where ![.folder, .text, .other].contains(entry.kind) {
             let isPage = entry.kind == .pdf
             await service.setThumbnail(
                 try ThumbnailTests.thumbnail(width: isPage ? 362 : 512, height: isPage ? 512 : 340, shift: number),
@@ -187,6 +188,8 @@ struct TouchRenderings {
             try await render(MainWindowView(model: browser, layout: .constant(layout), onSettings: {}), named: name)
         }
         browser.endSelecting()
+        let folder = FileManager.default.testDirectory.appending(path: UUID().uuidString)
+        let shareOut = ShareOut(service: service, copies: ReadableCopies(folder: folder))
         for entry in browser.items where entry.kind != .folder {
             // The buttons do not grow with the text, so the narrowest picture would say nothing here.
             for screen in Self.screens where screen.name != "large-text" {
@@ -194,7 +197,8 @@ struct TouchRenderings {
                     service: service, entry: entry, folderItems: browser.items, folderName: "Dokumenty", onClose: {},
                     onLocked: {})
                 try await OffscreenRenderer.render(
-                    ViewerView(model: viewer).environment(\.isTouch, true).environment(\.isNarrow, screen.isNarrow)
+                    ViewerView(model: viewer).environment(shareOut)
+                        .environment(\.isTouch, true).environment(\.isNarrow, screen.isNarrow)
                         .environment(\.verticalSizeClass, screen.isLow ? .compact : .regular),
                     named: "\(screen.name)-viewer-\(entry.kind)", size: screen.size, languages: ["cs"]
                 ) {

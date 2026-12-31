@@ -151,6 +151,7 @@ public struct ViewerView: View {
             .onReceive(NotificationCenter.default.publisher(for: .PDFViewPageChanged)) { _ in pdf.updatePage() }
         case .video(let video):
             VideoView(model: video, isFullScreen: $model.isFullScreen) { FileInfo(entry: model.entry) }
+        case .noPreview: NoPreviewView(entry: model.entry)
         case .text(let text):
             VStack(spacing: 0) {
                 PlainTextView(text: text)

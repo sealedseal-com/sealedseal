@@ -35,7 +35,7 @@ struct RenderingWrites: Codable, CustomStringConvertible {
         for path in paths {
             let source = URL(filePath: path)
             let name = source.lastPathComponent
-            guard let kind = CatalogCipher.kind(forFilename: name) else { throw StorageError.unsupportedType }
+            let kind = CatalogCipher.kind(forFilename: name)
             all.append(
                 try await measure(name) {
                     let data = await SystemThumbnailRenderer().render(source, named: name, kind: kind)

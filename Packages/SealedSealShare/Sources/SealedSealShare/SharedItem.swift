@@ -8,8 +8,9 @@ import UniformTypeIdentifiers
 public protocol SharedItem: Sendable {
     /// What the other app calls it, before it is delivered.
     var name: String? { get }
-    var isSupported: Bool { get }
-    /// The usual one of the type, `nil` when the vault does not accept it. For names that come without one.
+    /// Not a link, a piece of text or a folder.
+    var isFile: Bool { get }
+    /// The usual one of the type, `nil` when it has none. For names that come without one.
     var fileExtension: String? { get }
     /// Asks for the file and runs `body` with it. The file may be a copy that the system deletes when `body` ends, so it
     /// must be read only there. `progress` gets the delivered part from 0 to 1, `nil` when it is not known, on any thread.
@@ -25,29 +26,37 @@ extension SharedItem {
     /// nothing of it can be used, it is the name of the delivered file.
     func savedName(delivered: URL) -> String {
         let original = delivered.lastPathComponent
-        let isKnown = CatalogCipher.kind(forFilename: original) != nil
-        // Without an extension the vault refuses the file, whatever it is called.
-        guard let known = isKnown ? delivered.pathExtension : fileExtension else { return original }
+        let own = delivered.pathExtension
+        // An extension with a viewer goes first, the usual one of the type before a rare one of the file.
+        let known = [own, fileExtension ?? ""].first(where: Self.hasViewer) ?? (own.isEmpty ? fileExtension : own)
         return [name, original].lazy.compactMap { $0.flatMap { acceptedName($0, extension: known) } }.first ?? original
     }
 
+    private static func hasViewer(_ fileExtension: String) -> Bool {
+        FileType(forFilename: "a.\(fileExtension)") != nil
+    }
+
     /// Every name goes through here, so the vault accepts whatever this returns. `nil` when nothing is left of it.
-    private func acceptedName(_ name: String, extension known: String) -> String? {
+    /// Without `known` the name keeps what it has.
+    private func acceptedName(_ name: String, extension known: String?) -> String? {
         guard !name.unicodeScalars.contains(where: { $0 == "/" || $0 == "\0" }) else { return nil }
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let known = known ?? (name as NSString).pathExtension
         // Not `pathExtension`, which finds none in a name that is only an extension.
         let dot = name.lastIndex(of: ".")
         let own = dot.map { String(name[name.index(after: $0)...]) } ?? ""
-        let isAccepted = CatalogCipher.kind(forFilename: "a.\(own)") != nil
-        let isSameType = UTType(filenameExtension: own) == UTType(filenameExtension: known)
+        let isSameType =
+            own.lowercased() == known.lowercased()
+            || UTType(filenameExtension: own) == UTType(filenameExtension: known)
         // Only an extension is replaced, not a part of the name after a dot.
-        let base = if let dot, isAccepted || isSameType { name[..<dot] } else { name[...] }
+        let base = if let dot, isSameType || Self.hasViewer(own) { name[..<dot] } else { name[...] }
         guard base.contains(where: { $0 != "." && !$0.isWhitespace }) else { return nil }
 
-        let suffix = ".\(isAccepted && isSameType ? own : known)"
+        let keepsOwn = isSameType && (Self.hasViewer(own) || !Self.hasViewer(known))
+        let suffix = known.isEmpty ? "" : ".\(keepsOwn ? own : known)"
         // The limit of the vault is in bytes, but only whole characters are left out.
         var short = base.prefix(255)
-        while short.utf8.count + suffix.utf8.count > 255 { short.removeLast() }
+        while !short.isEmpty, short.utf8.count + suffix.utf8.count > 255 { short.removeLast() }
         return short.isEmpty ? nil : short + suffix
     }
 }
@@ -60,9 +69,6 @@ struct ScopedAccess: Sendable {
 
 /// A file from the share sheet.
 public struct ProvidedItem: SharedItem {
-    /// The types the vault accepts.
-    static let types: [UTType] = FileType.all.map(\.contentType)
-
     /// It may be used from any thread, but is not marked so.
     private nonisolated(unsafe) let provider: NSItemProvider
     /// The first one is the closest to the original.
@@ -74,32 +80,47 @@ public struct ProvidedItem: SharedItem {
     init(_ provider: NSItemProvider, access: ScopedAccess) {
         self.provider = provider
         self.access = access
-        type = provider.registeredContentTypes.first { type in Self.types.contains { type.conforms(to: $0) } }
+        type = Self.fileType(of: provider.registeredContentTypes)
+    }
+
+    /// The type to ask for, `nil` when it is not a file. The activation rule in the `Info.plist` of the extension says
+    /// the same.
+    ///
+    /// Apps register a link as a URL and a selected text as text in UTF-8, which is not the type of any file. A text in
+    /// another type can be a file.
+    static func fileType(of types: [UTType]) -> UTType? {
+        let hasFileURL = types.contains(.fileURL)
+        guard hasFileURL || !types.contains(.utf8PlainText) else { return nil }
+        let isLink = !hasFileURL && types.contains { $0.conforms(to: .url) }
+        let files = types.filter {
+            $0.conforms(to: .data) && !$0.conforms(to: .url) && !(isLink && $0.conforms(to: .text))
+        }
+        // A type without an extension is often one that only the other app understands.
+        return files.first { $0.preferredFilenameExtension != nil } ?? files.first ?? (hasFileURL ? .fileURL : nil)
     }
 
     public var name: String? { provider.suggestedName }
-    public var isSupported: Bool { type != nil }
-    public var fileExtension: String? {
-        guard let type else { return nil }
-        // A more general type has it when this one has none, as the text in UTF-8.
-        let found =
-            type.preferredFilenameExtension
-            ?? Self.types.first { type.conforms(to: $0) }?.preferredFilenameExtension
-        return found.flatMap { CatalogCipher.kind(forFilename: "a.\($0)") == nil ? nil : $0 }
-    }
+    public var isFile: Bool { type != nil }
+    public var fileExtension: String? { type?.preferredFilenameExtension }
 
     public func withFile(
         progress: @escaping @Sendable (Double?) -> Void, _ body: @escaping @Sendable (URL) async throws -> Void
     ) async throws {
-        guard let type else { throw StorageError.unsupportedType }
+        guard let type else { throw StorageError.notARegularFile }
         let delivery = Delivery(access: access, body)
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 guard delivery.begin(continuation) else { return }
-                // In place when the other app allows it. Otherwise the system makes a copy, which only it handles.
-                let loading = provider.loadInPlaceFileRepresentation(forTypeIdentifier: type.identifier) { url, _, _ in
-                    delivery.deliver(url)
-                }
+                let loading =
+                    if type == .fileURL {
+                        // The content of this type would be the address, not the file.
+                        provider.loadObject(ofClass: URL.self) { url, _ in delivery.deliver(url) }
+                    } else {
+                        // In place when the other app allows it. Otherwise the system makes a copy, which only it handles.
+                        provider.loadInPlaceFileRepresentation(forTypeIdentifier: type.identifier) { url, _, _ in
+                            delivery.deliver(url)
+                        }
+                    }
                 delivery.follow(loading, progress)
             }
         } onCancel: {

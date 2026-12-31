@@ -53,6 +53,15 @@ import Testing
         #expect(try state.vault.names(in: "staging").isEmpty)
     }
 
+    @Test(arguments: ["a.docx", "b.qqq", "Makefile"], [0, 2500])
+    func otherFileIsTakenOver(name: String, length: Int) async throws {
+        try await state.handOver(name, content.prefix(length))
+        let report = try await takeOver(try state.vault.open())
+        let entry = try #require(report.added.first)
+        #expect(entry.name == name && entry.kind == .other && report.problems.isEmpty)
+        #expect(try await state.vault.storedPlaintext(entry) == content.prefix(length))
+    }
+
     @Test func takenOverFileIsQueuedForUpload() async throws {
         let recordName = try await state.handOver("a.jpg", TestMedia.photo(width: 600, height: 300))
         let handedOver = try state.handoff.open(recordName)

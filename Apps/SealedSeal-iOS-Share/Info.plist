@@ -21,9 +21,9 @@
 		<string>$(PRODUCT_MODULE_NAME).ShareViewController</string>
 		<key>NSExtensionAttributes</key>
 		<dict>
-			<!-- At least one file of a type in FileType.all, where M4V is also an MPEG-4; the others are refused in the sheet. -->
+			<!-- At least one file. The same as ProvidedItem.fileType(of:), which says why; the others are refused in the sheet. -->
 			<key>NSExtensionActivationRule</key>
-			<string>SUBQUERY(extensionItems, $item, SUBQUERY($item.attachments, $file, ANY $file.registeredTypeIdentifiers UTI-CONFORMS-TO "public.jpeg" OR ANY $file.registeredTypeIdentifiers UTI-CONFORMS-TO "public.png" OR ANY $file.registeredTypeIdentifiers UTI-CONFORMS-TO "public.heic" OR ANY $file.registeredTypeIdentifiers UTI-CONFORMS-TO "public.heif" OR ANY $file.registeredTypeIdentifiers UTI-CONFORMS-TO "org.webmproject.webp" OR ANY $file.registeredTypeIdentifiers UTI-CONFORMS-TO "public.mpeg-4" OR ANY $file.registeredTypeIdentifiers UTI-CONFORMS-TO "com.apple.quicktime-movie" OR ANY $file.registeredTypeIdentifiers UTI-CONFORMS-TO "com.adobe.pdf" OR ANY $file.registeredTypeIdentifiers UTI-CONFORMS-TO "public.plain-text").@count &gt; 0).@count &gt; 0</string>
+			<string>SUBQUERY(extensionItems, $item, SUBQUERY($item.attachments, $file, ANY $file.registeredTypeIdentifiers UTI-EQUALS "public.file-url" OR (NOT ANY $file.registeredTypeIdentifiers UTI-EQUALS "public.utf8-plain-text" AND (SUBQUERY($file.registeredTypeIdentifiers, $type, $type UTI-CONFORMS-TO "public.data" AND NOT $type UTI-CONFORMS-TO "public.url" AND NOT $type UTI-CONFORMS-TO "public.text").@count &gt; 0 OR (ANY $file.registeredTypeIdentifiers UTI-CONFORMS-TO "public.text" AND NOT ANY $file.registeredTypeIdentifiers UTI-CONFORMS-TO "public.url")))).@count &gt; 0).@count &gt; 0</string>
 		</dict>
 	</dict>
 </dict>

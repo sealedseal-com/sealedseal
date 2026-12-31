@@ -84,6 +84,34 @@ import Testing
             await store.close()
         }
     }
+
+    /// The way of the share extension, which the system ends when it takes too much memory.
+    @Test func largeSharedFileUsesLittleMemory() async throws {
+        let directory = try TemporaryDirectory()
+        defer { withExtendedLifetime(directory) {} }
+        let path = directory.url.path
+        await #expect(processExitsWith: .success) { [path = path as String] in
+            let directory = URL(filePath: path)
+            let source = directory.appending(path: "Disk.qqq")
+            let length: Int64 = 400_000_000
+            let digest = try writeRandomFile(to: source, startingWith: Data(), length: length)
+            let vault = try VaultHeader.create(password: "password", kdf: quickKDF())
+            let container = directory.appending(path: "Handoff")
+            let writer = HandoffWriter(container: container, vaultID: vault.header.vaultID, vaultKey: vault.vaultKey)
+            let baseline = try memoryFootprint().current
+
+            try await writer.write(source)
+            #expect(try memoryFootprint().peak - baseline < 48 << 20)
+            writer.close()
+            let store = try VaultStore.create(
+                at: directory.appending(path: "Vault"), header: vault.header, vaultKey: vault.vaultKey,
+                configuration: configuration)
+            let entry = try #require(try await store.takeOverHandoff(from: container).added.first)
+            #expect(entry.kind == .other)
+            #expect(try await store.openContent(entry.id).digest(length: length) == digest)
+            await store.close()
+        }
+    }
     #endif
 
     @Test func largeCatalogOpens() async throws {

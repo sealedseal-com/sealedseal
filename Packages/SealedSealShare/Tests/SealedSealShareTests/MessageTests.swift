@@ -1,5 +1,4 @@
 import Foundation
-import SealedSealCore
 import Testing
 
 @testable import SealedSealShare
@@ -35,11 +34,5 @@ import Testing
         #expect(used == Set(catalog.strings.keys))
         let messages = ShareModel.StopReason.allCases.map(\.message) + FileProblem.allCases.map(\.message)
         #expect(messages.allSatisfy { catalog.strings[$0.key] != nil })
-
-        let unsupported = FileProblem.unsupportedType.message.key
-        let czech = try #require(catalog.strings[unsupported]?.localizations["cs"]?.stringUnit.value)
-        for type in FileType.all {
-            #expect([unsupported, czech].allSatisfy { $0.lowercased().contains(type.extensions[0]) })
-        }
     }
 }

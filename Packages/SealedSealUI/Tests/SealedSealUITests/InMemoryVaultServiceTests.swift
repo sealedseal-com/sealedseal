@@ -114,9 +114,8 @@ import Testing
         await vault.setFailure(.diskFull, for: .importFile)
         await #expect(throws: VaultError.diskFull) { try await vault.importFile(at: source, into: nil) { _ in } }
         #expect(try await vault.children(of: nil).count == 1)
-        let unsupported = directory.appending(path: "a.docx")
-        await #expect(throws: VaultError.unsupportedType) {
-            try await vault.importFile(at: unsupported, into: nil) { _ in }
+        await #expect(throws: VaultError.notARegularFile) {
+            try await vault.importFile(at: directory, into: nil) { _ in }
         }
     }
 

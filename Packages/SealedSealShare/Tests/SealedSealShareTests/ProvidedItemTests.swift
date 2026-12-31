@@ -101,10 +101,24 @@ import UniformTypeIdentifiers
         NameCase("IMG_1.hif", "tmp.heif", "heif", "IMG_1.hif"), NameCase("clip.m4v", "tmp", "m4v", "clip.m4v"),
         // Names the vault does not accept.
         NameCase("a/b", "a:b.pdf", "pdf", "a:b.pdf"), NameCase("a\0b.pdf", "tmp.pdf", "pdf", "tmp.pdf"),
-        // Not supported whatever it is called.
-        NameCase("a.zip", "a.zip", nil, "a.zip"), NameCase("a.txt", "a.zip", nil, "a.zip"),
     ])
     func savedNameIsFromSheet(test: NameCase) { expectSavedName(test) }
+
+    /// Files without a viewer keep whatever they are called.
+    @Test(arguments: [
+        NameCase("a.zip", "a.zip", "zip", "a.zip"), NameCase("a.txt", "a.zip", "zip", "a.zip"),
+        NameCase("Report", "tmp.docx", "docx", "Report.docx"), NameCase("Report", "tmp", "docx", "Report.docx"),
+        NameCase("Report.DOCX", "tmp.docx", "docx", "Report.DOCX"),
+        NameCase("backup.tar.gz", "tmp.gz", "gz", "backup.tar.gz"),
+        NameCase("notes.v2", "tmp.qqq", "qqq", "notes.v2.qqq"),
+        NameCase("a.QQQ", "tmp.qqq", "qqq", "a.QQQ"), NameCase("readme.md", "readme.md", "md", "readme.md"),
+        NameCase("Makefile", "Makefile", nil, "Makefile"), NameCase("Makefile", "tmp", nil, "Makefile"),
+        NameCase(".gitignore", "tmp", nil, ".gitignore"), NameCase("notes.v2", "tmp", nil, "notes.v2"),
+        NameCase(nil, "a.qqq", "qqq", "a.qqq"), NameCase("a/b", "c", nil, "c"),
+        NameCase(x(300), "tmp", nil, x(255)), NameCase("a." + x(300), "tmp", nil, "tmp"),
+        NameCase(x(300), "tmp.qqq", "qqq", x(251) + ".qqq"),
+    ])
+    func otherFileKeepsItsName(test: NameCase) { expectSavedName(test) }
 
     /// Nothing is left without the extension, or nothing was there at all.
     @Test(arguments: [
@@ -148,7 +162,7 @@ import UniformTypeIdentifiers
         struct Item: SharedItem {
             let name: String?
             let fileExtension: String?
-            let isSupported = true
+            let isFile = true
             func withFile(
                 progress: @escaping @Sendable (Double?) -> Void,
                 _ body: @escaping @Sendable (URL) async throws -> Void
@@ -158,10 +172,39 @@ import UniformTypeIdentifiers
         #expect(item.savedName(delivered: URL(filePath: "/tmp/\(test.delivered)")) == test.expected)
     }
 
-    @Test func extensionIsOfAcceptedType() {
-        let extensions = [UTType.jpeg, .heic, .mpeg4Movie, .quickTimeMovie, .pdf, .utf8PlainText, .pythonScript, .zip]
-            .map { ProvidedItem(provider($0) { _ in nil }).fileExtension }
-        #expect(extensions == ["jpeg", "heic", "mp4", "mov", "pdf", "txt", nil, nil])
+    @Test func extensionIsOfType() {
+        let extensions = [
+            UTType.jpeg, .heic, .mpeg4Movie, .quickTimeMovie, .pdf, .plainText, .pythonScript, .zip, .data,
+        ]
+        .map { ProvidedItem(provider($0) { _ in nil }).fileExtension }
+        #expect(extensions == ["jpeg", "heic", "mp4", "mov", "pdf", "txt", "py", "zip", nil])
+    }
+
+    /// The first type is the closest to the original, unless only the other app understands it.
+    @Test func originalIsPreferred() throws {
+        let raw = try #require(UTType(filenameExtension: "dng"))
+        #expect(ProvidedItem.fileType(of: [raw, .jpeg]) == raw)
+        #expect(ProvidedItem.fileType(of: [.gif, .jpeg]) == .gif)
+        #expect(ProvidedItem.fileType(of: [.heic, .jpeg]) == .heic)
+        #expect(ProvidedItem.fileType(of: [.data, .pdf]) == .pdf)
+        #expect(ProvidedItem.fileType(of: [.url, .jpeg]) == .jpeg)
+        #expect(ProvidedItem.fileType(of: [.fileURL, .zip]) == .zip)
+        #expect(ProvidedItem.fileType(of: [.fileURL, .url]) == .fileURL)
+    }
+
+    /// The file itself is read, not a file with its address.
+    @Test func fileGivenByAddressIsRead() async throws {
+        let source = try place.makeSource("Makefile", "content")
+        let provider = NSItemProvider()
+        provider.registerObject(source as NSURL, visibility: .all)
+        let item = ProvidedItem(provider)
+        let read = Box<(name: String, text: String)?>(nil)
+        try await item.withFile { _ in
+        } _: { url in
+            read.value = (item.savedName(delivered: url), try String(contentsOf: url, encoding: .utf8))
+        }
+        let (name, text) = try #require(read.value)
+        #expect(name == "Makefile" && text == "content")
     }
 
     @Test func errorOfReadingIsPassedOn() async throws {
@@ -243,7 +286,7 @@ import UniformTypeIdentifiers
     }
 
     /// As a screenshot, which often comes without a name.
-    @Test(arguments: ["png", "heif", "hif", "webp", "m4v"])
+    @Test(arguments: ["png", "heif", "hif", "webp", "m4v", "gif", "docx", "zip", "qqq"])
     func newerTypesAreDelivered(fileExtension: String) async throws {
         let type = try #require(UTType(filenameExtension: fileExtension))
         let source = try place.makeSource("A.\(fileExtension.uppercased())", "content")
@@ -251,30 +294,27 @@ import UniformTypeIdentifiers
             provider(type) {
                 $0(source, false, nil); return nil
             })
-        #expect(item.isSupported)
+        #expect(item.isFile)
         #expect(item.fileExtension == type.preferredFilenameExtension)
-        let read = Box<(kind: EntryKind?, text: String)?>(nil)
+        let read = Box<(kind: EntryKind, text: String)?>(nil)
         try await item.withFile { _ in
         } _: { url in
             let kind = CatalogCipher.kind(forFilename: item.savedName(delivered: url))
             read.value = (kind, try String(contentsOf: url, encoding: .utf8))
         }
         let (kind, text) = try #require(read.value)
-        #expect(kind == (fileExtension == "m4v" ? .video : .photo) && text == "content")
+        #expect(kind == FileType(forFilename: "a.\(fileExtension)")?.kind ?? .other && text == "content")
     }
 
-    @Test func onlySupportedTypesAreAskedFor() async throws {
-        for type in [UTType.jpeg, .heic, .mpeg4Movie, .quickTimeMovie, .pdf, .plainText] {
-            #expect(ProvidedItem(provider(type) { _ in nil }).isSupported)
-        }
-        for type in [UTType.zip, .gif, .rawImage, .folder, .url] {
+    @Test func onlyFilesAreAskedFor() async throws {
+        for type in [UTType.utf8PlainText, .folder, .url] {
             let item = ProvidedItem(
                 provider(type) { _ in
                     Issue.record("Asked for \(type)")
                     return nil
                 })
-            #expect(!item.isSupported)
-            await #expect(throws: StorageError.unsupportedType) {
+            #expect(!item.isFile)
+            await #expect(throws: StorageError.notARegularFile) {
                 try await item.withFile { _ in
                 } _: { _ in
                 }

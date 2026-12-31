@@ -16,7 +16,6 @@ public enum StorageError: Error, Equatable {
     case io(errno: Int32)
     case diskFull
 
-    case unsupportedType
     case notARegularFile
     case sourceUnreadable
     /// The source is only in the cloud and could not be downloaded.

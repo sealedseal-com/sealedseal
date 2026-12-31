@@ -67,7 +67,7 @@ import Testing
         let errors: [VaultError] =
             [
                 .vaultNotFound, .vaultAlreadyExists, .wrongPassword, .wrongRecoveryKey, .vaultDamaged, .newerVersion,
-                .locked, .diskFull, .unsupportedType, .notARegularFile, .sourceUnreadable, .sourceChanged,
+                .locked, .diskFull, .notARegularFile, .sourceUnreadable, .sourceChanged,
                 .itemNotFound,
                 .notAFolder, .invalidName, .wouldCreateCycle, .contentNotLocal, .contentDamaged(chunk: 1),
                 .invalidRange,

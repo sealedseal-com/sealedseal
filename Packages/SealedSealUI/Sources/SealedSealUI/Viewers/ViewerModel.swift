@@ -12,6 +12,8 @@ public final class ViewerModel {
         case pdf(PDFViewerModel)
         case text(String)
         case video(VideoPlayerModel)
+        /// The file is only stored; nothing of it was read.
+        case noPreview
         case failed(ViewerProblem)
         case closed
     }
@@ -112,6 +114,7 @@ public final class ViewerModel {
                     guard let self, number == self.loadNumber else { return }
                     self.fail(error)
                 })
+        case .success(.noPreview): content = .noPreview
         case .failure(let error): fail(error)
         }
         return true

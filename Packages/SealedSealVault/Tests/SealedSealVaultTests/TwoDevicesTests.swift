@@ -114,6 +114,28 @@ import Testing
         #expect(try await hash(of: video.id, on: mac) == video.hash)
     }
 
+    /// A file without a viewer: an unknown extension, none and an empty one.
+    @Test func otherFilesLiveOnBothDevices() async throws {
+        let mac = try await makeMac()
+        var files: [(id: FileID, hash: SHA256Digest)] = []
+        for (name, length) in [("disk.qqq", 9 << 20), ("Makefile", 100), ("empty.zip", 0)] {
+            files.append(try await importFile(name, length: length, on: mac))
+        }
+        await mac.sync()
+        let phone = try await makePhone()
+        #expect(try await tree(phone) == tree(mac))
+        for file in files {
+            #expect(try await phone.service.item(file.id).kind == .other)
+            #expect(try await phone.service.thumbnail(of: file.id) == nil)
+            #expect(try await hash(of: file.id, on: phone) == file.hash)
+        }
+        try await phone.service.setMode(.alwaysOffline, of: files[0].id)
+        try await phone.service.moveToTrash(files[1].id)
+        for device in [phone, mac] { await device.sync() }
+        #expect(try await phone.service.status(of: files[0].id).state == .onDevice)
+        #expect(try await mac.service.trash().map(\.id) == [files[1].id])
+    }
+
     private func makePhoto(on device: TestDevice) throws -> URL {
         let context = try #require(
             CGContext(

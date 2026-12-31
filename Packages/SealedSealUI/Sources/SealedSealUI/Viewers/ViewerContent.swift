@@ -54,6 +54,7 @@ enum DecodedContent: @unchecked Sendable {
     case text(String)
     /// Decrypted only during playback.
     case video(any ContentReader)
+    case noPreview
 
     /// Everything except a video is in memory at once, so a file that would exhaust it is refused.
     static let maximumSize: Int64 = 1 << 30
@@ -70,6 +71,8 @@ enum DecodedContent: @unchecked Sendable {
     }
 
     static func load(_ entry: CatalogEntry, from service: any VaultService) async throws -> DecodedContent {
+        // Never read, and so never downloaded either.
+        if entry.kind == .other { return .noPreview }
         let reader = try await service.openContent(entry.id)
         switch entry.kind {
         case .photo: return .photo(try PhotoDecoder.photo(await reader.readAll(limit: maximumSize)))
@@ -82,7 +85,7 @@ enum DecodedContent: @unchecked Sendable {
             return .pdf(document)
         case .text: return .text(TextDecoder.decode(try await reader.readAll(limit: maximumTextSize)))
         case .video: return .video(reader)
-        case .folder: throw VaultError.itemNotFound
+        case .other, .folder: throw VaultError.itemNotFound
         }
     }
 }

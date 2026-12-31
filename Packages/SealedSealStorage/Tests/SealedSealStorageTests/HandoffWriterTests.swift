@@ -247,8 +247,8 @@ struct TestHandoff {
     @Test func oneBadFileDoesNotStopOthers() async throws {
         let writer = handoff.writer()
         try await writer.write(try handoff.makeSource("a.txt", content))
-        await #expect(throws: StorageError.unsupportedType) {
-            try await writer.write(try handoff.makeSource("b.zip", content))
+        await #expect(throws: StorageError.notARegularFile) {
+            try await writer.write(handoff.container.deletingLastPathComponent())
         }
         await #expect(throws: StorageError.sourceUnreadable) {
             try await writer.write(handoff.container.appending(path: "missing.txt"))
