@@ -10,7 +10,7 @@ public protocol SyncTarget: Sendable {
     /// Ends the transfers, not the cycles. A chunk iCloud has not confirmed is sent again later.
     func pauseTransfers() async
 
-    /// The next cycle starts the transfers again.
+    /// To be called at each return to the app. The transfers go on at once, without waiting for a cycle.
     func resumeTransfers() async
 }
 
@@ -24,12 +24,20 @@ extension SyncEngine: SyncTarget {
 
     public func pauseTransfers() {
         isPaused = true
+        publisher.update { $0.wasInterrupted = $0.waitingBytes > 0 }
         cancelUploads()
         // Somebody waits for the requested chunks.
         if downloadState.waitingRequests == 0 { cancelDownloads(because: CancellationError()) }
     }
 
-    public func resumeTransfers() { isPaused = false }
+    public func resumeTransfers() {
+        isPaused = false
+        publisher.didReturn()
+        retry.tryNow()
+        guard mayTransfer, !hasLeft else { return }
+        startUploads()
+        startDownloads()
+    }
 
     /// The user did something that may move a lot of content, such as an import. What waits is counted now and not after
     /// the next cycle, because the user may leave the app before it ends, or be offline.

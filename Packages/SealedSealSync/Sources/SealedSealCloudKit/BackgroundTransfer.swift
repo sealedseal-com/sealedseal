@@ -79,7 +79,7 @@ public final class BackgroundTransfer {
     private static func result(of state: SyncState) -> Bool? {
         switch state.pause {
         // A full device stops only downloads.
-        case nil, .offline, .busy, .deviceFull: break
+        case nil, .offline, .stalled, .busy, .deviceFull: break
         default: return false
         }
         guard state.waitingBytes == 0, state.phase == .idle else { return nil }
@@ -91,10 +91,14 @@ public final class BackgroundTransfer {
     private func expire() {
         guard progress != nil else { return }
         progress = nil
-        let isActive = isActive()
+        let wasActive = isActive()
         Task {
             // Nothing may run after the end of the task. While the user is in the app, the transfer needs no task.
-            if !isActive { await target.pauseTransfers() }
+            if !wasActive {
+                await target.pauseTransfers()
+                // The user may have returned meanwhile, and `resumeTransfers` may have come before the pause.
+                if isActive() { await target.resumeTransfers() }
+            }
             task.finish(isComplete: false)
         }
     }

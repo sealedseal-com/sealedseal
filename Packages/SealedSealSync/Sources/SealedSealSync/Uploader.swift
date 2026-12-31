@@ -93,9 +93,10 @@ extension SyncEngine {
         do {
             let suspensions = try await currentSuspensions()
             let file = try await store.uploadFile(index, of: id)
-            try await request {
+            try await transfer(.up, of: id) { progress in
                 try await cloud.saveChunk(file, name: Self.chunkName(index, of: id)) {
                     publisher.setProgress($0, of: index, in: id)
+                    progress($0)
                 }
             }
             try await store.confirmChunk(index, of: id, ifSuspensionsAre: suspensions)

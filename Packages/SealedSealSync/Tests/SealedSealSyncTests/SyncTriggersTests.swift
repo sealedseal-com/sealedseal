@@ -8,61 +8,7 @@ import Testing
 @testable import SealedSealCloudKit
 @testable import SealedSealSync
 
-/// Time that passes only when the test says so.
-private final class ManualTime: Sendable {
-    private struct Wait {
-        let end: Double
-        let continuation: CheckedContinuation<Void, any Error>
-    }
-
-    private struct Content {
-        var now = 0.0
-        var waits: [UUID: Wait] = [:]
-        var cancelled: Set<UUID> = []
-    }
-
-    private let content = Mutex(Content())
-
-    /// Seconds from now to the end of each wait.
-    var waits: [Double] { content.withLock { content in content.waits.values.map { $0.end - content.now }.sorted() } }
-
-    func sleep(_ seconds: Double) async throws {
-        let id = UUID()
-        try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                let isCancelled = content.withLock {
-                    if $0.cancelled.contains(id) { return true }
-                    $0.waits[id] = Wait(end: $0.now + seconds, continuation: continuation)
-                    return false
-                }
-                if isCancelled { continuation.resume(throwing: CancellationError()) }
-            }
-        } onCancel: {
-            let wait = content.withLock {
-                $0.cancelled.insert(id)
-                return $0.waits.removeValue(forKey: id)
-            }
-            wait?.continuation.resume(throwing: CancellationError())
-        }
-    }
-
-    func advance(by seconds: Double) {
-        let ended = content.withLock { content in
-            content.now += seconds
-            let ended = content.waits.filter { $0.value.end <= content.now }
-            for id in ended.keys { content.waits[id] = nil }
-            return ended.values
-        }
-        for wait in ended { wait.continuation.resume() }
-    }
-
-    /// Until exactly these waits are left.
-    func waitUntil(_ expected: [Double]) async {
-        while waits != expected { await Task.yield() }
-    }
-}
-
-@MainActor private final class FakeTransferTask: TransferTask {
+@MainActor final class FakeTransferTask: TransferTask {
     var isAccepted = true
     private(set) var shown: [TransferProgress] = []
     /// Of the tasks that ended.
@@ -196,7 +142,7 @@ private actor FakeTarget: SyncTarget {
         await cloud.setBeforeCall { _ in for await _ in gate.stream {} }
         let triggers = SyncTriggers(target: engine) { [time] in try await time.sleep($0) }
         let result = Task { await triggers.notificationArrived() }
-        await time.waitUntil([SyncTriggers.notificationLimit])
+        await time.waitUntil([Watchdog.step, SyncTriggers.notificationLimit])
         time.advance(by: SyncTriggers.notificationLimit)
         #expect(await !result.value)
         gate.continuation.finish()

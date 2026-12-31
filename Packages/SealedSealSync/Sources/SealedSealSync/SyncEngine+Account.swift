@@ -48,6 +48,7 @@ extension SyncEngine {
     /// adds what it has.
     private func adopt(_ found: [CloudZone: Data], insteadOf lost: [CloudZone]) async throws -> Bool {
         let cloud = cloud
+        mayTransfer = false
         cancelUploads()
         cancelDownloads(because: CloudError.zoneMissing)
         // What they still confirm belongs to the old zones.

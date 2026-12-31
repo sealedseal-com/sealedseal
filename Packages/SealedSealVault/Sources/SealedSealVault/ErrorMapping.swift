@@ -64,7 +64,7 @@ extension VaultError {
 
     private static func mapped(_ error: CloudError) -> VaultError {
         switch error {
-        case .offline, .throttled: .cloudUnavailable
+        case .offline, .stalled, .throttled: .cloudUnavailable
         case .notSignedIn: .noCloudAccount
         default: .cloud(code: error.code)
         }

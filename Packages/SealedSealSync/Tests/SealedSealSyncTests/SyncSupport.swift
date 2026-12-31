@@ -36,6 +36,60 @@ final class TestClock: Sendable {
     var stopsVault: Bool { hold.withLock { $0.stopsVault } }
 }
 
+/// Time that passes only when the test says so.
+final class ManualTime: Sendable {
+    private struct Wait {
+        let end: Double
+        let continuation: CheckedContinuation<Void, any Error>
+    }
+
+    private struct Content {
+        var now = 0.0
+        var waits: [UUID: Wait] = [:]
+        var cancelled: Set<UUID> = []
+    }
+
+    private let content = Mutex(Content())
+
+    /// Seconds from now to the end of each wait.
+    var waits: [Double] { content.withLock { content in content.waits.values.map { $0.end - content.now }.sorted() } }
+
+    func sleep(_ seconds: Double) async throws {
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let isCancelled = content.withLock {
+                    if $0.cancelled.contains(id) { return true }
+                    $0.waits[id] = Wait(end: $0.now + seconds, continuation: continuation)
+                    return false
+                }
+                if isCancelled { continuation.resume(throwing: CancellationError()) }
+            }
+        } onCancel: {
+            let wait = content.withLock {
+                $0.cancelled.insert(id)
+                return $0.waits.removeValue(forKey: id)
+            }
+            wait?.continuation.resume(throwing: CancellationError())
+        }
+    }
+
+    func advance(by seconds: Double) {
+        let ended = content.withLock { content in
+            content.now += seconds
+            let ended = content.waits.filter { $0.value.end <= content.now }
+            for id in ended.keys { content.waits[id] = nil }
+            return ended.values
+        }
+        for wait in ended { wait.continuation.resume() }
+    }
+
+    /// Until exactly these waits are left.
+    func waitUntil(_ expected: [Double]) async {
+        while waits != expected { await Task.yield() }
+    }
+}
+
 /// The temporary directory with the vault of each device, all with the same key.
 final class TestVaults: Sendable {
     static let chunkSize = 1024
@@ -98,7 +152,8 @@ struct Device: Sendable {
         _ name: String, _ vaults: TestVaults, _ cloud: FakeCloud,
         configuration: SyncConfiguration = SyncConfiguration(),
         failsOnce: Bool = false, clock: TestClock = TestClock(), vaultClock: TestClock? = nil,
-        retry: RetryPolicy? = nil, freeBytes: (@Sendable () -> Int64?)? = nil
+        retry: RetryPolicy? = nil, time: ManualTime? = nil,
+        freeBytes: (@Sendable () -> Int64?)? = nil
     ) async throws {
         self.name = name
         vault = try vaults.open(name, clock: vaultClock)
@@ -110,9 +165,11 @@ struct Device: Sendable {
                 if failsOnce { throw CancellationError() }
                 await Task.yield()
             })
+        var sleep: (@Sendable (Double) async throws -> Void)?
+        if let time { sleep = { try await time.sleep($0) } }
         engine = SyncEngine(
             store: store, cloud: self.cloud, configuration: configuration, retry: retry, now: { clock.now },
-            freeBytes: freeBytes)
+            sleep: sleep, freeBytes: freeBytes)
         await engine.attach(vault)
     }
 

@@ -28,6 +28,8 @@ public struct SyncState: Sendable, Equatable {
     /// Why changes wait. Nothing is lost meanwhile.
     public enum Pause: Sendable {
         case offline
+        /// Nothing has moved for a while although there is no error. The transfers are repeated.
+        case stalled
         /// iCloud has been asking to wait for more than a minute.
         case busy
         /// Only uploads are paused.
@@ -60,6 +62,10 @@ public struct SyncState: Sendable, Equatable {
 
     public var phase = Phase.off
     public var pause: Pause?
+    /// With `.busy`, when the next attempt comes.
+    public var retryAt: Date?
+    /// The system ended the upload while the app was in the background. It goes on after the return.
+    public var wasInterrupted = false
     /// What went wrong in the last cycle and is tried again in the next one.
     public var failure: VaultError?
     public var keyNotice: KeyNotice?
@@ -74,6 +80,8 @@ public struct SyncState: Sendable, Equatable {
     public var progress: [FileID: Int] = [:]
     /// Files being downloaded to be kept on this device, in percent.
     public var downloadProgress: [FileID: Int] = [:]
+    /// Files whose transfer has moved in the last half a minute. The others stand.
+    public var moving: Set<FileID> = []
     /// Grows whenever another device changed the catalog, so that the interface reads it again.
     public var catalogVersion = 0
     /// Grows whenever thumbnails arrived, which is after the items they belong to.

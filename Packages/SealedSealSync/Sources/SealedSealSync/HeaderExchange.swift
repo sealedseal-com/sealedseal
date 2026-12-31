@@ -98,7 +98,7 @@ extension SyncEngine {
     }
 
     private func ask<Value: Sendable>(
-        _ repeats: Bool, _ operation: @Sendable () async throws -> Value
+        _ repeats: Bool, _ operation: @escaping @Sendable () async throws -> Value
     ) async throws -> Value {
         repeats ? try await request(operation) : try await operation()
     }

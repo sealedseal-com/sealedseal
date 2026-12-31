@@ -2,9 +2,10 @@ import Foundation
 import SealedSealCore
 import SealedSealFakeCloud
 import SealedSealStorage
-import SealedSealSync
 import Synchronization
 import Testing
+
+@testable import SealedSealSync
 
 struct SyncEngineTests {
     private let vaults: TestVaults
@@ -302,7 +303,7 @@ struct SyncEngineTests {
         let engine = SyncEngine(
             store: store, cloud: await cloud.device(),
             sleep: { seconds in
-                waits.withLock { $0.append(seconds) }
+                if seconds != Watchdog.step { waits.withLock { $0.append(seconds) } }
                 if seconds == 2 { for await _ in gate.stream { return } }
                 try await Task.sleep(for: .seconds(seconds))
             })

@@ -3,7 +3,8 @@ import SealedSealStorage
 
 /// The private database of the user in iCloud, as storage for sealed records.
 ///
-/// Implementations throw `CloudError`, or `CancellationError` when the task was cancelled. An error does not mean that
+/// Implementations throw `CloudError`, or `CancellationError` when the task was cancelled, and then they must end soon,
+/// because the sync waits for them. An error does not mean that
 /// the server did nothing: the response may have been lost after it stored the data.
 public protocol CloudDatabase: Sendable {
     /// Identifies the account of the user. Never logged.
@@ -88,6 +89,8 @@ public enum SavePolicy: Sendable {
 /// Errors sorted by what the sync does about them. They carry only codes and sealed data.
 public enum CloudError: Error, Equatable {
     case offline
+    /// The request did not move for so long that it was given up. Only `SyncEngine` throws it.
+    case stalled
     /// The server asks to wait, possibly for the given number of seconds.
     case throttled(after: Double?)
     /// The iCloud storage of the user is full.

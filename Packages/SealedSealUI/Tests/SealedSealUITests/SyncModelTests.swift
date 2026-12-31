@@ -42,7 +42,8 @@ import Testing
         #expect(VaultSyncStatus(state { $0.loadedItems = 3 }) == .loadingCatalog(items: 3))
         #expect(VaultSyncStatus(state { $0.failure = .cloud(code: 1) }) == .failed(.cloud(code: 1)))
         let pauses: [(SyncState.Pause, VaultSyncStatus)] = [
-            (.offline, .offline), (.busy, .busy), (.storageFull, .storageFull), (.deviceFull, .deviceFull),
+            (.offline, .offline), (.stalled, .stalled), (.busy, .busy()), (.storageFull, .storageFull),
+            (.deviceFull, .deviceFull),
             (.noAccount, .signedOut),
             (.otherAccount, .otherAccount), (.otherVault, .otherVault), (.removedFromCloud, .removedFromCloud),
         ]
@@ -50,6 +51,22 @@ import Testing
             let paused = state { ($0.pause, $0.waitingBytes, $0.failure) = (pause, 5, .cloud(code: 1)) }
             #expect(VaultSyncStatus(paused) == status)
         }
+    }
+
+    /// A percentage that does not move is not enough.
+    @Test func statusSaysWhyTransfersStand() throws {
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        let busy = try #require(VaultSyncStatus(state { ($0.pause, $0.retryAt) = (.busy, date) }))
+        #expect(busy == .busy(until: date))
+        let time = date.formatted(.dateTime.hour().minute())
+        #expect(String(localized: busy.title).contains(time))
+        #expect(try String(localized: #require(busy.explanation)).contains(time))
+        #expect(VaultSyncStatus.stalled.explanation != nil)
+
+        let resumed = VaultSyncStatus(state { ($0.waitingBytes, $0.wasInterrupted) = (5, true) })
+        #expect(resumed == .uploading(bytes: 5, wasInterrupted: true))
+        #expect(resumed?.explanation != nil)
+        #expect(VaultSyncStatus.uploading(bytes: 5).explanation == nil)
     }
 
     @Test func fullStorageIsShownUntilResolved() async throws {

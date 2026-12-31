@@ -38,6 +38,7 @@ public actor FakeCloud {
     private var accounts: [String: FakeAccount] = [:]
     private var failures: [Int: Failure] = [:]
     private var beforeCall: (@Sendable (Call) async -> Void)?
+    private var duringTransfer: (@Sendable (Call, @Sendable (Double) -> Void) async throws -> Void)?
     private var afterCall: (@Sendable (Call) async -> Void)?
     private var limits = Limits()
     private let staging = StagingArea()
@@ -67,6 +68,11 @@ public actor FakeCloud {
 
     /// Runs before each call takes effect. It can hold the call, look at the records or make other calls.
     public func setBeforeCall(_ action: (@Sendable (Call) async -> Void)?) { beforeCall = action }
+
+    /// Runs while a chunk is on its way, before the server has all of it. It can report progress and stop in the middle.
+    public func setDuringTransfer(_ action: (@Sendable (Call, @Sendable (Double) -> Void) async throws -> Void)?) {
+        duringTransfer = action
+    }
 
     /// Runs after a successful call, before the device gets the response. A cancellation does not lose it any more.
     public func setAfterCall(_ action: (@Sendable (Call) async -> Void)?) { afterCall = action }
@@ -114,12 +120,14 @@ public actor FakeCloud {
 
     private func perform<Value>(
         _ operation: Call.Operation, by device: FakeDevice, zone: CloudZone? = nil, names: [String] = [],
+        progress: (@Sendable (Double) -> Void)? = nil,
         _ work: (inout FakeAccount, _ refused: (name: String, error: CloudError)?) throws -> Value
     ) async throws -> Value {
         try Task.checkCancellation()
         let call = Call(number: calls.count + 1, operation: operation, zone: zone, names: names)
         calls.append(call)
         await beforeCall?(call)
+        if let progress { try await duringTransfer?(call, progress) }
         try Task.checkCancellation()
 
         let failure = failures.removeValue(forKey: call.number)
@@ -194,11 +202,11 @@ public actor FakeCloud {
     }
 
     func saveChunk(
-        _ file: URL, name: String, progress: @Sendable (Double) -> Void, for device: FakeDevice
+        _ file: URL, name: String, progress: @escaping @Sendable (Double) -> Void, for device: FakeDevice
     ) async throws {
         // Read before the call can be held, as if the data were already on their way.
         let content = try? Data(contentsOf: file)
-        try await perform(.saveChunk, by: device, zone: .chunks, names: [name]) { account, _ in
+        try await perform(.saveChunk, by: device, zone: .chunks, names: [name], progress: progress) { account, _ in
             guard let sealed = content else { throw CloudError.fileNotFound }
             progress(0.5)
             _ = try account.store([CloudRecord(name: name, sealed: sealed)], in: .chunks, version: &version)
@@ -207,9 +215,9 @@ public actor FakeCloud {
     }
 
     func loadChunk(
-        _ name: String, progress: @Sendable (Double) -> Void, for device: FakeDevice
+        _ name: String, progress: @escaping @Sendable (Double) -> Void, for device: FakeDevice
     ) async throws -> URL {
-        try await perform(.loadChunk, by: device, zone: .chunks, names: [name]) { account, _ in
+        try await perform(.loadChunk, by: device, zone: .chunks, names: [name], progress: progress) { account, _ in
             guard let chunk = try account.existingZone(.chunks).records[name] else { throw CloudError.notFound }
             progress(0.5)
             let file = try staging.store(chunk.sealed)

@@ -133,6 +133,66 @@
         }
       }
     },
+    "iCloud asks the app to wait until %@. It goes on by itself, nothing is lost." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud žádá aplikaci, aby počkala do %@. Pokračovat se bude samo, o nic nepřijdete."
+          }
+        }
+      }
+    },
+    "iCloud asks the app to wait. It goes on by itself, nothing is lost." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud žádá aplikaci, aby počkala. Pokračovat se bude samo, o nic nepřijdete."
+          }
+        }
+      }
+    },
+    "iCloud is busy until %@" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud je přetížený do %@"
+          }
+        }
+      }
+    },
+    "Nothing is moving, trying again" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nic se nehýbe, zkouší se to znovu"
+          }
+        }
+      }
+    },
+    "The system interrupted the upload in the background. It goes on now, %@ left." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Systém přerušil nahrávání na pozadí. Teď pokračuje, zbývá %@."
+          }
+        }
+      }
+    },
+    "Transfers have not moved for a while. The app repeats them by itself, nothing is lost." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Přenosy se chvíli nehýbou. Aplikace je sama opakuje, o nic nepřijdete."
+          }
+        }
+      }
+    },
     "When this is off and automatic items exceed %@, those used longest ago stay only in iCloud." : {
       "localizations" : {
         "cs" : {

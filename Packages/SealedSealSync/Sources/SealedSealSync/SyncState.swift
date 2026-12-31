@@ -10,6 +10,8 @@ public struct SyncState: Sendable, Equatable {
     /// Why changes wait. Nothing is lost meanwhile.
     public enum Pause: Sendable {
         case offline
+        /// Nothing has moved for a while although there is no error. The transfers are repeated.
+        case stalled
         /// iCloud has been asking to wait for more than a minute.
         case busy
         /// Only uploads are paused.
@@ -34,6 +36,10 @@ public struct SyncState: Sendable, Equatable {
 
     public internal(set) var phase = Phase.idle
     public internal(set) var pause: Pause?
+    /// With `.busy`, when the next attempt comes.
+    public internal(set) var retryAt: Date?
+    /// The system ended the transfers in the background. Until everything is sent.
+    public internal(set) var wasInterrupted = false
     /// What went wrong in the last cycle and waits for the next one.
     public internal(set) var failure: Failure?
     /// How many items have arrived, until a vault that was joined has its whole catalog.
@@ -52,6 +58,9 @@ public struct SyncState: Sendable, Equatable {
     /// Files being downloaded to be kept on this device, in percent up to 99. What readers ask for is not here.
     public internal(set) var downloadProgress: [FileID: Int] = [:]
 
+    /// Files whose transfer, in either direction, has moved in the last half a minute. The others stand.
+    public internal(set) var moving: Set<FileID> = []
+
     /// Grows with every chunk stored on this device. The percentages do not tell it: a chunk may be less than one percent,
     /// a small file may come and go between two looks, and what readers ask for is not there.
     public internal(set) var contentVersion = 0
@@ -62,6 +71,8 @@ public struct SyncState: Sendable, Equatable {
 
     public init() {}
 }
+
+enum TransferDirection { case up, down }
 
 /// Keeps the state and hands it to those who watch it. Requests report to it from any thread.
 final class StatePublisher: Sendable {
@@ -84,18 +95,45 @@ final class StatePublisher: Sendable {
         var runningBytes: Double { running.reduce(0) { $0 + Double(sizes[$1.key]) * $1.value } }
     }
 
+    private struct Wait {
+        var reason: SyncState.Pause
+        var until: Date?
+    }
+
+    /// Whether the chunks in one direction move.
+    private struct Motion {
+        /// How many chunks of each file are on their way.
+        var running: [FileID: Int] = [:]
+        var moves = 0
+        var movedAt: [FileID: Date] = [:]
+        var stands = false
+    }
+
     private struct Content {
         var state = SyncState()
-        var waitsFor: SyncState.Pause?
+        /// Of each request that waits before it is repeated.
+        var waits: [UUID: Wait] = [:]
+        var motions: [TransferDirection: Motion] = [:]
+        var returns = 0
         var stop: SyncState.Pause?
         var isStorageFull = false
         var isDeviceFull = false
         var uploads: [FileID: Transfer] = [:]
         var downloads: [FileID: Transfer] = [:]
         var watchers: [UUID: AsyncStream<SyncState>.Continuation] = [:]
+
+        /// A busy server matters only when nothing moves.
+        var wait: SyncState.Pause? {
+            let reasons = waits.values.map(\.reason)
+            if reasons.contains(.offline) { return .offline }
+            if reasons.contains(.busy), state.moving.isEmpty { return .busy }
+            return reasons.contains(.stalled) || motions.values.contains(where: \.stands) ? .stalled : nil
+        }
     }
 
     private static let patience = 60.0
+    /// Seconds after which a transfer without progress stands.
+    static let motionLimit = 30.0
     private let content = Mutex(Content())
 
     deinit {
@@ -124,7 +162,10 @@ final class StatePublisher: Sendable {
             change(&$0)
             $0.state.sentBytes = Int64($0.uploads.values.reduce(0) { $0 + $1.runningBytes })
             let full: SyncState.Pause? = $0.isStorageFull ? .storageFull : $0.isDeviceFull ? .deviceFull : nil
-            $0.state.pause = $0.stop ?? $0.waitsFor ?? full
+            $0.state.moving = $0.motions.values.reduce(into: []) { $0.formUnion($1.movedAt.keys) }
+            $0.state.pause = $0.stop ?? $0.wait ?? full
+            $0.state.retryAt = $0.state.pause == .busy ? $0.waits.values.compactMap(\.until).min() : nil
+            if $0.state.waitingBytes == 0 { $0.state.wasInterrupted = false }
             guard $0.state != before else { return }
             for watcher in $0.watchers.values { watcher.yield($0.state) }
         }
@@ -141,18 +182,68 @@ final class StatePublisher: Sendable {
 
     func setStorageFull(_ isFull: Bool) { publish { $0.isStorageFull = isFull } }
 
-    /// `seconds` is how long this request has been waiting.
-    func setWaiting(because error: CloudError, for seconds: Double) {
+    /// `seconds` is how long this request has been waiting, with this wait that ends at `date`.
+    func setWaiting(_ key: UUID, because error: CloudError, for seconds: Double, until date: Date) {
         publish {
             switch error {
-            case .offline: $0.waitsFor = .offline
-            case .throttled where seconds >= Self.patience: $0.waitsFor = .busy
+            case .offline: $0.waits[key] = Wait(reason: .offline)
+            case .stalled: $0.waits[key] = Wait(reason: .stalled)
+            case .throttled where seconds >= Self.patience: $0.waits[key] = Wait(reason: .busy, until: date)
             default: break
             }
         }
     }
 
-    func endWaiting() { publish { $0.waitsFor = nil } }
+    /// The next attempt begins. The reason stays until it turns out better.
+    func waitEnded(_ key: UUID) { publish { $0.waits[key]?.until = nil } }
+
+    func endWaiting(_ key: UUID) { publish { $0.waits[key] = nil } }
+
+    // MARK: Motion
+
+    /// How many times the user has returned to the app.
+    var returns: Int { content.withLock { $0.returns } }
+
+    func didReturn() { content.withLock { $0.returns += 1 } }
+
+    /// Grows with every progress of any chunk in this direction.
+    func moves(_ direction: TransferDirection) -> Int { content.withLock { $0.motions[direction]?.moves ?? 0 } }
+
+    func chunkBegins(_ direction: TransferDirection, _ id: FileID) {
+        changeMotion(direction) { $0.running[id, default: 0] += 1 }
+    }
+
+    func chunkEnds(_ direction: TransferDirection, _ id: FileID) {
+        changeMotion(direction) {
+            $0.running[id] = $0.running[id].flatMap { $0 > 1 ? $0 - 1 : nil }
+            if $0.running[id] == nil { $0.movedAt[id] = nil }
+            if $0.running.isEmpty { $0.stands = false }
+        }
+    }
+
+    func moved(_ direction: TransferDirection, _ id: FileID, at date: Date) {
+        publish {
+            var motion = $0.motions[direction, default: Motion()]
+            motion.moves += 1
+            motion.stands = false
+            if motion.running[id] != nil { motion.movedAt[id] = date }
+            $0.motions[direction] = motion
+            // Whatever they waited for is over.
+            $0.waits = $0.waits.filter { $0.value.reason == .busy }
+        }
+    }
+
+    /// `quiet` is how many seconds nothing in this direction has moved.
+    func checkMotion(_ direction: TransferDirection, quiet: Double, at date: Date) {
+        changeMotion(direction) {
+            $0.movedAt = $0.movedAt.filter { date.timeIntervalSince($0.value) < Self.motionLimit }
+            if quiet >= Self.motionLimit { $0.stands = true }
+        }
+    }
+
+    private func changeMotion(_ direction: TransferDirection, _ change: (inout Motion) -> Void) {
+        publish { change(&$0.motions[direction, default: Motion()]) }
+    }
 
     // MARK: Transfers
 

@@ -33,6 +33,8 @@ One cycle runs at a time. It starts after an unlock, when the app becomes active
 4. **Send.** The header, entries and thumbnails, then the entries of files whose content is complete, then deletions.
 5. **Transfers.** Chunks are uploaded and downloaded next to the cycles, six and three at once. What somebody is watching goes first.
 
+After a return to the app the transfers go on at once, without waiting for the cycle, once a cycle has checked the account and the zones since they were last stopped. The answers count only under the conditions below.
+
 A locked vault has no key. It can still send and receive sealed data, but it merges nothing and sends no new entries until the unlock.
 
 While the first catalog of a joined vault is loading, each page can be browsed as soon as it arrives. Content is downloaded only when it is opened or kept on the device; a Mac keeps everything unless this is turned off.
@@ -94,12 +96,26 @@ The trash is emptied after 30 days by the first device that is unlocked and onli
 | Situation | What happens |
 | --- | --- |
 | No connection | Requests are repeated after 1 to 15 seconds, without a limit, and at once when the network returns |
-| iCloud is busy | The same, at least as long as iCloud asks |
+| iCloud is busy | The same, at least as long as iCloud asks. After a minute of waiting the app says so and until when |
+| A chunk does not move | After 30 seconds the app says that nothing is moving. After 120 seconds the chunk is cancelled and transferred again, see below |
+| Another request gets no answer | It is cancelled after 300 seconds and repeated |
 | The storage of iCloud is full | Uploads stop, everything stays on the device. Downloads and deletions go on. It is tried again after an hour, or at once when the user asks |
 | The device is full | Downloads stop, uploads go on |
 | The app ends at any moment | The next start goes on from what was confirmed; at most the chunks on their way are sent again |
 | A damaged header in iCloud | A device with the vault keeps its own and says so; a change of the password repairs iCloud. A new device cannot join until then |
 | A chunk is missing or damaged in iCloud | It is tried once more, then the file is shown as damaged |
+
+### Transfers that stand still
+
+Nothing promises that a request that was running while the app was suspended ever gets an answer. So the sync does not rely on it:
+
+- **A limit for standing still, not for the whole transfer.** A chunk is given up when no chunk in the same direction has made any progress for 120 seconds. That is more than the 60 seconds after which CloudKit itself should report a dead connection, so that its reason comes first. One that stands while others move may only be waiting for its turn, so it gets five times longer.
+- **A slow line is not cut.** Any progress starts the time again. It is not documented how finely CloudKit reports it, so each further attempt at the same chunk gets twice as long, up to an hour.
+- **A suspension does not count.** The time is counted in steps of 5 seconds, and a suspension of the app is one step at most. A chunk that does not move within 30 seconds after a return to the app is transferred again.
+- **Cancelled means ended.** When CloudKit does not end a cancelled operation in 10 seconds, the sync stops waiting for it. A late answer is ignored.
+- **Requests are not discretionary.** All of them ask for the quality of service `userInitiated`. With `utility` the system treats them as discretionary while the app is not in use and pauses them in Low Power Mode ([Energy Efficiency Guide](https://developer.apple.com/library/archive/documentation/Performance/Conceptual/EnergyGuide-iOS/PrioritizeWorkWithQoS.html)), and it ends a background task that makes no progress.
+
+A confirmed chunk is never sent again for these reasons, and a chunk that was given up is not confirmed. `SyncState.moving` has the files whose transfer has moved in the last 30 seconds.
 
 ## Password and recovery key
 
@@ -122,6 +138,7 @@ When the account changes in the middle of an upload, a few sealed chunks and ent
 `FakeCloud` stands for iCloud in all tests. It is written from Apple's documentation, so what only the real service can show is in the [manual test](sync-manual-test.md).
 
 - `TwoDevicesTests`: a Mac and a phone through the whole service, with files up to 100 MB.
+- `StalledTransferTests`: requests without an answer, a transfer that stops in the middle or is only slow, a suspension, a long throttling and the return after an expired background task, with a clock the test controls.
 - `LongRunTests`: a device offline for 200 days, and 2,000 random steps with failures and changes of the account. After each step every file that was not deleted is whole on a device or in iCloud.
 
 | Case that must not bring a deleted file back | Test |

@@ -55,7 +55,7 @@ public struct CloudKitDatabase: CloudDatabase {
     private func zoneIdentifier(of zone: CloudZone) async throws -> Data? {
         let id = CloudKitRecords.recordID(CloudKitRecords.zoneName, in: zone)
         do {
-            return try await request(.userInitiated) { database in
+            return try await request { database in
                 guard let result = try await database.records(for: [id])[id] else {
                     throw CloudError(.internalError)
                 }
@@ -69,7 +69,7 @@ public struct CloudKitDatabase: CloudDatabase {
 
     public func createZones(_ zones: Set<CloudZone>) async throws {
         guard !zones.isEmpty else { return }
-        try await request(.userInitiated) { database in
+        try await request { database in
             let new = zones.map { CKRecordZone(zoneID: CloudKitRecords.zoneID($0)) }
             // Saving a zone that exists changes nothing in it.
             for result in try await database.modifyRecordZones(saving: new, deleting: []).saveResults.values {
@@ -78,7 +78,7 @@ public struct CloudKitDatabase: CloudDatabase {
         }
         for zone in zones {
             let result = try await save(
-                [CloudKitRecords.zoneRecord(for: zone)], policy: .ifServerRecordUnchanged, quality: .userInitiated
+                [CloudKitRecords.zoneRecord(for: zone)], policy: .ifServerRecordUnchanged
             ).values.first
             // The identifier of an existing zone, perhaps just created by another device, stays.
             if case .failure(let error)? = result, error != CloudError(.serverRecordChanged) { throw error }
@@ -102,9 +102,9 @@ public struct CloudKitDatabase: CloudDatabase {
     public func subscribe() async throws {
         let id = Self.subscription().subscriptionID
         do {
-            try await request(.utility) { _ = try await $0.subscription(for: id) }
+            try await request { _ = try await $0.subscription(for: id) }
         } catch CloudError.notFound {
-            try await request(.utility) { _ = try await $0.save(Self.subscription()) }
+            try await request { _ = try await $0.save(Self.subscription()) }
         }
     }
 
@@ -113,7 +113,7 @@ public struct CloudKitDatabase: CloudDatabase {
     public func changes(in zone: CloudZone, since token: Data?) async throws -> CloudPage {
         guard zone != .chunks else { throw CloudError(.invalidArguments) }
         let start = try token.map(CloudKitRecords.token)
-        return try await request(Self.quality(of: zone)) { database in
+        return try await request { database in
             let changes = try await database.recordZoneChanges(
                 inZoneWith: CloudKitRecords.zoneID(zone), since: start)
             // An error of one record is thrown, because the token would skip it for good.
@@ -133,13 +133,13 @@ public struct CloudKitDatabase: CloudDatabase {
         let records = try CloudKitRecords.records(records, in: zone)
         guard !records.isEmpty else { return [:] }
         return try await save(
-            records, policy: policy == .allKeys ? .allKeys : .ifServerRecordUnchanged, quality: Self.quality(of: zone))
+            records, policy: policy == .allKeys ? .allKeys : .ifServerRecordUnchanged)
     }
 
     private func save(
-        _ records: [CKRecord], policy: CKModifyRecordsOperation.RecordSavePolicy, quality: QualityOfService
+        _ records: [CKRecord], policy: CKModifyRecordsOperation.RecordSavePolicy
     ) async throws -> [String: Result<Data, CloudError>] {
-        try await request(quality) { database in
+        try await request { database in
             let results: [CKRecord.ID: Result<CKRecord, any Error>]
             do {
                 results = try await database.modifyRecords(
@@ -159,7 +159,7 @@ public struct CloudKitDatabase: CloudDatabase {
         guard zone != .chunks else { throw CloudError(.invalidArguments) }
         let id = CloudKitRecords.recordID(name, in: zone)
         do {
-            return try await request(Self.quality(of: zone)) { database in
+            return try await request { database in
                 guard let result = try await database.records(for: [id])[id] else { throw CloudError(.internalError) }
                 return try CloudKitRecords.cloudRecord(result.get())
             }
@@ -171,7 +171,7 @@ public struct CloudKitDatabase: CloudDatabase {
     public func existing(_ names: [String], in zone: CloudZone) async throws -> Set<String> {
         guard !names.isEmpty else { return [] }
         let ids = Set(names).map { CloudKitRecords.recordID($0, in: zone) }
-        return try await request(Self.quality(of: zone)) { database in
+        return try await request { database in
             let found = try CloudKitResults.byName(await database.records(for: ids, desiredKeys: []), for: ids) { _ in }
             return Set(
                 try found.compactMap { name, result in
@@ -188,7 +188,7 @@ public struct CloudKitDatabase: CloudDatabase {
         var ids = Set(names).map { CloudKitRecords.recordID($0, in: zone) }
         while !ids.isEmpty {
             let batch = ids
-            let results = try await request(Self.quality(of: zone)) { database in
+            let results = try await request { database in
                 let results: [CKRecord.ID: Result<Void, any Error>]
                 do {
                     results = try await database.modifyRecords(saving: [], deleting: batch, atomically: true)
@@ -213,7 +213,7 @@ public struct CloudKitDatabase: CloudDatabase {
         let operation = CKModifyRecordsOperation(recordsToSave: [CloudKitRecords.chunk(file, name: name)])
         operation.savePolicy = .allKeys
         operation.perRecordProgressBlock = { _, value in progress(value) }
-        try await run(operation, quality: .utility) { finish in
+        try await run(operation) { finish in
             // Only the result of the record itself is a confirmation.
             let saved = Mutex<Result<Void, any Error>>(.failure(CloudError(.internalError)))
             operation.perRecordSaveBlock = { _, result in saved.withLock { $0 = result.map { _ in } } }
@@ -224,7 +224,8 @@ public struct CloudKitDatabase: CloudDatabase {
     public func loadChunk(_ name: String, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
         let operation = CKFetchRecordsOperation(recordIDs: [CloudKitRecords.recordID(name, in: .chunks)])
         operation.perRecordProgressBlock = { _, value in progress(value) }
-        return try await run(operation, quality: .userInitiated) { finish in
+        let discard: @Sendable (URL) -> Void = { try? FileManager.default.removeItem(at: $0) }
+        return try await run(operation, discard: discard) { finish in
             let loaded = Mutex<Result<URL, any Error>>(.failure(CloudError(.internalError)))
             operation.perRecordResultBlock = { _, result in
                 let file = Result { try Self.keep(CloudKitRecords.chunkFile(in: result.get())) }
@@ -253,56 +254,54 @@ public struct CloudKitDatabase: CloudDatabase {
 
     // MARK: Requests
 
-    /// The default quality of service is discretionary: the system may postpone the work and stops it in Low Power Mode.
-    static func quality(of zone: CloudZone) -> QualityOfService { zone == .catalog ? .userInitiated : .utility }
-
-    private static func configuration(_ quality: QualityOfService, timeout: Double) -> CKOperation.Configuration {
+    /// Every request asks for `userInitiated`. Below it the requests are discretionary while the app is not in use, and in
+    /// Low Power Mode the system pauses those: the upload would stand, and with it the task that keeps it running in the
+    /// background. See "About CloudKit and Quality of Service" in the Energy Efficiency Guide.
+    static func configuration(timeout: Double) -> CKOperation.Configuration {
         let configuration = CKOperation.Configuration()
-        configuration.qualityOfService = quality
+        configuration.qualityOfService = .userInitiated
         // The default is 7 days; a stuck request should rather fail and be retried.
         configuration.timeoutIntervalForResource = timeout
         return configuration
     }
 
     private func request<Value: Sendable>(
-        _ quality: QualityOfService, _ body: @Sendable (CKDatabase) async throws -> Value
+        _ body: @escaping @Sendable (CKDatabase) async throws -> Value
     ) async throws -> Value {
         try await sorted {
             try await container.privateCloudDatabase.configuredWith(
-                configuration: Self.configuration(quality, timeout: 600), body: body)
+                configuration: Self.configuration(timeout: 600), body: body)
         }
     }
 
-    private func sorted<Value: Sendable>(_ body: () async throws -> Value) async throws -> Value {
+    private func sorted<Value: Sendable>(_ body: @escaping @Sendable () async throws -> Value) async throws -> Value {
+        try await answer { finish in
+            let task = Task {
+                do { finish(.success(try await body())) } catch { finish(.failure(error)) }
+            }
+            return { task.cancel() }
+        }
+    }
+
+    private func answer<Value: Sendable>(
+        discard: @escaping @Sendable (Value) -> Void = { _ in },
+        _ start: (@escaping FirstAnswer<Value>.Finish) -> @Sendable () -> Void
+    ) async throws -> Value {
         try Task.checkCancellation()
-        do { return try await body() } catch { throw CloudError.thrown(for: error) }
+        do { return try await FirstAnswer.wait(discard: discard, start) } catch { throw CloudError.thrown(for: error) }
     }
 
     /// Runs an operation, because only operations report progress. `prepare` sets the blocks that end it.
     private func run<Value: Sendable>(
-        _ operation: CKDatabaseOperation, quality: QualityOfService,
-        prepare: (@escaping @Sendable (Result<Value, any Error>) -> Void) -> Void
+        _ operation: CKDatabaseOperation, discard: @escaping @Sendable (Value) -> Void = { _ in },
+        prepare: (@escaping FirstAnswer<Value>.Finish) -> Void
     ) async throws -> Value {
         // A chunk of several MiB on a slow line needs more time than the other requests.
-        operation.configuration = Self.configuration(quality, timeout: 3600)
-        let isCancelled = Mutex(false)
-        return try await sorted {
-            try await withTaskCancellationHandler {
-                try await withCheckedThrowingContinuation { continuation in
-                    prepare { continuation.resume(with: $0) }
-                    // An operation cancelled before it is added might never call its blocks.
-                    isCancelled.withLock {
-                        if $0 {
-                            continuation.resume(throwing: CancellationError())
-                        } else {
-                            container.privateCloudDatabase.add(operation)
-                        }
-                    }
-                }
-            } onCancel: {
-                isCancelled.withLock { $0 = true }
-                operation.cancel()
-            }
+        operation.configuration = Self.configuration(timeout: 3600)
+        return try await answer(discard: discard) { finish in
+            prepare(finish)
+            container.privateCloudDatabase.add(operation)
+            return { operation.cancel() }
         }
     }
 }
