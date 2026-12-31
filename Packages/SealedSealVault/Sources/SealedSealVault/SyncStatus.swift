@@ -43,6 +43,7 @@ final class SyncStatus: Sendable {
     }
 
     var transferring: Set<FileID> { content.withLock { $0.state.transferring } }
+    var waitingForWiFi: Set<FileID> { content.withLock { $0.state.waitingForWiFi } }
 
     func update(_ change: (inout SealedSealUI.SyncState) -> Void) { update(from: nil, change) }
 
@@ -103,6 +104,7 @@ extension SealedSealUI.SyncState {
         (loadedItems, thumbnailVersion) = (state.loadedItems, state.thumbnailVersion)
         contentVersion = state.contentVersion
         (waitingChanges, waitingBytes) = (state.waitingChanges, state.waitingBytes)
+        (waitingForWiFi, wifiBytes) = (state.waitingForWiFi, state.wifiBytes)
         (transferRequests, isHandedOver) = (state.transferRequests, state.isHandedOver)
         (progress, downloadProgress) = (state.progress, state.downloadProgress)
         (retryAt, wasInterrupted, moving) = (state.retryAt, state.wasInterrupted, state.moving)

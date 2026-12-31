@@ -55,6 +55,17 @@ Prepare a made-up video of about 2 GB and turn on Background App Refresh for Sea
 | 18d | **iPhone:** open SealedSeal, unlock it and note the percentage | Most of the video or all of it is sent, and nothing starts from zero. Within a few minutes after the end the video is complete on the Mac and plays |
 | 18e | **iPhone:** import another copy, wait until some percent are sent, close the app in the app switcher and open it after 30 minutes | Note whether the percentage has grown meanwhile. Nothing starts from zero and no error stays |
 
+## Large files and cellular data
+
+Needs an iPhone with cellular data; it uses about 300 MB of them. Note for each step what really happens, because the documentation of Apple does not say how the system treats these uploads.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| 18f | **iPhone:** turn Wi-Fi off and import two made-up videos of about 200 MB and a photo | The photo is uploaded at once. Both videos say **Waiting for Wi-Fi** (Čeká na Wi-Fi), and so does the status bar when nothing else is left |
+| 18g | In the menu of the first video choose **Upload Over Cellular** (Nahrát přes mobilní data) | Only this video is uploaded |
+| 18h | Lock the iPhone and turn Wi-Fi on without opening SealedSeal, for example in the Control Center. **Mac:** look after 30 minutes. Then open SealedSeal | Note whether the second video moved before the app was opened. After that it goes on by itself |
+| 18i | Import another video of about 200 MB on Wi-Fi and turn Wi-Fi off in the middle. Look at the cellular data of SealedSeal in the system settings before and after | The video waits and the cellular data hardly grow. With Wi-Fi it goes on from where it was |
+
 ## Full iCloud
 
 Only with a test account, because it fills its storage.

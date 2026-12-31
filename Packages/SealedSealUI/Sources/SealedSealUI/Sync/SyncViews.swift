@@ -57,6 +57,7 @@ struct SyncSection: View {
                     missingFiles
                     decisions(status)
                     if !isTouch, let keeps = sync.keepsEverything { keepingSwitch(keeps) }
+                    if isTouch, let wait = sync.largeFilesWaitForWiFi { wifiSwitch(wait) }
                 } else {
                     missingFiles
                     if isOffered { if sync.cloud == .found { statusView(.otherVault) } else { offer } }
@@ -126,6 +127,17 @@ struct SyncSection: View {
         SettingsNote(
             text: .sync(
                 "When this is off and automatic items exceed \(limit, format: .vaultSize), those used longest ago stay only in iCloud."
+            ))
+    }
+
+    @ViewBuilder private func wifiSwitch(_ wait: Bool) -> some View {
+        Toggle(isOn: Binding(get: { wait }, set: { isOn in Task { await sync.setLargeFilesWaitForWiFi(isOn) } })) {
+            Text(.sync("Upload large files only over Wi-Fi"))
+        }
+        .tint(Theme.Colors.accent)
+        SettingsNote(
+            text: .sync(
+                "This applies to files over \(SyncState.largeFile, format: .vaultSize). Everything else is uploaded over any network."
             ))
     }
 

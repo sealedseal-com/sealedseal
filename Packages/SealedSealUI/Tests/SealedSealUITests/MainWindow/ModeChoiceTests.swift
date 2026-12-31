@@ -140,6 +140,22 @@ import Testing
         #expect(browser.statuses[file.id]?.state == .waitingForUpload)
     }
 
+    /// Of several selected files only those that wait for Wi-Fi go over cellular data.
+    @Test func waitingFilesCanGoOverCellular() async throws {
+        let fixture = try await makeFixture()
+        let (browser, files) = (fixture.browser, fixture.files)
+        await fixture.service.setState(.waitingForWiFi, of: files[0].id)
+        await fixture.service.setState(.waitingForUpload, of: files[1].id)
+        await browser.reload()
+        _ = await choice(for: files, in: browser)
+        let waiting = browser.waitingForWiFi(files)
+        #expect(waiting == [files[0].id])
+        await browser.uploadOverCellular(waiting)
+        #expect(browser.problem == nil && browser.waitingForWiFi(files).isEmpty)
+        #expect(browser.statuses[files[0].id]?.state == .uploading(percent: 0))
+        #expect(browser.statuses[files[1].id]?.state == .waitingForUpload)
+    }
+
     @Test func removalOfFolderSaysHowManyFilesStay() async throws {
         let fixture = try await makeFixture()
         let (browser, folder) = (fixture.browser, fixture.folder)

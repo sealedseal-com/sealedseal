@@ -84,18 +84,6 @@ extension VaultError {
 
 extension SealedSealUI.ItemStatus {
     init(_ status: SealedSealStorage.ItemStatus) {
-        let state: SealedSealUI.ItemState =
-            switch status.state {
-            case .missing: .missing
-            case .uploading(let percent): .uploading(percent: percent)
-            case .waitingForUpload: .waitingForUpload
-            case .onlyOnThisDevice: .onlyOnThisDevice
-            case .notUploadedYet: .notUploadedYet
-            case .downloading(let percent): .downloading(percent: percent)
-            case .onDevice: .onDevice
-            case .partial(let percent): .partial(percent: percent)
-            case .inCloudOnly: .inCloudOnly
-            }
         let mode: SealedSealUI.StorageMode =
             switch status.mode {
             case .automatic: .automatic
@@ -109,7 +97,26 @@ extension SealedSealUI.ItemStatus {
             case .folder(let folder): .folder(folder)
             }
         self.init(
-            state: state, mode: mode, source: source, isKeptBySettings: status.isKept && status.mode == .automatic,
+            state: SealedSealUI.ItemState(status.state), mode: mode, source: source,
+            isKeptBySettings: status.isKept && status.mode == .automatic,
             isMoving: status.isMoving)
+    }
+}
+
+extension SealedSealUI.ItemState {
+    fileprivate init(_ state: SealedSealStorage.ItemState) {
+        self =
+            switch state {
+            case .missing: .missing
+            case .uploading(let percent): .uploading(percent: percent)
+            case .waitingForUpload: .waitingForUpload
+            case .waitingForWiFi: .waitingForWiFi
+            case .onlyOnThisDevice: .onlyOnThisDevice
+            case .notUploadedYet: .notUploadedYet
+            case .downloading(let percent): .downloading(percent: percent)
+            case .onDevice: .onDevice
+            case .partial(let percent): .partial(percent: percent)
+            case .inCloudOnly: .inCloudOnly
+            }
     }
 }

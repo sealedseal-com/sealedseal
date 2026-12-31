@@ -1,4 +1,6 @@
+import SealedSealCore
 import SealedSealSync
+import SealedSealUI
 
 /// The rest of `SyncTarget`: what only passes on to the engine.
 extension StoredVaultService {
@@ -12,4 +14,30 @@ extension StoredVaultService {
     public func resumeTransfers() async { await engine?.resumeTransfers() }
 
     public func waitUntilIdle() async { await engine?.waitUntilIdle() }
+}
+
+// MARK: - Wi-Fi
+
+extension StoredVaultService {
+    static let wifiKey = "largeFilesWaitForWiFi"
+
+    var syncConfiguration: SyncConfiguration {
+        var configuration = SyncConfiguration()
+        configuration.largeFilesWaitForWiFi = waitsForWiFi
+        return configuration
+    }
+
+    public func largeFilesWaitForWiFi() -> Bool? { isMac ? nil : waitsForWiFi }
+
+    public func setLargeFilesWaitForWiFi(_ wait: Bool) async {
+        guard !isMac else { return }
+        waitsForWiFi = wait
+        defaults.set(wait, forKey: Self.wifiKey)
+        await engine?.setLargeFilesWaitForWiFi(wait)
+    }
+
+    public func uploadOverCellular(_ ids: [FileID]) async throws {
+        _ = try openStore()
+        try await mappingErrors { [engine] in try await engine?.allowCellular(for: ids) }
+    }
 }

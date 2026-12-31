@@ -64,6 +64,20 @@ struct FastHasher: PasswordHashing {
         #expect(await last.keepsEverythingOnDevice())
     }
 
+    /// On by default, also after an update. The Mac has no such setting.
+    @Test func wifiSettingIsRemembered() async throws {
+        nonisolated(unsafe) let defaults = MemoryDefaults()
+        func service(isMac: Bool) -> StoredVaultService {
+            StoredVaultService(
+                root: place.root, hasher: FastHasher(), configuration: nil, isMac: isMac, defaults: defaults)
+        }
+        let first = service(isMac: false)
+        #expect(await first.largeFilesWaitForWiFi() == true)
+        await first.setLargeFilesWaitForWiFi(false)
+        #expect(await service(isMac: false).largeFilesWaitForWiFi() == false)
+        #expect(await service(isMac: true).largeFilesWaitForWiFi() == nil)
+    }
+
     private func service() -> StoredVaultService { StoredVaultService(root: place.root, hasher: FastHasher()) }
 
     /// The whole life of a vault with the real key derivation.

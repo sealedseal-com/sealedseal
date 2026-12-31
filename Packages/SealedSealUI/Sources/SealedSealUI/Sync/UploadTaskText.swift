@@ -11,10 +11,12 @@ public enum UploadTaskText {
 
     /// Inside the app, after the system has got a large upload.
     static var hintTitle: LocalizedStringResource { .sync("The upload goes on without the app") }
-    static var hint: [LocalizedStringResource] {
+    /// `isForWiFi`: large files are uploaded only over Wi-Fi.
+    static func hint(isForWiFi: Bool) -> [LocalizedStringResource] {
         [
-            .sync("You can leave SealedSeal and lock the device, the system goes on with the upload."),
-            .sync("Your other devices may get the files only after you open and unlock SealedSeal here again."),
+            .sync("You can leave SealedSeal and lock the device, the system goes on with the upload.")
+        ] + (isForWiFi ? [.sync("Large files go on only over Wi-Fi.")] : []) + [
+            .sync("Your other devices may get the files only after you open and unlock SealedSeal here again.")
         ]
     }
 }

@@ -645,6 +645,56 @@
         }
       }
     },
+    "Large files go on only over Wi-Fi." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Velké soubory pokračují jen přes Wi-Fi."
+          }
+        }
+      }
+    },
+    "Large files wait for Wi-Fi, %@. Everything else is uploaded." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Velké soubory čekají na Wi-Fi, %@. Všechno ostatní je nahrané."
+          }
+        }
+      }
+    },
+    "This applies to files over %@. Everything else is uploaded over any network." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Týká se souborů nad %@. Všechno ostatní se nahrává přes jakoukoli síť."
+          }
+        }
+      }
+    },
+    "Upload large files only over Wi-Fi" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Velké soubory nahrávat jen přes Wi-Fi"
+          }
+        }
+      }
+    },
+    "Waiting for Wi-Fi · %@" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Čeká na Wi-Fi · %@"
+          }
+        }
+      }
+    },
     "Uploading · %@ left" : {
       "localizations" : {
         "cs" : {

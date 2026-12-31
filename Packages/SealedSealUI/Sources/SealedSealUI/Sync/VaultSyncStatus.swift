@@ -5,6 +5,8 @@ enum VaultSyncStatus: Equatable {
     case synchronized, synchronizing
     case uploading(bytes: Int64, wasInterrupted: Bool = false)
     case waitingChanges(Int)
+    /// Only large files are left, and there is only cellular data.
+    case waitingForWiFi(bytes: Int64)
     case loadingCatalog(items: Int)
     case busy(until: Date? = nil)
     case offline, stalled, storageFull, deviceFull, signedOut, otherAccount, otherVault, removedFromCloud
@@ -19,10 +21,13 @@ enum VaultSyncStatus: Equatable {
             self = .failed(failure)
         } else if let items = state.loadedItems {
             self = .loadingCatalog(items: items)
-        } else if state.waitingBytes > 0 {
-            self = .uploading(bytes: state.waitingBytes, wasInterrupted: state.wasInterrupted)
+        } else if state.waitingBytes > state.wifiBytes {
+            // Without what cannot be sent now.
+            self = .uploading(bytes: state.waitingBytes - state.wifiBytes, wasInterrupted: state.wasInterrupted)
         } else if state.waitingChanges > 0 {
             self = .waitingChanges(state.waitingChanges)
+        } else if state.wifiBytes > 0 {
+            self = .waitingForWiFi(bytes: state.wifiBytes)
         } else {
             self = state.phase == .idle ? .synchronized : .synchronizing
         }
@@ -60,6 +65,7 @@ enum VaultSyncStatus: Equatable {
         case .synchronizing: .sync("Synchronizing…")
         case .uploading(let bytes, _): .sync("Uploading · \(bytes, format: .vaultSize) left")
         case .waitingChanges(let count): .sync("\(count) changes waiting to be sent")
+        case .waitingForWiFi(let bytes): .sync("Waiting for Wi-Fi · \(bytes, format: .vaultSize)")
         case .loadingCatalog(let items): .sync("Loading the catalog… \(items) items")
         case .offline: .sync("Waiting for a connection")
         case .stalled: .sync("Nothing is moving, trying again")
@@ -83,6 +89,8 @@ enum VaultSyncStatus: Equatable {
             .sync(
                 "The system interrupted the upload in the background. It goes on now, \(bytes, format: .vaultSize) left."
             )
+        case .waitingForWiFi(let bytes):
+            .sync("Large files wait for Wi-Fi, \(bytes, format: .vaultSize). Everything else is uploaded.")
         case .stalled:
             .sync("Transfers have not moved for a while. The app repeats them by itself, nothing is lost.")
         case .busy(nil): .sync("iCloud asks the app to wait. It goes on by itself, nothing is lost.")
@@ -115,6 +123,7 @@ enum VaultSyncStatus: Equatable {
         case .synchronized: "checkmark.icloud"
         case .synchronizing, .loadingCatalog: "arrow.triangle.2.circlepath.icloud"
         case .uploading, .waitingChanges: "icloud.and.arrow.up"
+        case .waitingForWiFi: "wifi"
         case .offline, .signedOut: "icloud.slash"
         case .otherVault: "internaldrive"
         case .stalled, .busy, .storageFull, .deviceFull, .otherAccount, .removedFromCloud, .failed:

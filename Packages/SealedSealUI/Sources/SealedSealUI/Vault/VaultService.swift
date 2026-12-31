@@ -59,6 +59,13 @@ public protocol VaultService: Sendable {
     /// Whether the system has everything that waits to be uploaded and goes on with it without the app. Newer than
     /// `SyncState.isHandedOver`.
     func isUploadHandedOver() async -> Bool
+    /// Whether files over `SyncState.largeFile` are uploaded only over Wi-Fi. On until it is turned off; remembered on this
+    /// device. `nil` on a device without this setting.
+    func largeFilesWaitForWiFi() async -> Bool?
+    /// Applies also to uploads that already run.
+    func setLargeFilesWaitForWiFi(_ wait: Bool) async
+    /// These files do not wait for Wi-Fi, until their upload is finished.
+    func uploadOverCellular(_ ids: [FileID]) async throws
     /// Synchronizes now and waits for it. A full storage of iCloud is tried again too. Does nothing for a vault that is
     /// not synchronized.
     func syncNow() async throws
@@ -189,6 +196,9 @@ public enum ImportStep: Sendable, Equatable {
 
 extension VaultService {
     public func isUploadHandedOver() async -> Bool { false }
+    public func largeFilesWaitForWiFi() async -> Bool? { nil }
+    public func setLargeFilesWaitForWiFi(_ wait: Bool) async {}
+    public func uploadOverCellular(_ ids: [FileID]) async throws {}
 
     public func export(_ id: FileID, to target: URL) async throws { try await export(id, to: target) { _ in } }
 }
@@ -222,6 +232,8 @@ public enum ItemState: Sendable, Equatable {
     /// At most 99 until iCloud confirms the content.
     case uploading(percent: Int)
     case waitingForUpload
+    /// There is only cellular data, and the file is too large for it.
+    case waitingForWiFi
     /// The vault does not synchronize.
     case onlyOnThisDevice
     /// Another device has yet to upload it.
