@@ -64,9 +64,9 @@ The app therefore must not promise that other devices get the file before Sealed
 
 ## Part B
 
-- **Two requests wait with the system while content waits:** a refresh, at the earliest after 15 minutes, which has about 30 seconds, and a processing task with a network, which has minutes. A charger is not required, but the system usually waits for one. Each wake asks for the next one, and when nothing waits the requests are cancelled. Silent notifications help too. Nothing of it is guaranteed, and nothing comes when the user has turned off Background App Refresh.
+- **Two requests wait with the system while content waits, or the entry of a complete file this process knows:** a refresh, at the earliest after 15 minutes, which has about 30 seconds, and a processing task with a network, which has minutes. A charger is not required, but the system usually waits for one. Each wake asks for the next one, and when nothing waits the requests are cancelled. Silent notifications help too. Nothing of it is guaranteed, and nothing comes when the user has turned off Background App Refresh.
 - **A wake** runs one cycle, attaches to the operations and waits for them. When the time is over, the operations stay with the system. During a wake nothing is taken for standing still (rule 6).
-- **The message** comes after an import when more than 50 MB waits, and only when every waiting chunk is in an operation; until then the app must stay open. It is shown until the user confirms it, once on each device. It says that the other devices may get the files only after SealedSeal is opened and unlocked here again.
+- **The message** comes after an import when more than 50 MB waits, and only when no import runs and every waiting chunk is in an operation; until then the app must stay open. It is shown until the user confirms it, once on each device. It says that the other devices may get the files only after SealedSeal is opened and unlocked here again.
 - **The manual test** with a video of 2 GB is in `docs/sync-manual-test.md`.
 
 ## Downloads (#174)

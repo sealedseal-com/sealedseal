@@ -1,5 +1,6 @@
 #if os(iOS)
 import BackgroundTasks
+import Dispatch
 
 /// A refresh, which is short but comes more often, and a processing task, which has minutes, usually on a charger.
 @MainActor
@@ -9,6 +10,9 @@ public final class PhoneWakeRequests: WakeRequests {
     private nonisolated static let processing = "com.sealedseal.app.finish"
     /// Seconds. Sooner there is hardly anything new.
     private nonisolated static let refreshDelay = 900.0
+
+    /// The system asks not to submit on the main thread, and a cancellation must not overtake a submission.
+    private let queue = DispatchQueue(label: "com.sealedseal.wakes")
 
     public init() {}
 
@@ -29,8 +33,7 @@ public final class PhoneWakeRequests: WakeRequests {
 
     /// Without the permission to refresh in the background the upload is finished at the next opening.
     public func submit() {
-        // The system asks not to do this on the main thread.
-        Task { @concurrent in
+        queue.async {
             let refresh = BGAppRefreshTaskRequest(identifier: Self.refresh)
             refresh.earliestBeginDate = Date(timeIntervalSinceNow: Self.refreshDelay)
             try? BGTaskScheduler.shared.submit(refresh)
@@ -41,8 +44,10 @@ public final class PhoneWakeRequests: WakeRequests {
     }
 
     public func cancel() {
-        for identifier in [Self.refresh, Self.processing] {
-            BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
+        queue.async {
+            for identifier in [Self.refresh, Self.processing] {
+                BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
+            }
         }
     }
 }

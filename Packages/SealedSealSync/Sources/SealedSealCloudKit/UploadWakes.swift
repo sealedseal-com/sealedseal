@@ -38,7 +38,7 @@ public final class UploadWakes {
 
     func take(_ state: SyncState) {
         if state.phase != .idle { hasCycled = true }
-        if state.waitingBytes > 0, BackgroundTransfer.canGoOn(state.pause) {
+        if state.waitingBytes > 0 || state.hasFilesToFinish, BackgroundTransfer.canGoOn(state.pause) {
             guard !isRequested else { return }
             isRequested = true
             requests.submit()
@@ -56,13 +56,13 @@ public final class UploadWakes {
         requests.submit()
         let answer = Answer(finish)
         Task {
-            await target.synchronize()
             if !isActive() {
-                // An operation that only waits for its turn must not be replaced now.
+                // Before anything can attach to an operation: one that only waits for its turn must not be replaced now.
                 await target.pauseTransfers()
                 // The user may have returned meanwhile, and `resumeTransfers` may have come before the pause.
                 if isActive() { await target.resumeTransfers() }
             }
+            await target.synchronize()
             await target.waitUntilIdle()
             answer(true)
         }

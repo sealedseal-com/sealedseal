@@ -22,6 +22,17 @@ private final class WakeGate: Sendable {
     func open() { state.withLock { $0 = true } }
 }
 
+/// Only remembers the order of the calls.
+private actor RecordingTarget: SyncTarget {
+    private(set) var calls: [String] = []
+
+    func synchronize() { calls.append("synchronize") }
+    func networkReturned() {}
+    func pauseTransfers() { calls.append("pause") }
+    func resumeTransfers() { calls.append("resume") }
+    func waitUntilIdle() { calls.append("wait") }
+}
+
 /// The app woken by the system to finish an upload (#228).
 @Suite(.timeLimit(.minutes(2))) struct UploadWakeTests {
     private let vaults: TestVaults
@@ -119,6 +130,49 @@ private final class WakeGate: Sendable {
         await device.sync()
         #expect(answers == [false])
         #expect(await cloud.sentChunks().count == 20)
+        await device.close()
+    }
+
+    /// Otherwise a cycle that takes long could replace operations that only wait for their turn.
+    @Test @MainActor func wakeSaysFirstThatNobodyIsInApp() async {
+        for isActive in [false, true] {
+            let target = RecordingTarget()
+            let wakes = UploadWakes(target: target, requests: FakeRequests()) { isActive }
+            let isComplete = await withCheckedContinuation { continuation in
+                _ = wakes.wake { continuation.resume(returning: $0) }
+            }
+            #expect(isComplete)
+            #expect(await target.calls == (isActive ? [] : ["pause"]) + ["synchronize", "wait"])
+        }
+    }
+
+    /// All chunks are confirmed, but the entry could not be sent. Only a wake can send it before the next opening.
+    @Test @MainActor func wakeStaysRequestedForLastEntry() async throws {
+        let device = try await phone()
+        let gate = try await handOver(device, chunks: 5)
+        await device.engine.attach(nil)
+        let requests = FakeRequests()
+        let wakes = UploadWakes(target: device.engine, requests: requests) { false }
+        try await wakes.take(device.state)
+        await cloud.setBeforeCall { [cloud] call in
+            guard call.operation == .save, call.zone == .catalog else { return }
+            await cloud.fail(.before(.other(code: 15)), at: call.number)
+        }
+        gate.open()
+        await device.engine.waitUntilIdle()
+        var state = SyncState()
+        state.phase = .sending
+        wakes.take(state)
+        try await wakes.take(device.state)
+        #expect(try await device.state.waitingBytes == 0)
+        #expect(await cloud.contents().values.first == 0)
+        #expect(requests.isWaiting)
+
+        await cloud.setBeforeCall(nil)
+        #expect(await wake(device))
+        #expect(await cloud.contents().values.first == 1)
+        try await wakes.take(device.state)
+        #expect(!requests.isWaiting)
         await device.close()
     }
 

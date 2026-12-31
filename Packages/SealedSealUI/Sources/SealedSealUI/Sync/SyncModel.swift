@@ -33,6 +33,8 @@ final class SyncModel {
     @ObservationIgnored var onProgress: () async -> Void = {}
     /// Content came to this device or left it.
     @ObservationIgnored var onContentMove: () -> Void = {}
+    /// While files are being imported the app must stay open.
+    @ObservationIgnored var isImporting: () -> Bool = { false }
     @ObservationIgnored private let service: any VaultService
     @ObservationIgnored private let defaults: UserDefaults
     /// A large upload was added, but the system may not have all of it yet.
@@ -61,6 +63,7 @@ final class SyncModel {
                 case .catalog: await self?.onCatalogChange()
                 case .progress: await self?.onProgress()
                 }
+                await self?.offerUploadHint()
                 // A large folder takes longer, and the vault must have time for other work.
                 let interval = hasMoved ? Self.contentInterval : Self.refreshInterval
                 await sleep(max(interval, start.duration(to: .now) * 4))
@@ -76,18 +79,18 @@ final class SyncModel {
         let hasNewCatalog = new.catalogVersion > state.catalogVersion
         // The question may not apply any more.
         if new.pause != state.pause { decision = nil }
-        updateHint(new)
+        if isUnlocked, new.transferRequests > state.transferRequests, new.waitingBytes > Self.largeUpload {
+            expectsHint = !defaults.bool(forKey: Self.hintKey)
+        }
         state = new
         return hasStarted || hasNewCatalog ? .catalog : .progress
     }
 
     /// Not before the system has everything: until then the app must stay open.
-    private func updateHint(_ new: SyncState) {
-        guard isUnlocked else { return }
-        if new.transferRequests > state.transferRequests, new.waitingBytes > Self.largeUpload {
-            expectsHint = !defaults.bool(forKey: Self.hintKey)
-        }
-        guard expectsHint, new.isHandedOver, new.pause == nil else { return }
+    private func offerUploadHint() async {
+        guard expectsHint, state.isHandedOver, state.pause == nil, !isImporting() else { return }
+        // The state may be from before the last imported file.
+        guard await service.isUploadHandedOver(), expectsHint, !isImporting() else { return }
         (expectsHint, showsUploadHint) = (false, true)
     }
 

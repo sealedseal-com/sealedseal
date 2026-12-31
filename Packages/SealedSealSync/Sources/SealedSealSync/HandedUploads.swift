@@ -235,7 +235,7 @@ extension SyncEngine {
     }
 
     /// Whether every chunk that waits is in an operation.
-    func isAllHandedOver() async throws -> Bool {
+    public func isAllHandedOver() async throws -> Bool {
         guard cloud.backgroundUploads != nil else { return false }
         let handed = Set(try await store.handovers().flatMap(\.chunks))
         var position: Int64 = 0
@@ -308,6 +308,8 @@ extension SyncEngine {
         } catch StorageError.itemNotFound {
             return publisher.end([id])
         }
+        // Until the end of the next cycle, which knows more.
+        if recordNames[id] != nil { publisher.update { $0.hasFilesToFinish = true } }
         publisher.confirm(chunk.index, of: id)
         // The chunk may have arrived long ago.
         publisher.moved(.up, id, at: now(), isNow: false)

@@ -56,6 +56,9 @@ public protocol VaultService: Sendable {
     /// The number of files that are not complete on this device, although iCloud or another device may have the rest.
     /// Without `itemsWithMissingContent` and the trash.
     func incompleteFileCount() async throws -> Int
+    /// Whether the system has everything that waits to be uploaded and goes on with it without the app. Newer than
+    /// `SyncState.isHandedOver`.
+    func isUploadHandedOver() async -> Bool
     /// Synchronizes now and waits for it. A full storage of iCloud is tried again too. Does nothing for a vault that is
     /// not synchronized.
     func syncNow() async throws
@@ -185,6 +188,8 @@ public enum ImportStep: Sendable, Equatable {
 }
 
 extension VaultService {
+    public func isUploadHandedOver() async -> Bool { false }
+
     public func export(_ id: FileID, to target: URL) async throws { try await export(id, to: target) { _ in } }
 }
 

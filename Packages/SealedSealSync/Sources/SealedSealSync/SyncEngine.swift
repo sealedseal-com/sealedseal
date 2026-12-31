@@ -180,8 +180,9 @@ public actor SyncEngine {
             await publishNotice()
             await endDeletedUploads()
             let waiting = try? await store.waiting()
+            let hasFilesToFinish = await hasFilesToFinish()
             publisher.update {
-                $0.phase = .idle
+                ($0.phase, $0.hasFilesToFinish) = (.idle, hasFilesToFinish)
                 if let waiting { ($0.waitingChanges, $0.waitingBytes) = waiting }
             }
         }
@@ -193,6 +194,11 @@ public actor SyncEngine {
             // A timer set during the cycle belongs to a change it may have missed.
             schedule(after: configuration.interval)
         }
+    }
+
+    private func hasFilesToFinish() async -> Bool {
+        let files = try? await store.contentsToComplete()
+        return files?.contains { recordNames[$0] != nil } ?? false
     }
 
     /// Files deleted while nothing of them was being sent.

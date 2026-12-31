@@ -138,7 +138,7 @@ On iPhone and iPad the chunks are not sent by the app but handed over to the sys
 
 When the whole file is there, its entry must still be sent. The device does not store which entry belongs to which file, so if the system has ended the app meanwhile, this waits for the next unlock.
 
-While content waits, the app asks the system for a short refresh and for a processing task with a network. When the system wakes it, the app runs a cycle, attaches to the operations and waits for them until everything is done or the time is over. The system decides whether and when this happens; without the permission for Background App Refresh it may be only at the next opening. The app says that it may be left only after every waiting chunk is in an operation.
+While content or the entry of a complete file waits, the app asks the system for a short refresh and for a processing task with a network. When the system wakes it, the app runs a cycle, attaches to the operations and waits for them until everything is done or the time is over. The system decides whether and when this happens; without the permission for Background App Refresh it may be only at the next opening. The app says that it may be left only after every waiting chunk is in an operation.
 
 ## Password and recovery key
 

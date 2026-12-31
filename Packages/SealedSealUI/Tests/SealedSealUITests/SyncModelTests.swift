@@ -309,13 +309,18 @@ import Testing
         let (service, defaults) = (InMemoryVaultService(password: password), MemoryDefaults())
         let sync = SyncModel(service: service, defaults: defaults) { _ in await Task.yield() }
         sync.vaultDidOpen()
+        var isImporting = false
+        sync.isImporting = { isImporting }
         func show(_ requests: Int, _ bytes: Int64, isHandedOver: Bool, _ pause: SyncState.Pause? = nil) async {
-            let new = state {
-                ($0.transferRequests, $0.waitingBytes, $0.isHandedOver) = (requests, bytes, isHandedOver)
-                $0.pause = pause
+            // When the second state is there, the first one has had all its effects.
+            for changes in 1...2 {
+                let new = state {
+                    ($0.transferRequests, $0.waitingBytes, $0.isHandedOver) = (requests, bytes, isHandedOver)
+                    ($0.pause, $0.waitingChanges) = (pause, changes)
+                }
+                service.setSyncState(new)
+                await wait { sync.state == new }
             }
-            service.setSyncState(new)
-            await wait { sync.state == new }
         }
         await show(1, 40_000_000, isHandedOver: true)
         #expect(!sync.showsUploadHint)
@@ -323,6 +328,11 @@ import Testing
         #expect(!sync.showsUploadHint)
         await show(2, 2_000_000_000, isHandedOver: true, .storageFull)
         #expect(!sync.showsUploadHint)
+        // Another file is still being imported.
+        isImporting = true
+        await show(2, 1_900_000_000, isHandedOver: true)
+        #expect(!sync.showsUploadHint)
+        isImporting = false
         // Some of it is already sent.
         await show(2, 30_000_000, isHandedOver: true)
         #expect(sync.showsUploadHint)

@@ -97,6 +97,9 @@ public final class AppModel {
             if case .unlocked(let browser) = self?.phase { browser.contentDidMove() }
         }
         sync.onProgress = { [weak self] in await self?.contentDidMove() }
+        sync.isImporting = { [weak self] in
+            if case .unlocked(let browser) = self?.phase { browser.importProgress != nil } else { false }
+        }
         shareOut.onLocked = { [weak self] in self?.beginLocking() }
         shareOut.onProgress = { [weak self] in
             guard let self else { return }
