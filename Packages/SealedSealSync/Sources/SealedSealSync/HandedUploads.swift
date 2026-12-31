@@ -80,17 +80,11 @@ extension SyncEngine {
         var queue = UploadQueue()
         // The tasks return whether there may be new files.
         try await withThrowingTaskGroup(of: Bool.self) { group in
-            func waitForSignal() {
-                group.addTask {
-                    for await _ in signals { return true }
-                    return true
-                }
-            }
             for handover in handovers {
                 group.addTask { try await self.deliver(handover.chunks, of: handover, by: uploads) }
             }
             var running = handovers.count
-            waitForSignal()
+            group.addTask { await Self.next(of: signals) }
             while true {
                 // A full storage is tried with one chunk.
                 let limit = isStorageFull ? 1 : configuration.handedOperations
@@ -102,12 +96,17 @@ extension SyncEngine {
                 if try await group.next() == true {
                     needsUploads = false
                     queue = UploadQueue()
-                    waitForSignal()
+                    group.addTask { await Self.next(of: signals) }
                 } else {
                     running -= 1
                 }
             }
         }
+    }
+
+    private static func next(of signals: AsyncStream<Void>) async -> Bool {
+        for await _ in signals { break }
+        return true
     }
 
     /// Of several files together, so that many small ones are handed over too.
