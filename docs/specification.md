@@ -145,7 +145,7 @@ The vault is a tree of folders holding files; photos, videos, PDF and TXT open i
 - A folder is shown as a list or as a grid of thumbnails.
 - Actions on an item: open, choose the mode of its content or remove it from the device, rename, move, export, delete.
 - iPhone and iPad: Select in the menu of the header or of an item starts selecting several items, in the list and in the grid. Taps then select and deselect. The header shows the number, Select All, Done and a menu with the actions for all selected items: share, move, choose the mode or remove from the device, delete; in the trash restore and delete permanently. An action that is not possible for all of them is disabled. Done, another folder and a lock end the selecting; an action does not.
-- Status on every item: on device, on device in part with a percentage of the size, in iCloud only, waiting for upload, transfer in progress with a percentage. Icons tell always offline and always online apart in every state.
+- Status on every item: on device, on device in part with a percentage of the size, in iCloud only, waiting for upload, transfer in progress with a percentage. The percentage of a folder is over the size of all files in it, so a finished file does not take it back. Icons tell always offline and always online apart in every state.
 - Vault trash: deleted items are removed permanently after 30 days. On a device that is loading the vault from iCloud for the first time, folders cannot be deleted permanently until everything has arrived.
 
 ### Viewers
