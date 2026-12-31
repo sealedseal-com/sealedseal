@@ -27,7 +27,10 @@ extension SyncStore {
     /// Each with the sealed bytes that wait. `ids` limits the question to some files.
     public func filesForWiFi(over limit: Int64, among ids: Set<FileID>? = nil) throws -> [FileID: Int64] {
         let list = (ids ?? []).map { "\"\($0.hex)\"" }.joined(separator: ",")
-        // Only the last chunk may be shorter, so one that is only in iCloud counts as the longest here.
+        // Only the last chunk may be shorter, so one that is only in iCloud counts as any other here. When only the last one
+        // is here, nothing says how long the others are, and they count as those of every import.
+        let longest = "MAX(CASE WHEN idx < chunk_count - 1 THEN size END)"
+        let usual = ChunkLayout.defaultChunkSize + ChunkCipher.overhead
         let rows = try database.rows(
             """
             SELECT file_id, SUM(CASE WHEN chunks.uploaded = 0 THEN size ELSE 0 END) AS rest
@@ -37,7 +40,8 @@ extension SyncStore {
                 AND NOT EXISTS (SELECT 1 FROM meta WHERE key = '\(Self.cellularPrefix)' || file_id)
             GROUP BY file_id
             HAVING rest > 0
-                AND SUM(size) + (chunk_count - COUNT(*)) * MAX(size) - chunk_count * \(ChunkCipher.overhead) > ?
+                AND SUM(size) + (chunk_count - COUNT(*)) * COALESCE(\(longest), \(usual))
+                    - chunk_count * \(ChunkCipher.overhead) > ?
             """, [.text("[\(list)]"), .int(limit)])
         return rows.reduce(into: [:]) { files, row in
             if case .text(let hex) = row[0], let id = FileID(hex: hex), case .int(let rest) = row[1] {
