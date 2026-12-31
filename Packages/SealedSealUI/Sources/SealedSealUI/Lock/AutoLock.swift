@@ -1,8 +1,8 @@
 import Foundation
 import Observation
 
-/// Locks after a time without any activity of the user. A playing video and an import that makes progress are an
-/// activity too. The time is a setting of this device.
+/// Locks after a time without any activity of the user. A playing video is an activity too, and so is the progress of an
+/// import or of the preparation of files for another app. The time is a setting of this device.
 @MainActor @Observable
 public final class AutoLock {
     static let choices = [1, 2, 5, 10, 15, 30, 60]
@@ -71,9 +71,9 @@ public final class AutoLock {
         }
     }
 
-    /// An import moved forward or ended, so the time starts again. Progress that comes too late does not postpone the
-    /// lock. In the background no wait runs, and none may start.
-    func importDidProgress() {
+    /// An import or the preparation of files for another app moved forward or ended, so the time starts again. Progress
+    /// that comes too late does not postpone the lock. In the background no wait runs, and none may start.
+    func workDidProgress() {
         guard waiting != nil, !expireIfIdle() else { return }
         lastActivity = now()
     }

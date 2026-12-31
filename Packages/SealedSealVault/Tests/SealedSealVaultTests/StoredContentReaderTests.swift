@@ -186,7 +186,13 @@ import Testing
         try await export(reader, to: target) { step in steps.withLock { $0.append(step) } }
         #expect(try Data(contentsOf: target) == content)
         let writing = [1, 2, 3].map { ExportStep.writing(Double($0) / 3) }
-        #expect(steps.withLock { $0 } == [.downloading(0), .downloading(1)] + writing)
+        // One report for each chunk, in the order in which they come; all but the last one are equally large.
+        let downloading = steps.withLock { $0 }.dropLast(3).compactMap {
+            if case .downloading(let part) = $0 { part } else { nil }
+        }
+        #expect(downloading.count == 4 && downloading.first == 0 && downloading.last == 1)
+        #expect(zip(downloading, downloading.dropFirst()).allSatisfy { $0 < $1 })
+        #expect(steps.withLock { $0 }.suffix(3) == writing[...])
         await phone.engine.stop()
     }
 

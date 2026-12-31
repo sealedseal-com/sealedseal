@@ -94,6 +94,7 @@ public final class AppModel {
         }
         sync.onProgress = { [weak self] in await self?.contentDidMove() }
         shareOut.onLocked = { [weak self] in self?.beginLocking() }
+        shareOut.onProgress = { [weak self] in self?.autoLock?.workDidProgress() }
         sharing.start { [weak self] in self?.beginLocking() }
     }
 
@@ -271,7 +272,7 @@ public final class AppModel {
             // The Lock button.
             onLocked: { [weak self] in self?.beginLocking(isByHand: true) })
         browser.backgroundImport = backgroundImport
-        browser.onImportProgress = { [weak self] in self?.autoLock?.importDidProgress() }
+        browser.onImportProgress = { [weak self] in self?.autoLock?.workDidProgress() }
         browser.onUnreportedFiles = { [weak self] in self?.addUnreportedFiles($0) }
         browser.notImportedCount = unreportedFileCount
         unreportedFileCount = 0

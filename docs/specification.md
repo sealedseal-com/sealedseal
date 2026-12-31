@@ -214,6 +214,7 @@ The vault locks itself according to its settings and does not unlock while the d
 - Mac: by default the vault locks after 5 minutes of inactivity and always when the screen locks or the Mac sleeps.
 - A video that is really playing counts as activity, so the vault does not lock for inactivity. A paused, stalled or finished video does not count. All other reasons to lock work also during playback.
 - A running import holds off the lock for inactivity in the same way, on all devices and without a setting, but only while it makes progress: sealed bytes, or a download from a cloud folder that moves. When nothing has moved for the time of the limit, the vault locks. A download whose progress the system does not tell counts as standing still. After the last file the time starts again from the beginning. All other reasons to lock, including the delay in the background on iPhone and iPad, work as without an import and end it.
+- iPhone and iPad: preparing files for another app (section 5) holds off the lock for inactivity in the same way, but only while it makes progress: a downloaded part of the content, written bytes or a finished file. When nothing has moved for the time of the limit, the vault locks. When the preparation ends, fails or is cancelled, the time starts again from the beginning; the open share sheet does not hold it off. All other reasons to lock work as without it and end it.
 - Manual locking with the Lock button.
 - On locking, keys and decrypted content are wiped from memory.
 

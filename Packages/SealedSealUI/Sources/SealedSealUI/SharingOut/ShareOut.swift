@@ -23,7 +23,28 @@ public final class ShareOut {
         let id: UUID
         let number: Int
         let total: Int
-        var step = ExportStep.writing(0)
+        private(set) var step = ExportStep.writing(0)
+
+        init(id: UUID, number: Int, total: Int) {
+            (self.id, self.number, self.total) = (id, number, total)
+        }
+
+        /// The steps may arrive late or out of order. Returns whether the file really moved forward: more of it is
+        /// downloaded or written than before.
+        mutating func advance(to next: ExportStep) -> Bool {
+            let isAhead =
+                switch (step, next) {
+                case (.downloading(let earlier), .downloading(let part)), (.writing(let earlier), .writing(let part)):
+                    part > earlier
+                case (.downloading, .writing): true
+                case (.writing(let earlier), .downloading(let part)):
+                    // A download comes only before the writing.
+                    earlier == 0 && part > 0
+                }
+            // The start of a download is shown, but nothing has moved yet.
+            if isAhead || (step == .writing(0) && next == .downloading(0)) { step = next }
+            return isAhead
+        }
     }
 
     struct Sheet: Equatable {
@@ -52,6 +73,9 @@ public final class ShareOut {
     @ObservationIgnored var closeSheet: (_ animated: Bool) -> Void = { _ in }
     /// The vault turned out to be locked.
     @ObservationIgnored var onLocked: () -> Void = {}
+    /// The preparation moved forward or ended, which holds off the lock for inactivity. It may lock the vault when the
+    /// time is already over. Never called while the sheet is open.
+    @ObservationIgnored var onProgress: () -> Void = {}
     /// Set when the app starts on iPhone and iPad.
     @ObservationIgnored var backgroundTime: (any BackgroundTime)?
 
@@ -109,7 +133,9 @@ public final class ShareOut {
 
     /// The Cancel button next to the progress.
     func cancelPreparation() {
-        if case .preparing(let preparation) = step { remove(preparation.id) }
+        guard case .preparing(let preparation) = step else { return }
+        remove(preparation.id)
+        onProgress()
     }
 
     private func prepare(_ entries: [CatalogEntry], as id: UUID) async {
@@ -125,14 +151,19 @@ public final class ShareOut {
                     Task { @MainActor in self?.report(step, ofFile: index + 1, in: id) }
                 }
                 files.append(target)
+                // Also a file without any report, and the end of the last one, from which the whole time runs.
+                if shares[id] != nil { onProgress() }
             }
             guard shares[id] != nil else { return }
             step = .sheet(Sheet(id: id, files: files))
         } catch {
             // Cancelled or locked; the files are already deleted.
             guard shares[id] != nil else { return }
-            remove(id)
             let error = VaultError(error)
+            // It may lock the vault, which deletes the files and leaves nothing to report.
+            if error != .locked { onProgress() }
+            guard shares[id] != nil else { return }
+            remove(id)
             if error == .locked { onLocked() } else { problem = error }
         }
     }
@@ -141,8 +172,9 @@ public final class ShareOut {
         guard case .preparing(var preparation) = step, preparation.id == id, preparation.number == number else {
             return
         }
-        preparation.step = exportStep
+        let hasMoved = preparation.advance(to: exportStep)
         step = .preparing(preparation)
+        if hasMoved { onProgress() }
     }
 
     /// Content that is not on this device needs the space twice: it is downloaded encrypted first.
