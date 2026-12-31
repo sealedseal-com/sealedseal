@@ -17,8 +17,12 @@ public final class AutoLock {
             // Choosing the time is an activity, and the running wait counts with the old time.
             lastActivity = now()
             startWaiting()
+            screen.limit = minute * minutes
         }
     }
+
+    /// Keeps the screen on while the same progress holds off the lock.
+    let screen: WorkingScreen
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let minute: Duration
@@ -28,22 +32,30 @@ public final class AutoLock {
     @ObservationIgnored private var waiting: Task<Void, Never>?
     @ObservationIgnored private var isVideoRunning = false
 
-    /// `onExpire` is called once; the next activity starts the time again.
-    public convenience init(defaults: UserDefaults = .standard, onExpire: @escaping () -> Void) {
-        self.init(defaults: defaults, minute: .seconds(60), now: { ContinuousClock.now }, onExpire: onExpire)
+    /// `onExpire` is called once; the next activity starts the time again. `keepScreenOn` gets `true` when the system
+    /// must not turn the screen off, and `false` when it may again; only iPhone and iPad need it.
+    public convenience init(
+        defaults: UserDefaults = .standard, keepScreenOn: @escaping (Bool) -> Void = { _ in },
+        onExpire: @escaping () -> Void
+    ) {
+        self.init(
+            defaults: defaults, minute: .seconds(60), now: { ContinuousClock.now }, keepScreenOn: keepScreenOn,
+            onExpire: onExpire)
     }
 
     /// The clock must run also while the Mac sleeps, as `ContinuousClock` does.
     init(
         defaults: UserDefaults, minute: Duration, now: @escaping () -> ContinuousClock.Instant,
-        onExpire: @escaping () -> Void
+        keepScreenOn: @escaping (Bool) -> Void = { _ in }, onExpire: @escaping () -> Void
     ) {
         self.defaults = defaults
         self.minute = minute
         self.now = now
         self.onExpire = onExpire
         let stored = defaults.integer(forKey: Self.key)
-        minutes = Self.choices.contains(stored) ? stored : Self.defaultMinutes
+        let minutes = Self.choices.contains(stored) ? stored : Self.defaultMinutes
+        self.minutes = minutes
+        screen = WorkingScreen(limit: minute * minutes, now: now, keepOn: keepScreenOn)
         lastActivity = now()
     }
 
@@ -73,9 +85,11 @@ public final class AutoLock {
 
     /// An import or the preparation of files for another app moved forward or ended, so the time starts again. Progress
     /// that comes too late does not postpone the lock. In the background no wait runs, and none may start.
-    func workDidProgress() {
+    /// `running` is the work when it goes on, and then the screen stays on too.
+    func workDidProgress(_ running: LongWork?) {
         guard waiting != nil, !expireIfIdle() else { return }
         lastActivity = now()
+        if let running { screen.workDidProgress(running) }
     }
 
     /// Stops the time until the next activity. Locks when the time is already over.

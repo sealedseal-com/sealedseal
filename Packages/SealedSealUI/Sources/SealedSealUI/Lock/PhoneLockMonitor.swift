@@ -20,7 +20,9 @@ public final class PhoneLockMonitor: NSObject {
         super.init()
         model.backgroundImport = backgroundImport
         model.shareOut.backgroundTime = BackgroundWork(name: "Sharing files")
-        model.autoLock = AutoLock { [weak self] in self?.lockAfterInactivity() }
+        model.autoLock = AutoLock(
+            keepScreenOn: { UIApplication.shared.isIdleTimerDisabled = $0 },
+            onExpire: { [weak self] in self?.lockAfterInactivity() })
     }
 
     public func start() {

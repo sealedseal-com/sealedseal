@@ -77,6 +77,7 @@ Decisions of the owner of 30 December 2026:
 - A playing video holds off the lock for inactivity, because nobody touches the device while watching. So that a video in the background never does that, covering the content pauses it, and only the user continues.
 - A running import holds off the lock for inactivity too, because a large one takes longer than the limit and nobody touches the device meanwhile. Only real progress counts, so that an import that hangs cannot keep the vault open.
 - Preparing files for another app on iPhone and iPad holds off the lock for inactivity in the same way as an import, because a large file is first downloaded from iCloud and a lock would throw the work away. The open share sheet does not, because then the app waits for the user and readable copies are on the disk.
+- The same progress keeps the screen of iPhone and iPad on. Otherwise the system would turn it off after as little as 30 seconds and lock the device, which locks the vault whatever the inactivity lock does. A work that stands still lets the screen go after the limit of the inactivity lock, so nothing can keep it on for good.
 
 ## 7. Organization of the vault
 
