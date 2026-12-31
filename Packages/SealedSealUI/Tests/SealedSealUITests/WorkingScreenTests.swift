@@ -257,14 +257,17 @@ import Testing
         background.sceneChanged(to: .active)
         #expect(screen.isOn)
 
+        clock.now += .seconds(100)
         background.sceneChanged(to: .inactive)
         background.sceneChanged(to: .background)
+        clock.now += .seconds(200)
         await running.move(to: 0.6)
         #expect(!screen.isOn)
         background.sceneChanged(to: .inactive)
         #expect(!screen.isOn)
+        clock.now += .seconds(50)
+        // The progress in the background counts, although a slow work may not move again soon.
         background.sceneChanged(to: .active)
-        await running.move(to: 0.8)
         #expect(screen.isOn)
         // It ends while the app is away.
         background.sceneChanged(to: .inactive)
@@ -337,6 +340,24 @@ import Testing
             if !isOn { break }
         }
         #expect(seen == [true, false])
+        withExtendedLifetime(working) {}
+    }
+
+    /// The wait began with the later time of the work that ended.
+    @Test func stalledWorkIsNoticedAfterOtherEnds() async {
+        let (changes, change) = AsyncStream.makeStream(of: Bool.self)
+        let clock = Clock()
+        clock.now = .now
+        let start = clock.now
+        // The real clock, moved forward by what the test adds.
+        let working = WorkingScreen(
+            limit: .seconds(600), now: { clock.now + start.duration(to: .now) }, keepOn: { change.yield($0) })
+        working.workDidProgress(.importing)
+        clock.now += .seconds(599)
+        working.workDidProgress(.sharingOut)
+        for _ in 0..<50 { await Task.yield() }
+        working.workDidEnd(.sharingOut)
+        for await isOn in changes where !isOn { break }
         withExtendedLifetime(working) {}
     }
 }

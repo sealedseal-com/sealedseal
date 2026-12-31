@@ -47,6 +47,8 @@ final class WorkingScreen {
     /// The work is finished, failed or cancelled.
     func workDidEnd(_ work: LongWork) {
         guard movedAt.removeValue(forKey: work) != nil else { return }
+        // The running wait may count with the time of this work, which is later than that of the others.
+        stopWaiting()
         update()
     }
 

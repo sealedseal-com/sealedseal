@@ -87,8 +87,11 @@ public final class AutoLock {
     /// that comes too late does not postpone the lock. In the background no wait runs, and none may start.
     /// `running` is the work when it goes on, and then the screen stays on too.
     func workDidProgress(_ running: LongWork?) {
-        guard waiting != nil, !expireIfIdle() else { return }
-        lastActivity = now()
+        if waiting != nil {
+            guard !expireIfIdle() else { return }
+            lastActivity = now()
+        }
+        // Also in the background, where it changes nothing before the return.
         if let running { screen.workDidProgress(running) }
     }
 
