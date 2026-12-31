@@ -22,9 +22,7 @@ struct ItemPicture: View {
                 case .tile: tile(image)
                 }
             } else {
-                Image(systemName: entry.icon)
-                    .font(size == .row ? .system(size: 15) : .system(size: 34, weight: .light))
-                    .foregroundStyle(Theme.Colors.textSecondary)
+                icon.foregroundStyle(Theme.Colors.textSecondary)
             }
         }
         .frame(width: size == .row ? Self.rowSide(isTouch: isTouch) : nil)
@@ -36,6 +34,15 @@ struct ItemPicture: View {
             if !Task.isCancelled { image = loaded }
         }
         .onDisappear { image = nil }
+    }
+
+    @ViewBuilder private var icon: some View {
+        let symbol = Image(systemName: entry.icon)
+        switch size {
+        // Symbols have different proportions, so the longer side of each one is that of a thumbnail.
+        case .row: symbol.resizable().scaledToFit().fontWeight(.light)
+        case .tile: symbol.font(.system(size: 34, weight: .light))
+        }
     }
 
     private func row(_ image: CGImage) -> some View {

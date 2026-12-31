@@ -7,7 +7,7 @@ import Testing
 
 @testable import SealedSealUI
 
-/// The row of iPhone and iPad: the picture is centered against the name and the details together.
+/// The rows of the list. On iPhone and iPad the picture is centered against the name and the details together.
 @MainActor @Suite struct ItemRowTests {
     /// Where something is drawn, in points from the top left corner.
     private struct Ink {
@@ -37,10 +37,10 @@ import Testing
     }
 
     private func row(
-        _ browser: VaultBrowser, _ entry: CatalogEntry, typeSize: DynamicTypeSize = .large
+        _ browser: VaultBrowser, _ entry: CatalogEntry, typeSize: DynamicTypeSize = .large, isTouch: Bool = true
     ) -> some View {
         ItemRow(model: browser, entry: entry, isSelected: browser.selection.contains(entry.id))
-            .environment(\.isTouch, true).environment(\.isNarrow, true)
+            .environment(\.isTouch, isTouch).environment(\.isNarrow, isTouch)
             .environment(\.dynamicTypeSize, typeSize).environment(\.locale, Locale(identifier: "en"))
             .environment(\.colorScheme, .dark)
     }
@@ -65,10 +65,9 @@ import Testing
         return try Pixels(try #require(bitmap.cgImage))
     }
 
-    /// Without the line between the rows, which is at the top.
     private func ink(_ pixels: Pixels, columns: Range<Int>, rows: Range<Int>? = nil) throws -> Ink {
         var found: Ink?
-        for row in rows ?? 2..<pixels.height {
+        for row in rows ?? 0..<pixels.height {
             for column in columns where pixels[column, row].luminance > 0.12 {
                 let old = found ?? Ink(columns: column...column, rows: row...row)
                 found = Ink(
@@ -140,11 +139,162 @@ import Testing
         for item in browser.items {
             let name = item.name == Self.longName ? 2 * line : line
             let found = height(row(browser, item))
-            // The name was next to the picture and the details were under both.
-            let before = 20 + max(CGFloat(Self.side), name) + 4 + details
-            #expect(abs(found - (20 + max(CGFloat(Self.side), name + 4 + details))) <= 1, "\(item.name)")
+            let content = max(CGFloat(Self.side), name + ListMetrics.lineSpacing + details)
+            #expect(abs(found - (2 * ListMetrics.touchPadding + content)) <= 1, "\(item.name)")
             #expect(found >= 44)
-            if item.name != Self.longName { #expect(found <= before - 15) }
+            // The padding was 10 and the distance of the lines 4.
+            #expect(found < 20 + max(CGFloat(Self.side), name + 4 + details), "\(item.name)")
+        }
+    }
+
+    @Test func linesAreOnePointApart() {
+        let line = CGSize(width: 40, height: 30)
+        let view = ItemLines {
+        } picture: {
+            Color.white.frame(width: 36, height: 36)
+        } name: {
+            Color.white.frame(width: line.width, height: line.height)
+        } details: {
+            Color.white.frame(width: line.width, height: line.height)
+        }
+        #expect(height(view) == 2 * line.height + ListMetrics.lineSpacing + 2 * ListMetrics.touchPadding)
+        #expect((1...2).contains(ListMetrics.lineSpacing))
+    }
+
+    @Test func rowOfMacHoldsStatusOnTwoLines() async throws {
+        let (service, browser) = try await makeBrowser()
+        for name in ["photo.jpg", Self.longName] {
+            _ = try await service.addFile(named: name, content: Data(count: 1000), into: nil)
+        }
+        await load(browser)
+        for item in browser.items {
+            #expect(height(row(browser, item, isTouch: false), width: 900) == ListMetrics.columnsHeight, "\(item.name)")
+        }
+
+        func label(_ status: ItemStatus) -> some View {
+            StatusLabel(status: StatusText(status, isSynchronized: true)).font(Theme.Fonts.body)
+                .environment(\.locale, Locale(identifier: "cs"))
+        }
+        let states: [ItemState] = [
+            .missing, .uploading(percent: 100), .waitingForUpload, .notUploadedYet, .downloading(percent: 100),
+            .onDevice, .partial(percent: 100), .inCloudOnly,
+        ]
+        let line = height(Text(verbatim: "photo.jpg").font(Theme.Fonts.body))
+        var longest: CGFloat = 0
+        for state in states {
+            for mode in [StorageMode.alwaysOffline, .alwaysOnline] {
+                let status = ItemStatus(state: state, mode: mode, source: .own)
+                longest = max(longest, height(label(status).lineLimit(2), width: 220))
+            }
+        }
+        #expect(longest >= 2 * line, "no status needs two lines")
+        #expect(longest <= ListMetrics.columnsHeight)
+        #expect(ListMetrics.columnsHeight < 45)
+    }
+
+    /// Neither between the rows nor under the headings of the columns and the last row.
+    @Test func listHasNoLines() async throws {
+        let (service, browser) = try await makeBrowser()
+        for name in ["photo.jpg", "video.mov", "backup.zip"] {
+            _ = try await service.addFile(named: name, content: Data(count: 1000), into: nil)
+        }
+        await load(browser)
+        for isTouch in [false, true] {
+            let size = CGSize(width: 900, height: 260)
+            let host = NSHostingView(
+                rootView: ItemsView(model: browser, layout: .list) { _ in }
+                    .environment(\.isTouch, isTouch).environment(\.isNarrow, isTouch)
+                    .environment(\.locale, Locale(identifier: "en")).environment(\.colorScheme, .dark)
+                    .frame(width: size.width, height: size.height).background(.black))
+            host.frame = CGRect(origin: .zero, size: size)
+            let drawn = try Pixels(of: host)
+            let scale = drawn.width / Int(size.width)
+            // At the right edge there is nothing but a line; the columns and the texts end before it.
+            let edge = (drawn.width - 26 * scale)..<(drawn.width - 20 * scale)
+            for row in 0..<drawn.height {
+                let isEmpty = edge.allSatisfy { drawn[$0, row].luminance < 0.005 }
+                #expect(isEmpty, "touch: \(isTouch), row \(row)")
+            }
+            // The rows themselves were drawn.
+            #expect(drawn.all.contains { $0.luminance > 0.5 })
+        }
+    }
+
+    /// Symbols have different proportions: the longer side of each one is that of a thumbnail.
+    @Test func iconIsAsLargeAsThumbnail() async throws {
+        let (service, browser) = try await makeBrowser()
+        _ = try await service.createFolder(named: "Folder", in: nil)
+        let names = ["a.jpg", "b.mov", "c.pdf", "d.txt", "e.zip", "f.m4a", "g.docx", "h"]
+        for name in names { _ = try await service.addFile(named: name, content: Data(count: 1000), into: nil) }
+        let pictured = try await service.addFile(named: "pictured.jpg", content: Data(count: 1000), into: nil).id
+        await service.setThumbnail(try ThumbnailTests.thumbnail(), of: pictured)
+        await load(browser)
+        #expect(browser.items.count == names.count + 2)
+        for isTouch in [true, false] {
+            let side = Int(ItemPicture.rowSide(isTouch: isTouch))
+            for item in browser.items {
+                let margin = 6
+                let view = ItemPicture(model: browser, entry: item, size: .row).environment(\.isTouch, isTouch)
+                    .padding(CGFloat(margin))
+                let whole = CGFloat(side + 2 * margin)
+                #expect(height(view) == whole, "\(item.name)")
+                let found = try ink(pixels(view, width: whole), columns: 0..<Int(whole))
+                // The symbols have narrow margins of their own, the one of a sound the widest.
+                #expect(abs(max(found.columns.count, found.rows.count) - side) <= 3, "\(item.name), \(found)")
+                // Nothing is outside the square, and what is narrower is in its middle.
+                for range in [found.columns, found.rows] {
+                    #expect(range.lowerBound >= margin && range.upperBound < margin + side, "\(item.name), \(found)")
+                    let middle = Double(range.lowerBound + range.upperBound + 1) / 2
+                    #expect(abs(middle - Double(whole) / 2) <= 1.5, "\(item.name), \(found)")
+                }
+            }
+        }
+    }
+
+    /// The name starts at the same place for every icon and does not move when the thumbnail is loaded.
+    @Test func picturesDoNotMoveNames() async throws {
+        let (service, browser) = try await makeBrowser()
+        for name in ["H.pdf", "H.zip", "H.jpg"] {
+            _ = try await service.addFile(named: name, content: Data(count: 1000), into: nil)
+        }
+        await load(browser)
+        for isTouch in [true, false] {
+            let after = Int(ItemPicture.rowSide(isTouch: isTouch)) + (isTouch ? 4 : 12)
+            let starts = try browser.items.map {
+                let drawn = try pixels(row(browser, $0, isTouch: isTouch), width: 900)
+                return try ink(drawn, columns: after + 4..<200).columns.lowerBound
+            }
+            #expect(Set(starts).count == 1, "\(starts)")
+        }
+    }
+
+    /// For looking at the rows; see `OffscreenRenderer`.
+    @Test(.enabled(if: OffscreenRenderer.directory != nil)) func renderings() async throws {
+        let (service, browser) = try await makeBrowser()
+        _ = try await service.createFolder(named: "Smlouvy", in: nil)
+        let states: [(String, ItemState)] = [
+            ("foto.heic", .onDevice), ("video.mov", .uploading(percent: 43)), ("najem.pdf", .waitingForUpload),
+            ("smlouva.pdf", .notUploadedYet), ("zaloha.zip", .missing), ("nahravka.m4a", .inCloudOnly),
+            ("poznamky.txt", .partial(percent: 12)), (Self.longName, .downloading(percent: 58)),
+        ]
+        for (number, (name, state)) in states.enumerated() {
+            let id = try await service.addFile(named: name, content: Data(count: 1_200_000), into: nil).id
+            if number < 3 { await service.setThumbnail(try ThumbnailTests.thumbnail(shift: number), of: id) }
+            await service.setState(state, of: id)
+        }
+        await load(browser)
+        for isSelecting in [false, true] {
+            if isSelecting { browser.startSelecting() }
+            for item in browser.items[2...4] { browser.select(item.id, .toggle) }
+            for (name, isTouch, width) in [("phone", true, 390.0), ("mac", false, 900)]
+            where isTouch || !isSelecting {
+                try await OffscreenRenderer.render(
+                    ItemsView(model: browser, layout: .list) { _ in }
+                        .environment(\.isTouch, isTouch).environment(\.isNarrow, isTouch)
+                        .background(Theme.Colors.background),
+                    named: "rows-\(name)-\(isSelecting)", size: CGSize(width: width, height: 520))
+            }
+            browser.clearSelection()
         }
     }
 
@@ -157,7 +307,7 @@ import Testing
         let text = 4 + Self.side + 4..<drawn.width
         let whole = try ink(drawn, columns: text)
         let middle = (whole.rows.lowerBound + whole.rows.upperBound) / 2
-        let name = try ink(drawn, columns: text, rows: 2..<middle)
+        let name = try ink(drawn, columns: text, rows: 0..<middle)
         let details = try ink(drawn, columns: text, rows: middle + 1..<drawn.height)
         #expect(abs(name.columns.lowerBound - details.columns.lowerBound) <= 1)
     }
@@ -217,7 +367,7 @@ import Testing
                 size: CGSize(width: width, height: CGFloat(drawn.height)), languages: ["cs"])
             let all = try ink(drawn, columns: 0..<drawn.width)
             #expect(all.columns.upperBound < Int(width), "selecting: \(isSelecting)")
-            #expect(all.rows.lowerBound >= 8 && all.rows.upperBound < drawn.height - 8)
+            #expect(all.rows.lowerBound >= 6 && all.rows.upperBound < drawn.height - 6)
         }
     }
 }

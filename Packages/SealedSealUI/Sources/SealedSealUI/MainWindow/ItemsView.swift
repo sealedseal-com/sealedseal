@@ -90,7 +90,6 @@ struct ItemsView: View {
                     ItemRow(model: model, entry: entry, isSelected: model.selection.contains(entry.id))
                         .modifier(interactions(for: entry))
                 }
-                Theme.Colors.rowSeparator.frame(height: 1)
             }
         case .grid:
             LazyVGrid(
@@ -209,6 +208,16 @@ private struct ListHeading: View {
     }
 }
 
+/// The distances of the list, all in one place. The size of the pictures is `ItemPicture.rowSide`.
+enum ListMetrics {
+    /// Above and below the content of a row on iPhone and iPad. With the picture the row has at least 44 points.
+    static let touchPadding: CGFloat = 8
+    /// Between the name and the details under it on iPhone and iPad.
+    static let lineSpacing: CGFloat = 1
+    /// The height of a row with columns on the Mac. A status on two lines fits in it.
+    static let columnsHeight: CGFloat = 40
+}
+
 struct ItemRow: View {
     let model: VaultBrowser
     let entry: CatalogEntry
@@ -217,10 +226,9 @@ struct ItemRow: View {
 
     var body: some View {
         Group {
-            if isTouch { lines } else { columns.frame(height: 45) }
+            if isTouch { lines } else { columns.frame(height: ListMetrics.columnsHeight) }
         }
         .background(isSelected ? Theme.Colors.rowSelection : .clear, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(alignment: .top) { Theme.Colors.rowSeparator.frame(height: 1) }
     }
 
     /// The columns of the Mac do not fit iPhone, and with large text not even iPad.
@@ -279,21 +287,22 @@ struct ItemLines<Mark: View, Picture: View, Name: View, Details: View>: View {
             mark
             HStack(spacing: 10) {
                 picture
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: ListMetrics.lineSpacing) {
                     name
                     // One layout of the same views, because the label would lose its status in a new one.
                     detailsLayout { details }
                 }
             }
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, ListMetrics.touchPadding)
         .padding(.horizontal, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var detailsLayout: AnyLayout {
         typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: ListMetrics.lineSpacing))
+            : AnyLayout(HStackLayout(spacing: 12))
     }
 }
 
