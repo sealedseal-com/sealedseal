@@ -24,6 +24,8 @@ struct ElsewhereState {
     /// When iCloud last did not have a chunk of the file. Only a chunk found soon after that has just arrived.
     fileprivate var missedAt: [FileID: Date] = [:]
     fileprivate var movedAt: [FileID: Date] = [:]
+    /// Stops the icons in time, because the next question may be far away.
+    fileprivate var motionEnd: Task<Void, Never>?
     fileprivate var failures = 0
     /// Files with all chunks in iCloud whose entry has not come, how many times it was looked for, and the next round for it.
     fileprivate var whole: Set<FileID> = []
@@ -60,12 +62,15 @@ extension SyncEngine {
         elsewhere.task = nil
         task?.cancel()
         await task?.value
+        elsewhere.movedAt = [:]
+        showElsewhere()
     }
 
     /// The vault has locked or is another one. A wait asked for by the server goes on.
     func forgetElsewhere() {
         var new = ElsewhereState()
         (new.task, new.round, new.failures) = (elsewhere.task, elsewhere.round, elsewhere.failures)
+        new.motionEnd = elsewhere.motionEnd
         elsewhere = new
         showElsewhere()
     }
@@ -189,6 +194,28 @@ extension SyncEngine {
         }
         let (bytes, moving) = (elsewhere.bytes, Set(elsewhere.movedAt.keys))
         publisher.update { ($0.uploadsElsewhere, $0.movingElsewhere) = (bytes, moving) }
+        endMotionInTime()
+    }
+
+    /// Independent of the questions, which may wait for the server or for a long cycle.
+    private func endMotionInTime() {
+        guard let first = elsewhere.movedAt.values.min() else {
+            elsewhere.motionEnd?.cancel()
+            return elsewhere.motionEnd = nil
+        }
+        guard elsewhere.motionEnd == nil else { return }
+        // A second later, so that a round at the same time does it itself.
+        let wait = configuration.elsewherePatience - now().timeIntervalSince(first) + 1
+        elsewhere.motionEnd = Task { [weak self, sleep] in
+            guard (try? await sleep(wait)) != nil else { return }
+            await self?.motionMayHaveEnded()
+        }
+    }
+
+    private func motionMayHaveEnded() {
+        guard !Task.isCancelled else { return }
+        elsewhere.motionEnd = nil
+        showElsewhere()
     }
 
     /// The last chunk is there, so the entry should follow soon. A notification about it may be late or never come. The

@@ -341,6 +341,33 @@ import Testing
         await phone.close()
     }
 
+    /// The icon must not wait for the next question, which may be far away.
+    @Test func iconStandsAlsoDuringALongWait() async throws {
+        let gate = Gate(chunks: 2)
+        let upload = try await startUpload(gate)
+        let (mac, phone) = (upload.mac, upload.phone)
+        let file = upload.file
+        #expect(await eventually { await cloud.names(in: .chunks).count == 2 })
+        await phone.engine.setShown([file])
+        await roundEnds(phone)
+        await open(gate, 4)
+        await nextRound(phone)
+        await phone.engine.publisher.setWaiting(
+            UUID(), because: .throttled(after: 700), for: 0,
+            until: clock.now.addingTimeInterval(700 + Self.interval))
+        await nextRound(phone, next: 700)
+        #expect(try await phone.state.movingElsewhere == [file])
+        let count = await questions().count
+
+        clock.advance(by: 170)
+        time.advance(by: 170)
+        #expect(await eventually { (try? await phone.state.movingElsewhere.isEmpty) == true })
+        #expect(try await percent(file, on: phone) == 40)
+        #expect(await questions().count == count)
+        for device in [mac, phone] { await device.close() }
+        #expect(time.waits.isEmpty)
+    }
+
     /// A question without an answer holds nothing else.
     @Test func syncDoesNotWaitForTheQuestion() async throws {
         let phone = try await Device("phone", vaults, cloud, clock: clock, time: time)

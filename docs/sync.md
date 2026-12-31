@@ -135,7 +135,7 @@ A file that another device is uploading has no content here, only its entry with
 - **Errors.** After a failure the wait doubles up to 15 minutes. When iCloud asks to wait, whichever request it was, the questions wait at least as long. They show no error and no pause.
 - **For display only.** What was found stays in memory until the lock. It is no confirmation, changes nothing in the database and starts no download.
 - **The end.** When all chunks are there, the file stays at 99 % until its entry says `content` = 1. The device looks for the entry with a cycle at once, then after 20, 40, 80 seconds and so on, at most every 15 minutes, because the other device may have been closed. A file to be kept here is then downloaded by the same cycle.
-- **Standing.** Nobody can know whether the other device is working right now. When no new chunk was found for 180 seconds, the number stays and the icon stands still.
+- **Standing.** Nobody can know whether the other device is working right now. When no new chunk was found for 180 seconds, the number stays and the icon stands still, also while the next question waits for the server or for a cycle.
 
 ### Uploads without the app
 
