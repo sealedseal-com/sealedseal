@@ -189,7 +189,8 @@ public final class ShareOut {
             let size = entry.layout?.plaintextLength ?? 0
             switch try await service.status(of: entry.id).state {
             case .onDevice, .onlyOnThisDevice, .uploading, .waitingForUpload: needed += size
-            case .inCloudOnly, .partial, .downloading, .notUploadedYet, .missing: needed += 2 * size
+            case .inCloudOnly, .partial, .downloading, .notUploadedYet, .uploadingElsewhere, .missing:
+                needed += 2 * size
             }
         }
         if let free = copies.freeBytes(), free < needed { throw VaultError.diskFull }

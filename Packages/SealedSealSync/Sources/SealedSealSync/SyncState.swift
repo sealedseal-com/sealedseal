@@ -65,6 +65,12 @@ public struct SyncState: Sendable, Equatable {
     /// Files whose transfer, in either direction, has moved in the last half a minute. The others stand.
     public internal(set) var moving: Set<FileID> = []
 
+    /// Files that other devices are uploading: how many sealed bytes iCloud was seen to have. For display only; it confirms
+    /// nothing. Only of files the user can see.
+    public internal(set) var uploadsElsewhere: [FileID: Int64] = [:]
+    /// Those of them that have grown a short while ago. Whether the other device works right now cannot be known.
+    public internal(set) var movingElsewhere: Set<FileID> = []
+
     /// Grows with every chunk stored on this device. The percentages do not tell it: a chunk may be less than one percent,
     /// a small file may come and go between two looks, and what readers ask for is not there.
     public internal(set) var contentVersion = 0
@@ -123,6 +129,8 @@ final class StatePublisher: Sendable {
         var stop: SyncState.Pause?
         var isStorageFull = false
         var isDeviceFull = false
+        /// Until when the server asked any request to wait.
+        var throttledUntil: Date?
         var uploads: [FileID: Transfer] = [:]
         var downloads: [FileID: Transfer] = [:]
         var watchers: [UUID: AsyncStream<SyncState>.Continuation] = [:]
@@ -190,6 +198,7 @@ final class StatePublisher: Sendable {
     /// `seconds` is how long this request has been waiting, with this wait that ends at `date`.
     func setWaiting(_ key: UUID, because error: CloudError, for seconds: Double, until date: Date) {
         publish {
+            if case .throttled = error { $0.throttledUntil = max(date, $0.throttledUntil ?? date) }
             switch error {
             case .offline: $0.waits[key] = Wait(reason: .offline)
             case .stalled: $0.waits[key] = Wait(reason: .stalled)
@@ -198,6 +207,8 @@ final class StatePublisher: Sendable {
             }
         }
     }
+
+    var throttledUntil: Date? { content.withLock { $0.throttledUntil } }
 
     /// The next attempt begins. The reason stays until it turns out better.
     func waitEnded(_ key: UUID) { publish { $0.waits[key]?.until = nil } }

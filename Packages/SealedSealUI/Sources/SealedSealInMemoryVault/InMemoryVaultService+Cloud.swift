@@ -69,7 +69,7 @@ extension InMemoryVaultService {
         return entries.keys.count { id in
             guard !isInTrash(id) else { return false }
             return switch states[id] {
-            case .notUploadedYet, .downloading, .partial, .inCloudOnly: true
+            case .notUploadedYet, .uploadingElsewhere, .downloading, .partial, .inCloudOnly: true
             default: false
             }
         }

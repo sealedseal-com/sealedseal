@@ -91,6 +91,7 @@ extension SealedSealUI.ItemStatus {
             case .waitingForUpload: .waitingForUpload
             case .onlyOnThisDevice: .onlyOnThisDevice
             case .notUploadedYet: .notUploadedYet
+            case .uploadingElsewhere(let percent): .uploadingElsewhere(percent: percent)
             case .downloading(let percent): .downloading(percent: percent)
             case .onDevice: .onDevice
             case .partial(let percent): .partial(percent: percent)

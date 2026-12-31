@@ -11,10 +11,12 @@ struct StatusText {
     var share: Double?
     /// What VoiceOver says when the text alone would not be clear.
     var spoken: LocalizedStringResource?
+    /// What the help text and VoiceOver add to the text.
+    private(set) var note: LocalizedStringResource?
     var isProblem = false
     /// `nil` when nothing moves right now, also when a transfer waits or stands.
     var motion: TransferMotion?
-    /// The help text and VoiceOver add it, because "On device" alone does not say that the file is safe.
+    /// It is then the `note`, because "On device" alone does not say that the file is safe.
     let isAlsoInCloud: Bool
     /// Always offline or always online, when the vault synchronizes.
     let mode: StorageMode?
@@ -27,6 +29,7 @@ struct StatusText {
     /// until the vault synchronizes.
     init(_ status: ItemStatus, isSynchronized: Bool) {
         isAlsoInCloud = isSynchronized && status.state == .onDevice
+        note = isAlsoInCloud ? .mainWindow("Also in iCloud") : nil
         mode = isSynchronized && status.mode != .automatic ? status.mode : nil
         switch status.state {
         case .missing: (text, icon, isProblem) = (.mainWindow("Content is missing"), "exclamationmark.triangle", true)
@@ -35,7 +38,16 @@ struct StatusText {
             (text, icon, self.part) = (.mainWindow("Uploading · \(part)"), "arrow.up.circle", part)
             motion = status.isMoving ? .up : nil
         case .waitingForUpload: (text, icon) = (.mainWindow("Waiting for upload"), "icloud.and.arrow.up")
-        case .notUploadedYet: (text, icon) = (.mainWindow("Not uploaded yet from another device"), "hourglass")
+        case .notUploadedYet:
+            (text, icon) = (
+                status.isKept ? Self.willDownload : .mainWindow("Not uploaded yet from another device"), "hourglass"
+            )
+        case .uploadingElsewhere(let percent):
+            let part = Self.part(percent)
+            (text, self.part) = (.mainWindow("Uploading from another device · \(part)"), part)
+            icon = "arrow.up.circle.dotted"
+            motion = status.isMoving ? .up : nil
+            note = status.isKept ? Self.willDownload : nil
         case .downloading(let percent):
             let part = Self.part(percent)
             (text, icon, self.part) = (.mainWindow("Downloading · \(part)"), "arrow.down.circle", part)
@@ -54,6 +66,9 @@ struct StatusText {
             )
         }
     }
+
+    private static let willDownload = LocalizedStringResource.mainWindow(
+        "Will download once the other device uploads it")
 
     /// Both languages write the number with a space, which must not break.
     static func part(_ percent: Int) -> String { "\(percent)\u{A0}%" }
@@ -98,8 +113,8 @@ struct StatusLabel: View {
         }
         .foregroundStyle(status.isProblem ? Theme.Colors.error : Theme.Colors.textSecondary)
         .accessibilityElement(children: .combine)
-        if status.isAlsoInCloud {
-            label.help(Text(.mainWindow("Also in iCloud"))).accessibilityValue(Text(.mainWindow("Also in iCloud")))
+        if let note = status.note {
+            label.help(Text(note)).accessibilityValue(Text(note))
         } else {
             label
         }
@@ -215,7 +230,7 @@ extension ItemState {
         switch self {
         case .onDevice, .partial: true
         case .uploading, .waitingForUpload, .downloading: isFolder
-        case .missing, .onlyOnThisDevice, .notUploadedYet, .inCloudOnly: false
+        case .missing, .onlyOnThisDevice, .notUploadedYet, .uploadingElsewhere, .inCloudOnly: false
         }
     }
 }

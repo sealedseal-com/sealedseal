@@ -1095,6 +1095,16 @@
         }
       }
     },
+    "Uploading from another device · %@" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nahrává se z jiného zařízení · %@"
+          }
+        }
+      }
+    },
     "Uploading · %@" : {
       "localizations" : {
         "cs" : {
@@ -1323,6 +1333,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Soubor"
+          }
+        }
+      }
+    },
+    "Will download once the other device uploads it" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stáhne se, až ho druhé zařízení nahraje"
           }
         }
       }

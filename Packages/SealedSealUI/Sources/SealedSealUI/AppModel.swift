@@ -31,6 +31,7 @@ public final class AppModel {
     public internal(set) var isCovered = false {
         didSet {
             autoLock?.screen.isActive = !isCovered
+            if case .unlocked(let browser) = phase { browser.isCovered = isCovered }
             if isCovered {
                 viewer?.pause()
             } else if oldValue {
@@ -283,6 +284,7 @@ public final class AppModel {
             service: service, onOpenFile: { [weak self] in self?.openViewer(for: $0) },
             // The Lock button.
             onLocked: { [weak self] in self?.beginLocking(isByHand: true) })
+        browser.isCovered = isCovered
         browser.backgroundImport = backgroundImport
         browser.onImportProgress = { [weak self, weak browser] in
             self?.autoLock?.workDidProgress(browser?.isImportRunning == true ? .importing : nil)

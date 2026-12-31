@@ -406,7 +406,7 @@ public actor InMemoryVaultService: VaultService {
         switch states[id] {
         case .onDevice, .onlyOnThisDevice, .waitingForUpload, .uploading, nil: entries[id]?.layout?.chunkCount ?? 0
         case .partial, .downloading, .missing: localChunks[id] ?? 0
-        case .inCloudOnly, .notUploadedYet: 0
+        case .inCloudOnly, .notUploadedYet, .uploadingElsewhere: 0
         }
     }
 
@@ -553,7 +553,7 @@ extension InMemoryVaultService {
         for file in files(in: id) where mode(of: file).mode != .alwaysOffline {
             switch states[file] ?? .onDevice {
             case .onDevice, .partial, .downloading: states[file] = .inCloudOnly
-            case .inCloudOnly, .notUploadedYet: break
+            case .inCloudOnly, .notUploadedYet, .uploadingElsewhere: break
             case .missing where localChunkCount(of: file) == 0: break
             case .missing, .uploading, .waitingForUpload, .onlyOnThisDevice:
                 guard isFolder else { throw VaultError.notInCloudYet(files: 1) }

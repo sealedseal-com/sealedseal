@@ -44,6 +44,7 @@ extension SyncEngine: SyncTarget {
         guard mayTransfer, !hasLeft else { return }
         startUploads()
         startDownloads()
+        watchElsewhere()
     }
 
     /// The user did something that may move a lot of content, such as an import. What waits is counted now and not after

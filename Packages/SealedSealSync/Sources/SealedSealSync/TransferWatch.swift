@@ -48,6 +48,19 @@ struct Watchdog: Sendable {
             throw CloudError.stalled
         }
     }
+
+    /// The same for an operation without progress, which has this many seconds.
+    func run<Value: Sendable>(
+        _ operation: @escaping @Sendable () async throws -> Value, limit: @escaping @Sendable () -> Double
+    ) async throws -> Value {
+        let waited = Mutex(0.0)
+        return try await run(operation) {
+            waited.withLock {
+                $0 += Watchdog.step
+                return $0 >= limit()
+            }
+        }
+    }
 }
 
 /// How long a request may stand. Doubles whenever that was not enough, so that a line too slow for the first limit gets
@@ -121,13 +134,7 @@ extension SyncEngine {
     func request<Value: Sendable>(_ operation: @escaping @Sendable () async throws -> Value) async throws -> Value {
         let (watchdog, patience) = (Watchdog(sleep: sleep), Patience(configuration.answerLimit))
         return try await repeated(patience) {
-            let waited = Mutex(0.0)
-            return try await watchdog.run(operation) {
-                waited.withLock {
-                    $0 += Watchdog.step
-                    return $0 >= patience.limit
-                }
-            }
+            try await watchdog.run(operation, limit: { patience.limit })
         }
     }
 

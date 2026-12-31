@@ -84,7 +84,9 @@ public struct SyncState: Sendable, Equatable {
     public var progress: [FileID: Int] = [:]
     /// Files being downloaded to be kept on this device, in percent.
     public var downloadProgress: [FileID: Int] = [:]
-    /// Files whose transfer has moved in the last half a minute. The others stand.
+    /// Files that other devices are uploading, with the sealed bytes iCloud has. They are no transfers of this device.
+    public var uploadsElsewhere: [FileID: Int64] = [:]
+    /// Files whose transfer, also by another device, has moved a short while ago. The others stand.
     public var moving: Set<FileID> = []
     /// `moving`, but nothing while the sync says that everything waits, because the last progress may be from before that.
     public var transferring: Set<FileID> {
