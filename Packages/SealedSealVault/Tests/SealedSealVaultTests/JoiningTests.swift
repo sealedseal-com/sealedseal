@@ -21,9 +21,9 @@ struct TestDevice: Sendable {
     /// `defaults` is for a test that changes the settings.
     init(
         _ cloud: FakeCloud, account: String? = FakeCloud.defaultAccount, isMac: Bool = true,
-        defaults: MemoryDefaults = MemoryDefaults()
+        defaults: MemoryDefaults = MemoryDefaults(), daemon: FakeDaemon? = nil
     ) async {
-        self.cloud = await cloud.device(account: account)
+        self.cloud = await cloud.device(account: account, daemon: daemon)
         self.isMac = isMac
         self.defaults = defaults
         service = Self.service(at: place, self.cloud, isMac: isMac, defaults: defaults)

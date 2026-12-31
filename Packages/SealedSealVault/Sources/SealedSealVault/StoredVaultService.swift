@@ -51,6 +51,8 @@ public actor StoredVaultService: VaultService {
     private(set) var engine: SyncEngine?
     /// For an engine made later.
     var network = NetworkKind.wifi
+    /// The setting of this device.
+    var waitsForWiFi: Bool
     let syncStatus = SyncStatus()
 
     /// Without `biometrics` the vault opens only with the password and the recovery key, without `cloud` it stays on this
@@ -75,6 +77,7 @@ public actor StoredVaultService: VaultService {
         self.isMac = isMac
         self.defaults = defaults
         keepsEverything = defaults.object(forKey: Self.keepsEverythingKey) as? Bool ?? true
+        waitsForWiFi = !isMac && defaults.object(forKey: Self.wifiKey) as? Bool ?? true
         self.hasher = hasher
         self.configuration = configuration
         self.biometrics = biometrics
@@ -344,8 +347,9 @@ public actor StoredVaultService: VaultService {
     public func status(of id: FileID) async throws -> SealedSealUI.ItemStatus {
         let store = try openStore()
         let (transfers, moving) = (engine?.transfers ?? [:], syncStatus.transferring)
+        let waiting = syncStatus.waitingForWiFi
         return try await mappingErrors {
-            SealedSealUI.ItemStatus(try await store.status(of: id, transfers: transfers, moving: moving))
+            .init(try await store.status(of: id, transfers: transfers, moving: moving, waitingForWiFi: waiting))
         }
     }
 
@@ -576,7 +580,8 @@ extension StoredVaultService: SyncTarget {
     /// Needs no key, so a vault that was not unlocked since the start of the app synchronizes too.
     private func makeEngine(for cloud: any CloudDatabase) throws {
         guard engine == nil, try storedHeader() != nil, try VaultStore.isSynchronized(at: root) else { return }
-        let new = SyncEngine(store: try SyncStore(root: root), cloud: cloud, network: network)
+        let new = SyncEngine(
+            store: try SyncStore(root: root), cloud: cloud, configuration: syncConfiguration, network: network)
         engine = new
         syncStatus.follow(new.states)
     }

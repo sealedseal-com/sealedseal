@@ -117,7 +117,8 @@ struct MainWindowView: View {
         ) {
             Button(.common("OK")) { sync?.confirmUploadHint() }
         } message: {
-            Text(verbatim: UploadTaskText.hint.map { String(localized: $0) }.joined(separator: " "))
+            let texts = UploadTaskText.hint(isForWiFi: sync?.largeFilesWaitForWiFi == true)
+            Text(verbatim: texts.map { String(localized: $0) }.joined(separator: " "))
         }
         #if os(macOS)
         .modifier(DragExportQuestion(model: model, isFree: prompt == nil))

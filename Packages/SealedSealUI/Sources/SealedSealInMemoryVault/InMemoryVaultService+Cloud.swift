@@ -86,6 +86,15 @@ extension InMemoryVaultService {
         syncCount += 1
     }
 
+    public func largeFilesWaitForWiFi() async -> Bool? { isWaitingForWiFi }
+
+    public func setLargeFilesWaitForWiFi(_ wait: Bool) async { isWaitingForWiFi = wait }
+
+    public func uploadOverCellular(_ ids: [FileID]) async throws {
+        try checkUnlocked()
+        for id in ids where states[id] == .waitingForWiFi { states[id] = .uploading(percent: 0) }
+    }
+
     public func keepsEverythingOnDevice() -> Bool { isKeepingEverything }
 
     public func setKeepsEverythingOnDevice(_ keeps: Bool) throws {

@@ -9,6 +9,8 @@ public enum ItemState: Sendable, Equatable {
     /// Never 100: only the confirmation of iCloud ends the upload.
     case uploading(percent: Int)
     case waitingForUpload
+    /// As `waitingForUpload`, but there is only cellular data now, over which it may not be sent.
+    case waitingForWiFi
     /// As `waitingForUpload` in a vault that does not synchronize.
     case onlyOnThisDevice
     /// Another device has yet to upload it.
@@ -32,7 +34,7 @@ public struct ItemStatus: Sendable, Equatable {
 
     public var isWaitingForUpload: Bool {
         switch state {
-        case .uploading, .waitingForUpload, .onlyOnThisDevice: true
+        case .uploading, .waitingForUpload, .waitingForWiFi, .onlyOnThisDevice: true
         default: false
         }
     }
@@ -68,12 +70,14 @@ private struct RunningTransfer {
     var running: Double?
     var isQueued = false
     var isMoving = false
+    var isForWiFi = false
 }
 
 /// What applies to any of the files, and the sums of all of them, so that a finished file does not take a percentage back.
 private struct StatusSummary {
     let isFolder: Bool
     private var (isMissing, isUploading, isWaiting, isNotUploaded, isDownloading) = (false, false, false, false, false)
+    private var isWaitingForWiFi = false
     private var (uploads, downloads) = (TransferSum(), TransferSum())
     private var (uploadsMove, downloadsMove) = (false, false)
     private var (localChunks, totalChunks) = (0, 0)
@@ -97,7 +101,9 @@ private struct StatusSummary {
             // What is not here is in iCloud. The percentage of a single file is only of what this device has.
             let onlyInCloud = isFolder ? layout.sealedSize - content.bytes : 0
             uploads.add(onlyInCloud + content.confirmedBytes, running: transfer.running, of: layout)
-            if transfer.running == nil {
+            if transfer.isForWiFi {
+                isWaitingForWiFi = true
+            } else if transfer.running == nil {
                 isWaiting = true
             } else {
                 isUploading = true
@@ -130,6 +136,7 @@ private struct StatusSummary {
         if isMissing { return .missing }
         if isUploading { return .uploading(percent: uploads.percent) }
         if isWaiting { return isSynchronized ? .waitingForUpload : .onlyOnThisDevice }
+        if isWaitingForWiFi { return .waitingForWiFi }
         if isNotUploaded { return .notUploadedYet }
         if isDownloading { return .downloading(percent: downloads.percent) }
         if localChunks == totalChunks { return .onDevice }
@@ -141,11 +148,11 @@ extension VaultStore {
     /// `transfers` has the files whose chunks are being uploaded or downloaded right now, each with the finished part of
     /// these chunks added up: 1.5 for three chunks in the middle. The storage does not know about them.
     ///
-    /// `moving` has those of them that have made progress a short while ago.
+    /// `moving` has those of them that have made progress a short while ago, `waitingForWiFi` files that cannot be sent now.
     ///
     /// For a file it looks also at the disk, so it sees chunks that were lost and not yet missed. For a folder it does not.
     public func status(
-        of id: FileID, transfers: [FileID: Double] = [:], moving: Set<FileID> = []
+        of id: FileID, transfers: [FileID: Double] = [:], moving: Set<FileID> = [], waitingForWiFi: Set<FileID> = []
     ) throws -> ItemStatus {
         let stored = try storedEntry(id)
         let catalog = try catalog()
@@ -183,7 +190,8 @@ extension VaultStore {
                 content, here: (chunkCount, bytes), layout: layout,
                 cloudContent: unfinished?[file.recordName],
                 transfer: RunningTransfer(
-                    running: transfers[id], isQueued: queued.contains(.text(id.hex)), isMoving: moving.contains(id)))
+                    running: transfers[id], isQueued: queued.contains(.text(id.hex)), isMoving: moving.contains(id),
+                    isForWiFi: waitingForWiFi.contains(id)))
         }
         // What was removed from iCloud waits for the user, not for an upload.
         let isSynchronized = try Self.isSynchronized(database) && Self.lossState(in: database) != .lost

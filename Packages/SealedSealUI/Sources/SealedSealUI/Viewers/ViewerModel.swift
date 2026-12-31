@@ -341,7 +341,7 @@ extension ItemState {
     /// Reading such a file downloads nothing.
     fileprivate var isWholeOnDevice: Bool {
         switch self {
-        case .uploading, .waitingForUpload, .onlyOnThisDevice, .onDevice: true
+        case .uploading, .waitingForUpload, .waitingForWiFi, .onlyOnThisDevice, .onDevice: true
         case .missing, .notUploadedYet, .downloading, .partial, .inCloudOnly: false
         }
     }

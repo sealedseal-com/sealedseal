@@ -20,6 +20,8 @@ final class SyncModel {
     private(set) var error: VaultError?
     /// `nil` until it is known.
     private(set) var keepsEverything: Bool?
+    /// Whether large files are uploaded only over Wi-Fi. `nil` on a device without this setting and until it is known.
+    private(set) var largeFilesWaitForWiFi: Bool?
     /// Files whose content is neither in iCloud nor complete here. Their names are readable data, so a lock forgets them.
     private(set) var missingFiles: [CatalogEntry] = []
     /// Tells once on this device that the app may be left during a large upload.
@@ -86,11 +88,16 @@ final class SyncModel {
         return hasStarted || hasNewCatalog ? .catalog : .progress
     }
 
-    /// Not before the system has everything: until then the app must stay open.
+    /// Not before the system has everything: until then the app must stay open. Nor while a large file waits for Wi-Fi,
+    /// because nobody knows whether the system will go on with that one by itself.
     private func offerUploadHint() async {
-        guard expectsHint, state.isHandedOver, state.pause == nil, !isImporting() else { return }
+        guard expectsHint, state.isHandedOver, state.waitingForWiFi.isEmpty, state.pause == nil, !isImporting() else {
+            return
+        }
         // The state may be from before the last imported file.
+        let wait = await service.largeFilesWaitForWiFi()
         guard await service.isUploadHandedOver(), expectsHint, !isImporting() else { return }
+        largeFilesWaitForWiFi = wait
         (expectsHint, showsUploadHint) = (false, true)
     }
 
@@ -127,6 +134,7 @@ final class SyncModel {
     func refresh() async {
         guard isUnlocked else { return }
         keepsEverything = await service.keepsEverythingOnDevice()
+        largeFilesWaitForWiFi = await service.largeFilesWaitForWiFi()
         let missing = try? await service.itemsWithMissingContent()
         guard isUnlocked else { return }
         if let missing { missingFiles = missing }
@@ -160,6 +168,11 @@ final class SyncModel {
     func setKeepsEverything(_ keeps: Bool) async {
         await work { try await service.setKeepsEverythingOnDevice(keeps) }
         keepsEverything = await service.keepsEverythingOnDevice()
+    }
+
+    func setLargeFilesWaitForWiFi(_ wait: Bool) async {
+        await service.setLargeFilesWaitForWiFi(wait)
+        largeFilesWaitForWiFi = await service.largeFilesWaitForWiFi()
     }
 
     /// Counts first what the original account keeps and this device does not have.
