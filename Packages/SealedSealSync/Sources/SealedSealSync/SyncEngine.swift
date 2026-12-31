@@ -220,8 +220,8 @@ public actor SyncEngine {
             // A timer set during the cycle belongs to a change it may have missed.
             schedule(after: configuration.interval)
         }
-        // It may have brought files that another device is uploading.
-        watchElsewhere()
+        // It may have brought files that another device is uploading. Not after `stop`, which has just ended the questions.
+        if !Task.isCancelled { watchElsewhere() }
     }
 
     private func hasFilesToFinish() async -> Bool {

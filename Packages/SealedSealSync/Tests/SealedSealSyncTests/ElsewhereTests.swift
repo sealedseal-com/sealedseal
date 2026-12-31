@@ -360,6 +360,30 @@ import Testing
         #expect(time.waits.isEmpty)
     }
 
+    /// The cycle that is being cancelled must not start the questions again.
+    @Test func stopEndsTheQuestions() async throws {
+        let phone = try await Device("phone", vaults, cloud, clock: clock, time: time)
+        await phone.sync()
+        let file = try await announce(1, chunks: 3, by: phone)[0]
+        await phone.sync()
+        await phone.engine.setShown([file])
+        await roundEnds(phone)
+        let isHeld = Mutex(false)
+        await cloud.setBeforeCall { call in
+            guard call.operation == .changes else { return }
+            isHeld.withLock { $0 = true }
+            while !Task.isCancelled { try? await Task.sleep(for: .milliseconds(2)) }
+        }
+        await phone.engine.startCycle()
+        #expect(await eventually { isHeld.withLock { $0 } })
+        await phone.engine.stop()
+        // Time enough for a question that should not come.
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(await questions().count == 1)
+        #expect(time.waits.isEmpty)
+        await phone.close()
+    }
+
     @Test func deletedFileIsForgotten() async throws {
         let gate = Gate(chunks: 4)
         let upload = try await startUpload(gate)
