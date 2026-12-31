@@ -229,13 +229,12 @@ import Testing
     /// An operation whose blocks are never called, not even after the cancellation.
     @Test func cancelledRequestEndsWithoutAnswer() async throws {
         let (started, start) = AsyncStream<Void>.makeStream()
-        let late = Mutex<FirstAnswer<Int>.Finish?>(nil)
-        let discarded = Mutex<[Int]>([])
+        let late = LateAnswer()
         let task = Task {
             try await FirstAnswer<Int>.wait(
-                grace: .milliseconds(20), discard: { value in discarded.withLock { $0.append(value) } },
+                grace: .milliseconds(20), discard: { late.discard($0) },
                 { finish in
-                    late.withLock { $0 = finish }
+                    late.keep(finish)
                     start.yield()
                     return {}
                 })
@@ -243,8 +242,8 @@ import Testing
         for await _ in started { break }
         task.cancel()
         await #expect(throws: CancellationError.self) { try await task.value }
-        late.withLock { $0 }?(.success(7))
-        #expect(discarded.withLock { $0 } == [7])
+        late.finish(with: 7)
+        #expect(late.discarded == [7])
         let value = try await FirstAnswer<Int>.wait { finish in
             finish(.success(1))
             finish(.failure(CancellationError()))
@@ -310,6 +309,17 @@ import Testing
         for await _ in finished.stream { break }
         #expect(!target.isPaused)
     }
+}
+
+/// Keeps the block of a request until long after its end.
+private final class LateAnswer: Sendable {
+    private let state = Mutex<(finish: FirstAnswer<Int>.Finish?, discarded: [Int])>((nil, []))
+
+    var discarded: [Int] { state.withLock { $0.discarded } }
+
+    func keep(_ finish: @escaping FirstAnswer<Int>.Finish) { state.withLock { $0.finish = finish } }
+    func discard(_ value: Int) { state.withLock { $0.discarded.append(value) } }
+    func finish(with value: Int) { state.withLock { $0.finish }?(.success(value)) }
 }
 
 /// The user returns, and the app is told so, just before the pause takes effect.
