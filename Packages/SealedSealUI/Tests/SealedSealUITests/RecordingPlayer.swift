@@ -33,23 +33,36 @@ final class RecordingPlayer: AVPlayer, @unchecked Sendable {
     private var onTime: (@Sendable (CMTime) -> Void)?
     /// Accepts the start, but the time does not move, as without a working sound output or when the data do not come.
     var hasNoSound = false
-    private var isHeld = false
+    private var heldAt: CMTime?
     private var isStalled = false {
         willSet { willChangeValue(for: \.timeControlStatus) }
         didSet { didChangeValue(for: \.timeControlStatus) }
     }
 
     override var timeControlStatus: TimeControlStatus {
-        if isStalled { return .waitingToPlayAtSpecifiedRate }
-        return isHeld && !starts.isEmpty && super.timeControlStatus == .paused ? .playing : super.timeControlStatus
+        isStalled ? .waitingToPlayAtSpecifiedRate : super.timeControlStatus
     }
 
-    /// Until the next seek or pause the time does not get further, however late the main thread is. The player waits
-    /// there, but says that it still plays.
+    /// Until the next seek or pause the time does not get further, however late the main thread is, and the player still
+    /// plays. The system must not stop it there: its pause could come only after a seek from that place, and would stop
+    /// the playback behind it. Without that pause the time of the system goes on, so the player hides it.
     func hold(at seconds: Double) {
-        isHeld = true
-        currentItem?.forwardPlaybackEndTime = CMTime(seconds: seconds, preferredTimescale: 600)
+        let time = CMTime(seconds: seconds, preferredTimescale: 600)
+        heldAt = time
+        actionAtItemEnd = .none
+        currentItem?.forwardPlaybackEndTime = time
     }
+
+    /// `actionAtItemEnd` stays, because its change would stop at once a player that is behind the end.
+    private func release() {
+        guard heldAt != nil else { return }
+        heldAt = nil
+        currentItem?.forwardPlaybackEndTime = .invalid
+    }
+
+    private func limited(_ time: CMTime) -> CMTime { heldAt.map { min(time, $0) } ?? time }
+
+    override func currentTime() -> CMTime { limited(super.currentTime()) }
 
     override func play() {
         starts.append(currentTime().seconds)
@@ -84,15 +97,8 @@ final class RecordingPlayer: AVPlayer, @unchecked Sendable {
 
     override func pause() {
         pauses += 1
-        // A held player has already stopped, so the system would not report the change.
-        let wasHeld = isHeld
-        if wasHeld { willChangeValue(for: \.timeControlStatus) }
         super.pause()
-        if wasHeld {
-            isHeld = false
-            currentItem?.forwardPlaybackEndTime = .invalid
-            didChangeValue(for: \.timeControlStatus)
-        }
+        release()
         guard isStalled else { return }
         isStalled = false
         // The system reports the time also when playback stops.
@@ -106,22 +112,19 @@ final class RecordingPlayer: AVPlayer, @unchecked Sendable {
         seeks.append(Seek(from: currentTime().seconds, target: time.seconds))
         // The end of such a seek is never reported.
         guard currentItem?.status != .failed else { return }
-        let goesOn = isHeld && timeControlStatus != .paused
-        if isHeld {
-            isHeld = false
-            currentItem?.forwardPlaybackEndTime = .invalid
-        }
+        release()
         super.seek(
             to: time, toleranceBefore: toleranceBefore, toleranceAfter: toleranceAfter,
             completionHandler: completionHandler)
-        if goesOn { super.play() }
     }
 
     override func addPeriodicTimeObserver(
         forInterval interval: CMTime, queue: dispatch_queue_t?, using block: @escaping @Sendable (CMTime) -> Void
     ) -> Any {
         onTime = block
-        return super.addPeriodicTimeObserver(forInterval: interval, queue: queue, using: block)
+        return super.addPeriodicTimeObserver(forInterval: interval, queue: queue) { [weak self] time in
+            block(self?.limited(time) ?? time)
+        }
     }
 
     override func addBoundaryTimeObserver(

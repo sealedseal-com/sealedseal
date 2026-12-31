@@ -162,6 +162,34 @@ import Testing
         #expect(abs(name.columns.lowerBound - details.columns.lowerBound) <= 1)
     }
 
+    /// Large text, and the ordinary one, whose place must not depend on the icon or its motion.
+    @Test func iconKeepsItsDistanceFromText() throws {
+        func label(_ state: ItemState, isMoving: Bool = false, size: CGFloat, type: DynamicTypeSize) -> some View {
+            StatusLabel(status: StatusText(ItemStatus(state: state, isMoving: isMoving), isSynchronized: true))
+                .font(.system(size: size)).foregroundStyle(.white).environment(\.dynamicTypeSize, type)
+                .environment(\.locale, Locale(identifier: "en")).fixedSize()
+        }
+        for state in [ItemState.uploading(percent: 100), .downloading(percent: 7), .waitingForUpload, .inCloudOnly] {
+            let text = StatusText(ItemStatus(state: state), isSynchronized: true)
+            let icon = NSHostingController(rootView: Image(systemName: text.icon).font(.system(size: 44)))
+                .view.fittingSize.width
+            #expect(icon > StatusLabel.iconWidth + 2 * StatusLabel.spacing)
+            let view = label(state, size: 44, type: .accessibility5).frame(maxWidth: .infinity, alignment: .leading)
+            let drawn = try pixels(view, width: 600)
+            // The whole icon is there, and then nothing until the text.
+            #expect(try ink(drawn, columns: 0..<Int(icon)).columns.count > Int(icon * 0.8), "\(state)")
+            let gap = Int(icon.rounded(.up))..<Int(icon) + Int(StatusLabel.spacing)
+            for column in gap {
+                for row in 0..<drawn.height { #expect(drawn[column, row].luminance < 0.12, "\(state)") }
+            }
+        }
+        func width(_ isMoving: Bool) -> CGFloat {
+            let view = label(.uploading(percent: 43), isMoving: isMoving, size: 12, type: .large)
+            return NSHostingController(rootView: view).view.fittingSize.width
+        }
+        #expect(width(true) == width(false))
+    }
+
     /// The fonts of the Mac do not grow, so the largest text of iPhone is given by its size in points.
     @Test func largestTextFitsNarrowestPhone() async throws {
         // 375 points without the edges of the list.

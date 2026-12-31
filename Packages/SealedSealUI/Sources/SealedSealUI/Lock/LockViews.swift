@@ -7,6 +7,7 @@ struct PrivacyCover: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .environment(\.isCovered, isCovered)
             .accessibilityHidden(isCovered)
             .overlay {
                 if isCovered {

@@ -6,6 +6,8 @@ extension EnvironmentValues {
     @Entry var isTouch = Platform.isTouch
     /// One column instead of the folder tree with the content next to it. Never on the Mac.
     @Entry var isNarrow = false
+    /// The window is covered because the app is not active, so nothing under the cover should move.
+    @Entry var isCovered = false
 }
 
 private enum Platform {

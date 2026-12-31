@@ -16,7 +16,7 @@ struct SyncStatusLabel: View {
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 8))
             layout {
                 HStack(spacing: 6) {
-                    if !typeSize.isAccessibilitySize { Image(systemName: status.icon) }
+                    if !typeSize.isAccessibilitySize { StatusIcon(name: status.icon, motion: sync.motion) }
                     Text(status.title)
                 }
                 .accessibilityElement(children: .ignore)

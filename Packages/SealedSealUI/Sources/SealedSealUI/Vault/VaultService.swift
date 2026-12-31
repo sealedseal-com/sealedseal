@@ -253,14 +253,18 @@ public struct ItemStatus: Sendable, Equatable {
     public let source: ModeSource
     /// The item is automatic and the settings keep everything that is.
     public let isKeptBySettings: Bool
+    /// Content is moving right now, in the direction `state` tells. A transfer that waits or stands does not move.
+    public let isMoving: Bool
 
     public init(
-        state: ItemState, mode: StorageMode = .automatic, source: ModeSource = .device, isKeptBySettings: Bool = false
+        state: ItemState, mode: StorageMode = .automatic, source: ModeSource = .device, isKeptBySettings: Bool = false,
+        isMoving: Bool = false
     ) {
         self.state = state
         self.mode = mode
         self.source = source
         self.isKeptBySettings = isKeptBySettings
+        self.isMoving = isMoving
     }
 }
 

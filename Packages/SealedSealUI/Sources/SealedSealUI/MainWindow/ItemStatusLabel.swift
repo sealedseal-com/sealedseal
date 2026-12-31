@@ -12,6 +12,8 @@ struct StatusText {
     /// What VoiceOver says when the text alone would not be clear.
     var spoken: LocalizedStringResource?
     var isProblem = false
+    /// `nil` when nothing moves right now, also when a transfer waits or stands.
+    var motion: TransferMotion?
     /// The help text and VoiceOver add it, because "On device" alone does not say that the file is safe.
     let isAlsoInCloud: Bool
     /// Always offline or always online, when the vault synchronizes.
@@ -31,11 +33,13 @@ struct StatusText {
         case .uploading(let percent):
             let part = Self.part(percent)
             (text, icon, self.part) = (.mainWindow("Uploading · \(part)"), "arrow.up.circle", part)
+            motion = status.isMoving ? .up : nil
         case .waitingForUpload: (text, icon) = (.mainWindow("Waiting for upload"), "icloud.and.arrow.up")
         case .notUploadedYet: (text, icon) = (.mainWindow("Not uploaded yet from another device"), "hourglass")
         case .downloading(let percent):
             let part = Self.part(percent)
             (text, icon, self.part) = (.mainWindow("Downloading · \(part)"), "arrow.down.circle", part)
+            motion = status.isMoving ? .down : nil
         case .onDevice, .onlyOnThisDevice:
             let isPinned = status.state == .onDevice && mode == .alwaysOffline
             (text, icon) = (.mainWindow("On device"), isPinned ? StorageMode.alwaysOffline.icon : "checkmark.circle")
@@ -69,11 +73,13 @@ struct StatusLabel: View {
     static let spacing: CGFloat = 4
     let status: StatusText
     @Environment(\.locale) private var locale
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let label = HStack(spacing: Self.spacing) {
-            Image(systemName: status.icon, variableValue: status.share).symbolVariableValueMode(.draw)
-                .frame(width: Self.iconWidth)
+            StatusIcon(name: status.icon, share: status.share, motion: status.motion)
+                // The icon of large text is wider and must not touch the text.
+                .frame(minWidth: Self.iconWidth, maxWidth: typeSize > .large ? nil : Self.iconWidth)
                 .accessibilityHidden(status.iconTitle == nil)
                 .accessibilityLabel(Text(status.iconTitle ?? status.text))
             Group {
