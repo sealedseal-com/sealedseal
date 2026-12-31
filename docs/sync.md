@@ -126,6 +126,17 @@ The icon of a status is animated by that and by nothing else:
 - Without a connection, an account or the vault in iCloud nothing is animated, even when the last progress was a moment ago.
 - Rows outside the screen, a covered or locked vault, an app that is not active and Reduce Motion: no animation. VoiceOver does not announce it.
 
+### Uploads of other devices
+
+A file that another device is uploading has no content here, only its entry with `content` = 0. To show how far it is, the device asks iCloud which chunks exist, without loading them. A chunk is there only when all of it was saved.
+
+- **When.** Only while the vault is unlocked, the app is not covered and the file or a folder it is in is on the screen. A question comes 20 seconds after the last one, never during a cycle, and nothing waits for it.
+- **How much.** Only chunks that were not found yet, at most 200 in one request and in random order. More files take turns. Only when everything asked for was there, up to three requests follow at once, so a file of 2 GB catches up in one round.
+- **Errors.** After a failure the wait doubles up to 15 minutes. When iCloud asks to wait, whichever request it was, the questions wait at least as long. They show no error and no pause.
+- **For display only.** What was found stays in memory until the lock. It is no confirmation, changes nothing in the database and starts no download.
+- **The end.** When all chunks are there, the file stays at 99 % until its entry says `content` = 1. The device looks for the entry with a cycle at once, then after 20, 40, 80 seconds and so on, at most every 15 minutes, because the other device may have been closed. A file to be kept here is then downloaded by the same cycle.
+- **Standing.** Nobody can know whether the other device is working right now. When no new chunk was found for 180 seconds, the number stays and the icon stands still, also while the next question waits for the server or for a cycle.
+
 ### Uploads without the app
 
 On iPhone and iPad the chunks are not sent by the app but handed over to the system as long-lived operations of CloudKit, 16 chunks in each and everything that waits at once. The system goes on with them while the app is suspended or closed and keeps their answers for it. The reasons and what only a device can tell are in the [plan](superpowers/plans/2026-12-31-background-uploads.md).
@@ -148,6 +159,7 @@ A change is first saved in iCloud and only then applied on the device, so it nee
 
 - The number of records, their sizes and the times of their changes.
 - Which chunks belong to one file, so its approximate size, and whether its upload is complete.
+- When a device with the open vault shows a file that another one is uploading, or its folder: it asks for the missing chunks. It never asks for an entry together with them.
 - The random identifier of the vault, the parameters of the password derivation and the two wrapped keys.
 
 Not the names, types, folders, dates, thumbnails, content or the password. Entries are sent in random order, so that the order does not tell which entry belongs to which chunks.
@@ -162,6 +174,7 @@ When the account changes in the middle of an upload, a few sealed chunks and ent
 
 - `TwoDevicesTests`: a Mac and a phone through the whole service, with files up to 100 MB.
 - `StalledTransferTests`: requests without an answer, a transfer that stops in the middle or is only slow, a suspension, a long throttling and the return after an expired background task, with a clock the test controls.
+- `ElsewhereTests`: the progress of another device, how often and about what iCloud is asked, an entry that comes late or never.
 - `BackgroundUploadTests`: `FakeDaemon` goes on with uploads after the app was closed; the return to finished, running, failed and forgotten operations, a loss or a deletion meanwhile.
 - `LongRunTests`: a device offline for 200 days, and 2,000 random steps with failures and changes of the account. After each step every file that was not deleted is whole on a device or in iCloud.
 

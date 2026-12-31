@@ -117,6 +117,9 @@ public protocol VaultService: Sendable {
     /// The folders above an item, from the top level down, without the item itself.
     func path(to id: FileID) async throws -> [CatalogEntry]
     func status(of id: FileID) async throws -> ItemStatus
+    /// The files and folders the user can see. Only about these iCloud is asked how much of them other devices have
+    /// uploaded. Does nothing while the vault is locked; a lock forgets them.
+    func setShownItems(_ ids: Set<FileID>) async
     /// Whether the vault belongs to an iCloud account. Without it nothing can be downloaded or removed from this device.
     func isSynchronized() async throws -> Bool
     /// How the content of the item is kept on this device. For a folder also of everything in it, also when the folder
@@ -200,6 +203,8 @@ extension VaultService {
     public func setLargeFilesWaitForWiFi(_ wait: Bool) async {}
     public func uploadOverCellular(_ ids: [FileID]) async throws {}
 
+    public func setShownItems(_ ids: Set<FileID>) async {}
+
     public func export(_ id: FileID, to target: URL) async throws { try await export(id, to: target) { _ in } }
 }
 
@@ -238,6 +243,8 @@ public enum ItemState: Sendable, Equatable {
     case onlyOnThisDevice
     /// Another device has yet to upload it.
     case notUploadedYet
+    /// The same, but iCloud already has a part, from 1 to 99 percent.
+    case uploadingElsewhere(percent: Int)
     case downloading(percent: Int)
     /// These three are also safely in iCloud.
     case onDevice
@@ -272,6 +279,8 @@ public struct ItemStatus: Sendable, Equatable {
     public let isKeptBySettings: Bool
     /// Content is moving right now, in the direction `state` tells. A transfer that waits or stands does not move.
     public let isMoving: Bool
+    /// The content is downloaded by itself and stays.
+    public var isKept: Bool { mode == .alwaysOffline || isKeptBySettings }
 
     public init(
         state: ItemState, mode: StorageMode = .automatic, source: ModeSource = .device, isKeptBySettings: Bool = false,

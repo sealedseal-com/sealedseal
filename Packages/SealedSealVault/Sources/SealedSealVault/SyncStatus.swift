@@ -43,6 +43,7 @@ final class SyncStatus: Sendable {
     }
 
     var transferring: Set<FileID> { content.withLock { $0.state.transferring } }
+    var uploadsElsewhere: [FileID: Int64] { content.withLock { $0.state.uploadsElsewhere } }
     var waitingForWiFi: Set<FileID> { content.withLock { $0.state.waitingForWiFi } }
 
     func update(_ change: (inout SealedSealUI.SyncState) -> Void) { update(from: nil, change) }
@@ -107,7 +108,10 @@ extension SealedSealUI.SyncState {
         (waitingForWiFi, wifiBytes) = (state.waitingForWiFi, state.wifiBytes)
         (transferRequests, isHandedOver) = (state.transferRequests, state.isHandedOver)
         (progress, downloadProgress) = (state.progress, state.downloadProgress)
-        (retryAt, wasInterrupted, moving) = (state.retryAt, state.wasInterrupted, state.moving)
+        (retryAt, wasInterrupted) = (state.retryAt, state.wasInterrupted)
+        // What is known about the other device ends a while after the download has begun.
+        let elsewhere = state.movingElsewhere.subtracting(state.downloadProgress.keys)
+        (uploadsElsewhere, moving) = (state.uploadsElsewhere, state.moving.union(elsewhere))
     }
 }
 

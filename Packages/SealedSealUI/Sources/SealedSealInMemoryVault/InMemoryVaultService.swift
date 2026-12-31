@@ -44,6 +44,8 @@ public actor InMemoryVaultService: VaultService {
     public private(set) var takeOverCount = 0
     /// How many times `syncNow` was called.
     public internal(set) var syncCount = 0
+    /// The last ones given to `setShownItems`.
+    public internal(set) var shownItems: Set<FileID> = []
     var isKeepingEverything = true
     var isWaitingForWiFi: Bool? = true
     var cloudState = CloudVaultState.noAccount
@@ -408,7 +410,7 @@ public actor InMemoryVaultService: VaultService {
         case .onDevice, .onlyOnThisDevice, .waitingForUpload, .waitingForWiFi, .uploading, nil:
             entries[id]?.layout?.chunkCount ?? 0
         case .partial, .downloading, .missing: localChunks[id] ?? 0
-        case .inCloudOnly, .notUploadedYet: 0
+        case .inCloudOnly, .notUploadedYet, .uploadingElsewhere: 0
         }
     }
 
@@ -555,7 +557,7 @@ extension InMemoryVaultService {
         for file in files(in: id) where mode(of: file).mode != .alwaysOffline {
             switch states[file] ?? .onDevice {
             case .onDevice, .partial, .downloading: states[file] = .inCloudOnly
-            case .inCloudOnly, .notUploadedYet: break
+            case .inCloudOnly, .notUploadedYet, .uploadingElsewhere: break
             case .missing where localChunkCount(of: file) == 0: break
             case .missing, .uploading, .waitingForUpload, .waitingForWiFi, .onlyOnThisDevice:
                 guard isFolder else { throw VaultError.notInCloudYet(files: 1) }

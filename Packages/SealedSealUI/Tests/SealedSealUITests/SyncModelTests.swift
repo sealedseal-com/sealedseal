@@ -455,3 +455,28 @@ import Testing
         #expect(String(localized: subtitle) == "120 MB of 3.2 GB")
     }
 }
+
+extension SyncModelTests {
+    /// The vault learns which rows can be seen. An upload of another device is not one of this device.
+    @Test func uploadOfOtherDeviceIsFollowedOnlyWhileSeen() async throws {
+        let service = InMemoryVaultService(password: password)
+        let fixture = try await makeFixture(service)
+        let (model, browser, file) = (fixture.model, fixture.browser, fixture.file)
+        browser.pauseUsageUpdates = { _ in await Task.yield() }
+        service.setSyncState(state { _ in })
+        await wait { model.sync.status == .synchronized && browser.items.count == 1 }
+        browser.rowAppeared(file)
+        while await service.shownItems != [file] { await Task.yield() }
+        await service.setState(.uploadingElsewhere(percent: 13), of: file)
+        service.setSyncState(state { ($0.uploadsElsewhere, $0.moving) = ([file: 1000], [file]) })
+        await wait { browser.statuses[file]?.state == .uploadingElsewhere(percent: 13) }
+        #expect(model.sync.status == .synchronized && model.sync.motion == nil)
+
+        model.isCovered = true
+        while await !service.shownItems.isEmpty { await Task.yield() }
+        model.isCovered = false
+        while await service.shownItems != [file] { await Task.yield() }
+        browser.rowDisappeared(file)
+        while await !service.shownItems.isEmpty { await Task.yield() }
+    }
+}

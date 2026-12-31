@@ -112,6 +112,39 @@ import Testing
         #expect(try await phone.service.status(of: video).state == .inCloudOnly)
     }
 
+    /// The interface tells what can be seen just after the unlock, when the engine may not have the vault yet.
+    @Test func uploadOfOtherDeviceReachesInterface() async throws {
+        let mac = await TestDevice(cloud)
+        _ = try await mac.service.createVault(password: password)
+        try await mac.service.startSync()
+        await mac.sync()
+        await cloud.setBeforeCall { call in
+            while call.operation == .saveChunk, !call.names[0].hasSuffix("-0"), !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(5))
+            }
+        }
+        let source = mac.place.directory.appending(path: "video.mov")
+        try Self.content.write(to: source)
+        let video = try await mac.service.importFile(at: source, into: nil) { _ in }.id
+        await mac.service.engine?.syncNow()
+        while await cloud.names(in: .chunks).isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+
+        var phone = await TestDevice(cloud, isMac: false)
+        try await phone.service.joinVault(password: password)
+        await phone.sync()
+        #expect(try await phone.service.status(of: video).state == .notUploadedYet)
+        await phone.restart()
+        try await phone.service.unlock(password: password)
+        await phone.service.setShownItems([video])
+        // 4 of 9 MB.
+        await phone.waitForState { $0.uploadsElsewhere[video] != nil }
+        #expect(try await phone.service.status(of: video).state == .uploadingElsewhere(percent: 44))
+        #expect(await loadCount() == 0)
+        await phone.service.lock()
+        await phone.waitForState { $0.uploadsElsewhere.isEmpty }
+        for device in [mac, phone] { await device.service.engine?.stop() }
+    }
+
     /// The report of issue #196: turning the switch off removed the video from the Mac at once.
     @Test func videoNoLongerKeptStaysOnDevice() async throws {
         let defaults = MemoryDefaults()

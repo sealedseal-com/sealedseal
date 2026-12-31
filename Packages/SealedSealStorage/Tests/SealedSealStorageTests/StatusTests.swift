@@ -120,6 +120,47 @@ import Testing
         try await expect(false, [sent], transfers: [:], moving: [sent])
     }
 
+    /// What iCloud has of a file from another device is a share of the whole folder and never completes anything.
+    @Test func uploadOfOtherDeviceIsShown() async throws {
+        let device = try StatusDevice()
+        try await device.sync.bindAccount("account")
+        let folder = try await device.store.createFolder(named: "A", in: nil)
+        try await device.store.markUploaded(device.importFile("a.jpg", into: folder.id))
+        let file = try await device.receiveFile(content: 0, into: folder.id)
+        try await device.store.setMode(.alwaysOffline, of: file)
+        let found = try await device.store.uploadsElsewhere(shown: [folder.id])
+        #expect(found.map(\.id) == [file] && found.allSatisfy(\.isShown) && found.first?.chunkCount == 5)
+        #expect(try await device.store.uploadsElsewhere(shown: []).map(\.isShown) == [false])
+        let bytes = try #require(found.first).bytes(of: [0, 4])
+        #expect(bytes == 1986)
+
+        func states(_ bytes: Int64?, moving: Set<FileID> = []) async throws -> [ItemStatus] {
+            var statuses: [ItemStatus] = []
+            for id in [file, folder.id] {
+                let elsewhere = bytes.map { [file: $0] } ?? [:]
+                statuses.append(try await device.store.status(of: id, moving: moving, elsewhere: elsewhere))
+            }
+            return statuses
+        }
+        #expect(try await states(nil).map(\.state) == [.notUploadedYet, .notUploadedYet])
+        // 1986 of 5145, and 5145 more of 10,290.
+        let some = try await states(bytes, moving: [file])
+        #expect(some.map(\.state) == [.uploadingElsewhere(percent: 38), .uploadingElsewhere(percent: 69)])
+        #expect(some.allSatisfy(\.isMoving) && some[0].isKept)
+        #expect(try await states(bytes).allSatisfy { !$0.isMoving })
+        let whole = try await states(5145).map(\.state)
+        #expect(whole == [.uploadingElsewhere(percent: 99), .uploadingElsewhere(percent: 99)])
+        #expect(try await states(1)[0].state == .uploadingElsewhere(percent: 1))
+        #expect(try device.vault.query("SELECT 1 FROM downloads").isEmpty)
+
+        // An upload of this device goes first.
+        _ = try await device.importFile("b.jpg", into: folder.id)
+        #expect(try await states(bytes)[1].state == .waitingForUpload)
+        #expect(try await device.store.uploadsElsewhere(shown: [folder.id]).count == 1)
+        try await device.store.moveToTrash(folder.id)
+        #expect(try await device.store.uploadsElsewhere(shown: [folder.id]).isEmpty)
+    }
+
     /// By size: the last of the 5 chunks is smaller, and 4 chunks are not 80 percent.
     @Test func partCountsSizeOfLastChunk() async throws {
         let device = try StatusDevice()

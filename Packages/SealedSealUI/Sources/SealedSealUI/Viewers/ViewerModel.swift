@@ -342,7 +342,7 @@ extension ItemState {
     fileprivate var isWholeOnDevice: Bool {
         switch self {
         case .uploading, .waitingForUpload, .waitingForWiFi, .onlyOnThisDevice, .onDevice: true
-        case .missing, .notUploadedYet, .downloading, .partial, .inCloudOnly: false
+        case .missing, .notUploadedYet, .uploadingElsewhere, .downloading, .partial, .inCloudOnly: false
         }
     }
 }

@@ -31,6 +31,13 @@ public struct SyncConfiguration: Sendable {
     public var answerLimit = 300.0
     /// Bytes that downloads leave free on this device.
     public var freeSpaceReserve: Int64 = 100_000_000
+    /// Seconds between the questions about what other devices are uploading, and how many requests of `maxBatchRecords`
+    /// chunks one question may take.
+    public var elsewhereInterval = 20.0
+    public var elsewhereRequests = 3
+    /// Seconds without a new chunk after which such an upload is shown as standing. An iPhone hands over 64 MB at once and
+    /// their records may appear together, which takes three minutes at 3 Mbit/s.
+    public var elsewherePatience = 180.0
 
     public init() {}
 }
@@ -51,13 +58,15 @@ public actor SyncEngine {
     /// `nil` asks the storage.
     let freeBytes: (@Sendable () -> Int64?)?
 
-    private(set) var vault: VaultStore?
+    private(set) var vault: VaultStore? {
+        didSet { if vault !== oldValue { forgetElsewhere() } }
+    }
     private(set) var onChange: @Sendable (CatalogChanges) -> Void = { _ in }
     /// Of the files being uploaded whose entries iCloud has, so that they can be completed also after the vault locks.
     /// Only in memory.
     private(set) var recordNames: [FileID: String] = [:]
 
-    private var cycle: Task<Void, Never>?
+    private(set) var cycle: Task<Void, Never>?
     var needsCycle = false
     /// The vault no longer belongs to iCloud, so no cycle may start.
     var hasLeft = false
@@ -87,6 +96,7 @@ public actor SyncEngine {
     var downloads: Task<Void, Never>?
     var needsDownloads = false
     var downloadState = DownloadState()
+    var elsewhere = ElsewhereState()
     /// Set by `pauseTransfers`; the cycles go on.
     var isPaused = false
     /// A cycle has checked the account and the zones since the transfers were last stopped, so a return to the app may
@@ -164,6 +174,7 @@ public actor SyncEngine {
         (needsCycle, needsUploads, mayTransfer) = (false, false, false)
         for task in [cycle, uploads] { task?.cancel() }
         cancelDownloads(because: CancellationError())
+        await stopWatchingElsewhere()
         await waitUntilIdle()
     }
 
@@ -209,6 +220,8 @@ public actor SyncEngine {
             // A timer set during the cycle belongs to a change it may have missed.
             schedule(after: configuration.interval)
         }
+        // It may have brought files that another device is uploading. Not after `stop`, which has just ended the questions.
+        if !Task.isCancelled { watchElsewhere() }
     }
 
     private func hasFilesToFinish() async -> Bool {

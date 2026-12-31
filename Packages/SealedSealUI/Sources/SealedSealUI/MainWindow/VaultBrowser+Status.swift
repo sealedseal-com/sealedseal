@@ -22,6 +22,19 @@ extension VaultBrowser {
 
     func rowDisappeared(_ id: FileID) { shownRows[id] = shownRows[id].flatMap { $0 > 1 ? $0 - 1 : nil } }
 
+    /// Tells the vault which rows are on the screen. Scrolling changes them many times a second, so only what is left after
+    /// a while, and always one report after the other.
+    func reportShownItems() {
+        guard shownItemsReport == nil else { return }
+        shownItemsReport = Task {
+            await pauseUsageUpdates(.milliseconds(300))
+            // From here on a change starts another report.
+            shownItemsReport = nil
+            guard !isLocked else { return }
+            await service.setShownItems(isCovered ? [] : Set(shownRows.keys))
+        }
+    }
+
     /// After a change of the content that is not a change of the catalog, such as a finished download.
     func refreshShownStatuses() async {
         guard isSynchronized else { return }

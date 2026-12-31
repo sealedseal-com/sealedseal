@@ -104,7 +104,14 @@ public final class VaultBrowser {
     /// The items whose status is from after the last load.
     @ObservationIgnored var currentStatuses: Set<FileID> = []
     /// How many times each item is on the screen with its status. More than once while the list changes to the grid.
-    @ObservationIgnored var shownRows: [FileID: Int] = [:]
+    @ObservationIgnored var shownRows: [FileID: Int] = [:] {
+        didSet { if shownRows.keys != oldValue.keys { reportShownItems() } }
+    }
+    /// The content of the window is hidden, so nobody sees the rows.
+    @ObservationIgnored var isCovered = false {
+        didSet { if isCovered != oldValue { reportShownItems() } }
+    }
+    @ObservationIgnored var shownItemsReport: Task<Void, Never>?
     @ObservationIgnored var importQueue: [ImportJob] = []
     @ObservationIgnored var currentImport: Task<CatalogEntry, any Error>?
     /// The user has cancelled the current file, so it is not reported.
