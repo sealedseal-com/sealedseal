@@ -352,6 +352,9 @@ import Testing
         await roundEnds(phone)
         await open(gate, 4)
         await nextRound(phone)
+        // It begins to wait in a task of its own. If the time passed before that, it would end later by as much.
+        let motionEnd = SyncConfiguration().elsewherePatience + 1
+        #expect(await eventually { time.waits.contains(motionEnd) }, "\(time.waits)")
         await phone.engine.publisher.setWaiting(
             UUID(), because: .throttled(after: 700), for: 0,
             until: clock.now.addingTimeInterval(700 + Self.interval))
