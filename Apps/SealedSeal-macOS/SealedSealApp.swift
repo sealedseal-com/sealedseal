@@ -9,6 +9,7 @@ struct SealedSealApp: App {
     @State private var model: AppModel
     @State private var autoLock: AutoLock
     @State private var lockMonitor: MacLockMonitor
+    @State private var about = AboutPresenter(bundle: .main)
 
     init() {
         // Only in a build with the entitlements for iCloud.
@@ -37,6 +38,7 @@ struct SealedSealApp: App {
                 .onAppear { lockMonitor.start() }
         }
         .defaultSize(width: 1280, height: 800)
+        .commands { AboutCommands(about: about) }
 
         Settings {
             SettingsView(model: model, autoLock: autoLock)
