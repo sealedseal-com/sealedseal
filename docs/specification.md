@@ -9,7 +9,7 @@ A native app for iPhone, iPad and Mac that keeps sensitive and private files in 
 - **Audience:** one user with their own devices. The app may be published on the App Store. Sharing a vault with other people is not planned.
 - **Core promise:** nobody but the owner can reach the content: not Apple, not anyone on the network, and not someone who obtains the disk or an unlocked phone without the vault password.
 - **Size:** a vault of several gigabytes.
-- **File types:** photos (JPG, PNG, HEIC, HEIF, WebP), videos (MP4, M4V, MOV), PDF, TXT. The stored file is always the original.
+- **File types:** every file can be stored. Photos (JPG, PNG, HEIC, HEIF, WebP), videos (MP4, M4V, MOV), PDF and TXT have a viewer, all others are only stored, without a preview and a thumbnail. The stored file is always the original.
 - **App name:** SealedSeal. The domain sealedseal.com was purchased on 29 December 2026.
 - **Repository:** <https://github.com/sealedseal-com/sealedseal>
 
@@ -136,7 +136,7 @@ Local copies are stored in the same encrypted form as in CloudKit and are decryp
 
 ## 5. Features
 
-The vault is a tree of folders holding files of four types; each type opens in a built-in viewer.
+The vault is a tree of folders holding files; photos, videos, PDF and TXT open in a built-in viewer.
 
 ### Folders and items
 
@@ -155,8 +155,11 @@ The vault is a tree of folders holding files of four types; each type opens in a
 | Video (MP4, M4V, MOV) | Playback with seeking; a video that is not whole on the device is downloaded and decrypted chunk by chunk according to the playback position; full-screen mode |
 | PDF                | Paging, zooming, search within the document                                                                                              |
 | TXT                | Reading the text                                                                                                                         |
+| Any other file     | Name, type, size and dates, a note that there is no preview, and how to get the file out                                                 |
 
 Everything is displayed from memory; no readable form is ever written to disk.
+
+**Files without a viewer:** the list, the grid and the open file show an icon of the general sort of the file (picture, video, sound, archive, document, other), which is told only by the extension. Opening such a file reads and downloads nothing. The app never uses QuickLook or another app to show it. Paging through photos skips these files. Everything else works as for other files: modes, sync, trash, search, selecting, sharing and exporting.
 
 **Damaged video:** the healthy part plays and a message says that a part of the file is damaged. The player skips the time that depends on the damaged data, up to the next key frame. A chunk that fails authentication is never used. When the index of the video is damaged, nothing can be played and only a message is shown.
 
@@ -170,14 +173,14 @@ Everything is displayed from memory; no readable form is ever written to disk.
 - Mac: drag and drop into the window, and a file picker.
 - After an import the app asks whether to delete the original. For Photos it reminds the user that the picture stays in Recently Deleted for 30 days.
 - The vault remembers the original date: when a photo or video was taken or a PDF made, otherwise when the file was last changed.
-- An unsupported file type is refused with a clear message.
+- Every regular file can be imported, also with an unknown extension or none. Folders are refused with a clear message, and so are apps and documents that are folders in fact.
 - iPhone and iPad: when the app goes to the background with a lock delay, a running import continues for as long as the system allows, usually well under a minute. If that is not enough, the import stops by itself, no unfinished file stays in the vault, and after the return the app lists the files that were not imported.
 - When the vault locks during an import, for whatever reason, the import ends at once and no unfinished file stays in the vault.
 - When the vault locks before the user has confirmed the result of an import, whether the lock ended the import or it had finished or stopped by itself before, the app says after the unlock how many files were not imported. Only this number is kept in memory while the vault is locked, without names; several imports give one number. A result that the user has confirmed and files that the user has cancelled are not reported.
 
 #### From the share sheet on iPhone and iPad
 
-- SealedSeal is offered when at least one of the shared files has a supported type. The others are refused in the sheet, each with a message.
+- SealedSeal is offered when at least one file is shared, whatever its type is, and not for links and pieces of text alone. What is not a file is refused in the sheet, each with a message. A text that another app registers with the same type as a TXT file cannot be told from one, so SealedSeal is offered for it.
 - Face ID or Touch ID is asked for at every use, also when the vault is open in the app. There is no password in the sheet; without biometrics, or without a vault, it says what to do in the app and saves nothing.
 - The files are encrypted in the sheet, one after another, with the progress of each. The sheet stays open until the last one is finished or cancelled. A file that is not finished leaves nothing behind.
 - The encrypted files wait outside of the vault, in a directory only the app and its extension can reach. The app adds them to the top level of the vault after the next unlock or return to the app, and at once when it is unlocked next to the other app on iPad. Only then are they synchronized.
@@ -192,6 +195,7 @@ Everything is displayed from memory; no readable form is ever written to disk.
 - iPhone and iPad: to Files, to Photos or through the share sheet.
 - Mac: a save dialog or dragging out of the window.
 - Mac, dragging out: one or several files, not folders. After the drop the app shows the same warning, once for the whole drag, and writes nothing before the answer. The files are decrypted straight to the place the other app gives, without a temporary copy, and stay in the vault, whatever keys are held. An existing file is never overwritten and an unfinished one is removed. After a lock nothing that was dragged is written any more. The picture of the drag and the data that comes with it contain neither names nor thumbnails; the other app gets the name only when it asks for it.
+- Mac: an exported file is marked as downloaded (the quarantine of the system), so that the Mac checks it before it is opened for the first time. An earlier mark of a replaced file stays.
 - No "Open in another app" without an export, and no vault content on the clipboard.
 
 #### Sharing to another app on iPhone and iPad
@@ -276,7 +280,7 @@ A modern, minimalist interface with the emphasis on Mac, where there is room for
 - Outside full screen the header and the controls of a video have one row each on an iPhone in landscape.
 - An open file shows in the header where it is stored. It never covers the content, except for a photo on iPhone and iPad until a tap hides it. In full screen it is not shown.
 - Unlocking must be fast (biometrics) so that strict locking is not a nuisance.
-- Messages are clear and say what the user should do (storage full, unsupported type, sharing active).
+- Messages are clear and say what the user should do (storage full, a folder instead of a file, sharing active).
 
 ### Localization
 
