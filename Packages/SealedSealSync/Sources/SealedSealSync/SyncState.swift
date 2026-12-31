@@ -115,6 +115,7 @@ final class StatePublisher: Sendable {
         var waits: [UUID: Wait] = [:]
         var motions: [TransferDirection: Motion] = [:]
         var returns = 0
+        var isAway = false
         var stop: SyncState.Pause?
         var isStorageFull = false
         var isDeviceFull = false
@@ -204,7 +205,12 @@ final class StatePublisher: Sendable {
     /// How many times the user has returned to the app.
     var returns: Int { content.withLock { $0.returns } }
 
-    func didReturn() { content.withLock { $0.returns += 1 } }
+    func didReturn() { content.withLock { ($0.returns, $0.isAway) = ($0.returns + 1, false) } }
+
+    /// From the end of the time in the background to the next return.
+    var isAway: Bool { content.withLock { $0.isAway } }
+
+    func didLeave() { content.withLock { $0.isAway = true } }
 
     /// Grows with every progress of any chunk in this direction.
     func moves(_ direction: TransferDirection) -> Int { content.withLock { $0.motions[direction]?.moves ?? 0 } }

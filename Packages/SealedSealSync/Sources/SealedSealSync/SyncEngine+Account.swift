@@ -51,6 +51,7 @@ extension SyncEngine {
         mayTransfer = false
         cancelUploads()
         cancelDownloads(because: CloudError.zoneMissing)
+        await cancelHandovers()
         // What they still confirm belongs to the old zones.
         while let task = uploads ?? downloads { await task.value }
         try await store.suspendConfirmations()

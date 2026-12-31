@@ -117,6 +117,18 @@ Nothing promises that a request that was running while the app was suspended eve
 
 A confirmed chunk is never sent again for these reasons, and a chunk that was given up is not confirmed. `SyncState.moving` has the files whose transfer has moved in the last 30 seconds.
 
+### Uploads without the app
+
+On iPhone and iPad the chunks are not sent by the app but handed over to the system as long-lived operations of CloudKit, 16 chunks in each and everything that waits at once. The system goes on with them while the app is suspended or closed and keeps their answers for it. The reasons and what only a device can tell are in the [plan](superpowers/plans/2026-12-31-background-uploads.md).
+
+- **Nothing is sent twice.** Before an operation starts, the device stores its identifier, its chunks and the number of suspensions. After the next start the first cycle checks the account and the zones, and then the app attaches to the operations: finished ones confirm their chunks, running ones go on.
+- **Forgotten operations.** The system may forget an operation a day after its end. iCloud is then asked which chunks it has, and only the missing ones are sent.
+- **The same rules for a confirmation.** When the confirmations were suspended or lost since the operation was sent, its answer does not count and iCloud is asked again. A stop of the sync cancels the operations.
+- **A deletion waits** for the operations that carry chunks of the file. One that carries nothing else is cancelled.
+- **Standing still.** An operation may only wait for its turn, so it is replaced when no chunk at all has moved for 120 seconds while the app runs.
+
+When the whole file is there, its entry must still be sent. The device does not store which entry belongs to which file, so if the system has ended the app meanwhile, this waits for the next unlock.
+
 ## Password and recovery key
 
 A change is first saved in iCloud and only then applied on the device, so it needs a connection. The other devices get it with the next cycle; until then they open with the old password. Only an unlock with the recovery key works offline, and the new password is sent later. The files are never encrypted again.
@@ -139,6 +151,7 @@ When the account changes in the middle of an upload, a few sealed chunks and ent
 
 - `TwoDevicesTests`: a Mac and a phone through the whole service, with files up to 100 MB.
 - `StalledTransferTests`: requests without an answer, a transfer that stops in the middle or is only slow, a suspension, a long throttling and the return after an expired background task, with a clock the test controls.
+- `BackgroundUploadTests`: `FakeDaemon` goes on with uploads after the app was closed; the return to finished, running, failed and forgotten operations, a loss or a deletion meanwhile.
 - `LongRunTests`: a device offline for 200 days, and 2,000 random steps with failures and changes of the account. After each step every file that was not deleted is whole on a device or in iCloud.
 
 | Case that must not bring a deleted file back | Test |

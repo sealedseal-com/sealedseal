@@ -3,7 +3,7 @@ import SealedSealCore
 import SealedSealStorage
 
 /// The next chunks to send, file by file in the order of import.
-private struct UploadQueue {
+struct UploadQueue {
     var item: UploadItem?
     var chunks: ArraySlice<Int> = []
     var position: Int64 = 0
@@ -12,8 +12,10 @@ private struct UploadQueue {
 extension SyncEngine {
     /// Uploads run next to the cycles. Those already running then look for files from the first one again.
     func startUploads() {
-        guard !isPaused else { return }
+        // The system goes on with what it has got, so there is nothing to pause.
+        guard !isPaused || cloud.backgroundUploads != nil else { return }
         needsUploads = true
+        uploadSignal?.yield()
         if uploads == nil { uploads = Task { await runUploads() } }
     }
 
@@ -27,7 +29,11 @@ extension SyncEngine {
         while needsUploads, !Task.isCancelled {
             needsUploads = false
             do {
-                try await uploadWaiting()
+                if let background = cloud.backgroundUploads {
+                    try await handOverWaiting(to: background)
+                } else {
+                    try await uploadWaiting()
+                }
                 setStorageFull(false)
             } catch {
                 await report(error)
@@ -57,16 +63,20 @@ extension SyncEngine {
         }
     }
 
-    private func nextChunk(_ queue: inout UploadQueue) async throws -> (item: UploadItem, index: Int)? {
+    func nextChunk(_ queue: inout UploadQueue) async throws -> (item: UploadItem, index: Int)? {
         while true {
             if let item = queue.item, let index = queue.chunks.popFirst() { return (item, index) }
             queue.item = nil
+            // Read first, because a chunk may be confirmed while the store is asked.
+            let handed = handedChunks
             guard let item = try await store.nextUpload(after: queue.position) else { return nil }
             queue.position = item.position
             // Its entry goes first. The cycle that sends it starts the uploads again.
             guard try await isEntryConfirmed(of: item.id) else { continue }
-            publisher.begin(item)
-            (queue.item, queue.chunks) = (item, item.chunks[...])
+            let chunks = item.chunks.filter { !handed.contains(Handover.Chunk($0, of: item.id)) }
+            // Those already on their way keep their progress.
+            if chunks.count == item.chunks.count || !publisher.uploading.contains(item.id) { publisher.begin(item) }
+            (queue.item, queue.chunks) = (item, chunks[...])
         }
     }
 

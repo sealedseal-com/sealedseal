@@ -9,7 +9,8 @@ public struct CloudKitDatabase: CloudDatabase {
     /// The key in `Info.plist` with the container; empty in a build without the entitlements for iCloud.
     static let containerKey = "CloudContainer"
 
-    private let container: CKContainer
+    let container: CKContainer
+    let running = RunningUploads()
 
     /// `CKContainer` ends the app when the container is not in its entitlements, so prefer `init(bundle:)`.
     public init(containerIdentifier: String) {
@@ -274,7 +275,7 @@ public struct CloudKitDatabase: CloudDatabase {
         }
     }
 
-    private func sorted<Value: Sendable>(_ body: @escaping @Sendable () async throws -> Value) async throws -> Value {
+    func sorted<Value: Sendable>(_ body: @escaping @Sendable () async throws -> Value) async throws -> Value {
         try await answer { finish in
             let task = Task {
                 do { finish(.success(try await body())) } catch { finish(.failure(error)) }
@@ -283,7 +284,7 @@ public struct CloudKitDatabase: CloudDatabase {
         }
     }
 
-    private func answer<Value: Sendable>(
+    func answer<Value: Sendable>(
         discard: @escaping @Sendable (Value) -> Void = { _ in },
         _ start: (@escaping FirstAnswer<Value>.Finish) -> @Sendable () -> Void
     ) async throws -> Value {

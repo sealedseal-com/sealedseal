@@ -49,7 +49,7 @@ struct Watchdog: Sendable {
 
 /// How long a request may stand. Doubles whenever that was not enough, so that a line too slow for the first limit gets
 /// through in the end.
-private final class Patience: Sendable {
+final class Patience: Sendable {
     private static let maximum = 3600.0
     private let seconds: Mutex<Double>
 
@@ -155,7 +155,7 @@ extension SyncEngine {
         }
     }
 
-    private func repeated<Value: Sendable>(
+    func repeated<Value: Sendable>(
         _ patience: Patience, _ attempt: @Sendable () async throws -> Value
     ) async throws -> Value {
         let (publisher, now, key) = (publisher, now, UUID())

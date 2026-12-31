@@ -263,5 +263,19 @@ struct CloudKitMappingTests {
         let configuration = CloudKitDatabase.configuration(timeout: 600)
         #expect(configuration.qualityOfService == .userInitiated)
         #expect(configuration.timeoutIntervalForResource == 600)
+        #expect(!configuration.isLongLived)
+    }
+
+    /// The daemon of the system goes on with it, and one wrong chunk does not refuse the others.
+    @Test func handedUploadOutlivesApp() {
+        let operation = CloudKitDatabase.uploadOperation([
+            ChunkFile(name: "a-0", file: URL(filePath: "/made-up/0")),
+            ChunkFile(name: "a-1", file: URL(filePath: "/made-up/1")),
+        ])
+        #expect(operation.configuration.isLongLived)
+        #expect(operation.configuration.qualityOfService == .userInitiated)
+        #expect(!operation.isAtomic && operation.savePolicy == .allKeys)
+        #expect(operation.recordsToSave?.map(\.recordID.recordName) == ["a-0", "a-1"])
+        #expect(operation.recordsToSave?.allSatisfy { $0.allKeys() == ["data"] } == true)
     }
 }

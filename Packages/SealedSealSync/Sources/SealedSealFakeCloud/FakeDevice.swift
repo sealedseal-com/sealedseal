@@ -8,19 +8,29 @@ public final class FakeDevice: CloudDatabase {
     private struct State {
         var account: String?
         var isOffline = false
+        var isClosed = false
         var subscriptions = 0
     }
 
     private let cloud: FakeCloud
     private let state: Mutex<State>
+    private let daemon: FakeDaemon?
 
-    init(cloud: FakeCloud, account: String?) {
-        self.cloud = cloud
+    init(cloud: FakeCloud, account: String?, daemon: FakeDaemon?) {
+        (self.cloud, self.daemon) = (cloud, daemon)
         state = Mutex(State(account: account))
     }
 
     public var account: String? { state.withLock { $0.account } }
     public var isOffline: Bool { state.withLock { $0.isOffline } }
+
+    /// The process of the app is gone: nothing it asks for happens any more, and nothing it waits for comes.
+    public func close() { state.withLock { $0.isClosed = true } }
+    var isClosed: Bool { state.withLock { $0.isClosed } }
+
+    public var backgroundUploads: (any BackgroundUploads)? {
+        daemon.map { FakeBackgroundUploads(daemon: $0, device: self) }
+    }
 
     /// Every call fails with `offline` until the network returns.
     public func setOffline(_ isOffline: Bool) { state.withLock { $0.isOffline = isOffline } }
