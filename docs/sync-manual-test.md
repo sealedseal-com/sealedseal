@@ -19,7 +19,7 @@ The texts of the app are given in English, with the Czech ones in brackets.
 | # | Do | Expect |
 | --- | --- | --- |
 | 1 | **Mac:** create a vault (Vytvořit trezor), save the recovery key. In the settings choose **Turn On Sync** (Zapnout synchronizaci) | After a while **Synchronized** (Synchronizováno) |
-| 2 | **Mac:** make the folder `Test`, in it `Inner`. Import everything except the 1 GB video, a part into each folder | Files go from **Waiting for upload** (Čeká na nahrání) through a percentage to **Pinned on device** or **On device** (Připnuto v zařízení, V zařízení) |
+| 2 | **Mac:** make the folder `Test`, in it `Inner`. Import everything except the 1 GB video, a part into each folder | Files go from **Waiting for upload** (Čeká na nahrání) through a percentage to **On device** (V zařízení) |
 | 3 | **iPhone:** start the app | **Your vault was found in iCloud** (V iCloudu je váš trezor), not an offer to create a new one |
 | 4 | **iPhone:** enter a wrong password, then the right one | The wrong one is refused. After the right one the same folders and names appear, then the thumbnails; files are **In iCloud only** (Jen v iCloudu) |
 | 5 | **iPhone:** play the 100 MB video and at once move to its end | It starts within a few seconds, also at the end |

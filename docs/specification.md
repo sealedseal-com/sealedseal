@@ -118,6 +118,7 @@ Local copies are stored in the same encrypted form as in CloudKit and are decryp
 ### On the device or only in iCloud
 
 - Every file and folder has one of three modes: automatic, always offline or always online. It applies to one device. The mode of the item itself wins, then the one of the nearest folder with a mode; otherwise the item is automatic.
+- A mode chosen for a folder applies to everything in it and replaces the modes of the items inside, also when the folder already has that mode. An item inside can get another mode afterwards, until a mode is chosen for a folder above it.
 - A change of the mode to automatic deletes nothing. An automatic file, or the automatic files in a folder, can also be removed from the device once, without a change of the mode.
 - The menu says which folder a mode comes from. For several items with different modes it shows a mixed state.
 - The local copy can be removed while the file stays in iCloud, but only after the server has confirmed the whole file. Until then the app refuses to remove it and says why; a file that should be always online stays until then. In a folder with mixed content only the confirmed files are removed.
@@ -143,7 +144,7 @@ The vault is a tree of folders holding files of four types; each type opens in a
 - A folder is shown as a list or as a grid of thumbnails.
 - Actions on an item: open, choose the mode of its content or remove it from the device, rename, move, export, delete.
 - iPhone and iPad: Select in the menu of the header or of an item starts selecting several items, in the list and in the grid. Taps then select and deselect. The header shows the number, Select All, Done and a menu with the actions for all selected items: share, move, choose the mode or remove from the device, delete; in the trash restore and delete permanently. An action that is not possible for all of them is disabled. Done, another folder and a lock end the selecting; an action does not.
-- Status on every item: on device, on device in part with a percentage of the size, pinned, in iCloud only, waiting for upload, transfer in progress with a percentage. Icons tell always offline and always online apart in every state.
+- Status on every item: on device, on device in part with a percentage of the size, in iCloud only, waiting for upload, transfer in progress with a percentage. Icons tell always offline and always online apart in every state.
 - Vault trash: deleted items are removed permanently after 30 days. On a device that is loading the vault from iCloud for the first time, folders cannot be deleted permanently until everything has arrived.
 
 ### Viewers

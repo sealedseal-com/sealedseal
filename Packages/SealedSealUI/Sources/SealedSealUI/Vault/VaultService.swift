@@ -109,8 +109,8 @@ public protocol VaultService: Sendable {
     func status(of id: FileID) async throws -> ItemStatus
     /// Whether the vault belongs to an iCloud account. Without it nothing can be downloaded or removed from this device.
     func isSynchronized() async throws -> Bool
-    /// How the content of the item is kept on this device; for a folder also of everything that is or will be in it and has
-    /// no mode of its own or of a nearer folder. Never refused: content that is not safely in iCloud stays until it is.
+    /// How the content of the item is kept on this device. For a folder also of everything in it, also when the folder
+    /// already has the mode: the items lose their own modes and can get another one afterwards. Never refused: content that is not safely in iCloud stays until it is.
     func setMode(_ mode: StorageMode, of id: FileID) async throws
     /// Removes the content of an automatic item from this device once and does not change its mode. An open file goes when
     /// it is closed. What is always offline stays, and so does everything when the settings keep it.

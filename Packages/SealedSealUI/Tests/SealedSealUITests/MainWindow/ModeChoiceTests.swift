@@ -82,6 +82,26 @@ import Testing
         #expect(browser.statuses[fixture.files[0].id]?.state == .inCloudOnly)
     }
 
+    /// The menu does not swallow the mode that the folder already has.
+    @Test func sameModeCanBeChosenAgainForFolder() async throws {
+        let fixture = try await makeFixture()
+        let (browser, folder, file) = (fixture.browser, fixture.folder, fixture.files[0])
+        await browser.setMode(.alwaysOffline, of: [folder.id])
+        await browser.setMode(.alwaysOnline, of: [file.id])
+        await browser.go(to: .folder(nil))
+        let choice = try #require(await choice(for: [folder], in: browser))
+        var chosen: [StorageMode] = []
+        let items = ModeChoiceItems(choice: choice, onChange: { chosen.append($0) }, onRemove: {})
+        let marks = items.marks(of: .alwaysOffline)
+        #expect(marks.map(\.wrappedValue) == [true])
+        // The menu turns the mark off.
+        marks.first?.wrappedValue = false
+        #expect(chosen == [.alwaysOffline])
+        await browser.setMode(try #require(chosen.first), of: [folder.id])
+        let inherited = ItemStatus(state: .onDevice, mode: .alwaysOffline, source: .folder(folder.id))
+        #expect(try await fixture.service.status(of: file.id) == inherited)
+    }
+
     @Test func differentModesAreMixed() async throws {
         let fixture = try await makeFixture()
         let browser = fixture.browser
