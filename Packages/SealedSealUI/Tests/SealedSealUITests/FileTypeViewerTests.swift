@@ -179,11 +179,6 @@ import UniformTypeIdentifiers
             id: FileID(), parentID: nil, name: name, kind: .photo, layout: nil, createdAt: Date(), modifiedAt: Date())
         #expect(ItemsDrag.type(of: entry) == type)
     }
-
-    @Test(arguments: ["en", "cs"]) func messageNamesEveryType(language: String) throws {
-        let text = try StringCatalogTests.text(VaultError.unsupportedType.message, in: language).lowercased()
-        for type in FileType.all { #expect(text.contains(type.extensions[0]), "\(type.extensions[0])") }
-    }
 }
 
 /// Marks the picture of a video as encrypted, as in a film from a shop. Nothing is really encrypted.

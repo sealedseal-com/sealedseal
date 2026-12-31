@@ -125,7 +125,7 @@ final class ItemsDrag: NSObject, Identifiable {
         case .video: .movie
         case .pdf: .pdf
         case .text: .plainText
-        case .folder: .data
+        case .other, .folder: .data
         }
     }
 }

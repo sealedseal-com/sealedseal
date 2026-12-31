@@ -57,7 +57,7 @@ public final class HandoffWriter: Sendable {
     ) async throws {
         try session.check()
         let name = try CatalogIndex.validatedName(name ?? source.lastPathComponent)
-        guard let kind = CatalogCipher.kind(forFilename: name) else { throw StorageError.unsupportedType }
+        let kind = CatalogCipher.kind(forFilename: name)
         let sealer = SourceSealer(
             fileSystem: environment.fileSystem, chunkSize: environment.chunkSize,
             sourceAccess: environment.sourceAccess, thumbnails: environment.thumbnails, session: session)

@@ -82,12 +82,14 @@ The content is a UTF-8 JSON object with keys sorted by name. Fields without a va
 | `id` | file ID: object with `bytes` (Base64 of 16 bytes) |
 | `parentID` | ID of the parent folder, same shape as `id`; missing at the top level |
 | `name` | name of the file or folder |
-| `kind` | `folder`, `photo`, `video`, `pdf` or `text` |
+| `kind` | `folder`, `photo`, `video`, `pdf`, `text` or `other`, which is any other file |
 | `layout` | object with `chunkSize` and `plaintextLength` in bytes; always missing for a folder |
 | `createdAt`, `modifiedAt` | seconds since 1970-01-01 00:00 UTC, may have a fractional part |
 | `originalDate` | when the photo was taken or the document made, same form; always missing for a folder, and in entries stored before the field existed |
 | `trashedAt` | when the entry was moved to the trash, same form; missing when it is not there |
 | `deletedAt` | when the item was permanently deleted, same form; missing for an existing item, and in entries stored before the field existed |
+
+`other` was added to version 1 later. A reader that does not know the value of `kind` must refuse the whole entry and keep it sealed. Older versions of the app do so: they count the entry as unreadable, as the entry of a newer version, and never send anything over it.
 
 ### Tombstones
 

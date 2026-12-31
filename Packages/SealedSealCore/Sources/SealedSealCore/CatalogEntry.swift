@@ -4,6 +4,8 @@ import Foundation
 /// The raw values are part of the format and must not change.
 public enum EntryKind: String, Codable, Sendable {
     case folder, photo, video, pdf, text
+    /// Any other file, which is only stored.
+    case other
 }
 
 /// One file or folder in the catalog. The property names are part of the format and must not change.
@@ -114,11 +116,8 @@ public struct CatalogCipher: Sendable {
         return entry
     }
 
-    /// The kind of a supported file by its extension, `nil` for any other file.
-    public static func kind(forFilename name: String) -> EntryKind? {
-        let own = (name as NSString).pathExtension.lowercased()
-        return FileType.all.first { $0.extensions.contains(own) }?.kind
-    }
+    /// The kind of a file by its extension, `other` for a file without a viewer.
+    public static func kind(forFilename name: String) -> EntryKind { FileType(forFilename: name)?.kind ?? .other }
 
     private func authenticatedData(recordName: String) -> Data {
         Data("sealedseal/v1/catalog/".utf8) + Data(recordName.utf8)

@@ -38,7 +38,7 @@ extension VaultStore {
         phase: @escaping @Sendable (ImportPhase) -> Void = { _ in }
     ) async throws -> CatalogEntry {
         let name = try CatalogIndex.validatedName(name ?? source.lastPathComponent)
-        guard let kind = CatalogCipher.kind(forFilename: name) else { throw StorageError.unsupportedType }
+        let kind = CatalogCipher.kind(forFilename: name)
         try checkParent(parent)
         let sealer = SourceSealer(
             fileSystem: fileSystem, chunkSize: chunkSize, sourceAccess: sourceAccess, thumbnails: thumbnails,

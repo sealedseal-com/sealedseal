@@ -1,4 +1,5 @@
 import Foundation
+import SealedSealCore
 import Testing
 import UniformTypeIdentifiers
 
@@ -17,23 +18,37 @@ import UniformTypeIdentifiers
         return NSPredicate(format: rule).evaluate(with: ["extensionItems": [["attachments": attachments]]])
     }
 
-    @Test func everyAcceptedTypeIsOffered() throws {
-        for type in ProvidedItem.types { #expect(try isOffered([[type]]), "\(type)") }
-        #expect(try isOffered([[.utf8PlainText]]))
-        for name in ["png", "heif", "hif", "webp", "m4v"] {
-            #expect(try isOffered([[#require(UTType(filenameExtension: name))]]), "\(name)")
-        }
-        #expect(try isOffered([[.appleProtectedMPEG4Video]]))
-        // Photos offers the original together with a JPEG.
-        #expect(try isOffered([[.rawImage, .jpeg]]))
+    private func expect(_ isFile: Bool, _ types: [UTType]) throws {
+        #expect(try isOffered([types]) == isFile, "\(types)")
+        #expect((ProvidedItem.fileType(of: types) != nil) == isFile, "\(types)")
     }
 
-    @Test func onlyFilesForVaultAreOffered() throws {
-        for type in [UTType.gif, .rawImage, .zip, .url, .folder, .html, .mp3] {
-            #expect(try !isOffered([[type]]), "\(type)")
+    @Test func everyFileIsOffered() throws {
+        for type in FileType.all.map(\.contentType) { try expect(true, [type]) }
+        // Known to the system, unknown and without any extension.
+        let names = ["gif", "dng", "docx", "doc", "xlsx", "pages", "zip", "7z", "mp3", "html", "rtf", "csv", "qqq"]
+        for name in names { try expect(true, [#require(UTType(filenameExtension: name))]) }
+        try expect(true, [.data])
+        try expect(true, [.appleProtectedMPEG4Video])
+        // Photos offers the original together with a JPEG, a browser a picture with its address.
+        try expect(true, [.rawImage, .jpeg])
+        try expect(true, [.jpeg, .url])
+        // By its address, whatever else is there.
+        for others in [[], [.url], [.plainText], [.utf8PlainText], [.zip]] as [[UTType]] {
+            try expect(true, [.fileURL] + others)
+        }
+    }
+
+    @Test func linksTextAndFoldersAreNot() throws {
+        for types in [
+            [.url], [.url, .plainText], [.utf8PlainText], [.url, .utf8PlainText], [.html, .rtf, .utf8PlainText],
+            [.webArchive, .flatRTFD, .utf8PlainText], [.folder], [.package], [],
+        ] as [[UTType]] {
+            try expect(false, types)
         }
         #expect(try !isOffered([]))
-        // The sheet then says which file was refused.
-        #expect(try isOffered([[.zip], [.pdf]]))
+        #expect(try !isOffered([[.url], [.utf8PlainText]]))
+        // The sheet then says what was refused.
+        #expect(try isOffered([[.url], [.zip]]))
     }
 }

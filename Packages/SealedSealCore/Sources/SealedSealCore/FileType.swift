@@ -1,8 +1,8 @@
 import Foundation
 import UniformTypeIdentifiers
 
-/// A type of files the vault accepts. `all` is the only list of them in the code; the activation rule of the share
-/// extension, the texts about unsupported files and the specification repeat it, and tests compare the first two.
+/// A type of files with a viewer. `all` is the only list of them in the code; the specification repeats it. The vault
+/// stores every other file too, without a preview.
 public struct FileType: Sendable {
     /// As the system calls it.
     public let contentType: UTType
@@ -24,4 +24,13 @@ public struct FileType: Sendable {
         FileType(contentType: .pdf, extensions: ["pdf"], kind: .pdf),
         FileType(contentType: .plainText, extensions: ["txt"], kind: .text),
     ]
+}
+
+extension FileType {
+    /// By the extension; `nil` for a file without a viewer.
+    public init?(forFilename name: String) {
+        let own = (name as NSString).pathExtension.lowercased()
+        guard let type = Self.all.first(where: { $0.extensions.contains(own) }) else { return nil }
+        self = type
+    }
 }

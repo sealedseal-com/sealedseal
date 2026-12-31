@@ -23,6 +23,7 @@ struct ViewerRenderings {
             let text = String(repeating: "Příliš žluťoučký kůň úpěl ďábelské ódy. ", count: 100)
             try await vault.addFile(named: "4\(suffix).txt", content: Data(text.utf8))
             try await vault.addFile(named: "5\(suffix).mov", content: await VideoViewerTests.video.value)
+            try await vault.addFile(named: "6\(suffix).docx", content: Data(count: 48_000))
         }
         let items = try await vault.children(of: nil)
         for entry in items {

@@ -73,7 +73,7 @@ final class Box<Value: Sendable>: Sendable {
 /// Delivers a file from the disk, if asked only after `gate` opens.
 struct FakeItem: SharedItem {
     let url: URL
-    var isSupported = true
+    var isFile = true
     var gate: Gate?
     var parts: [Double?] = []
     /// When the other app calls it otherwise than the delivered file.

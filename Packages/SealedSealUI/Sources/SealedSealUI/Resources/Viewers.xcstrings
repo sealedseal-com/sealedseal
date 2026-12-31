@@ -330,6 +330,76 @@
           }
         }
       }
+    },
+    "Files of this type have no preview." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soubory tohoto typu nemají náhled."
+          }
+        }
+      }
+    },
+    "Share the file to open it in another app." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pokud chcete soubor otevřít v jiné aplikaci, nasdílejte ho."
+          }
+        }
+      }
+    },
+    "To open the file in another app, choose Export… in its menu in the list or drag it out of the window." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pokud chcete soubor otevřít v jiné aplikaci, zvolte v seznamu v jeho nabídce Exportovat… nebo ho přetáhněte z okna."
+          }
+        }
+      }
+    },
+    "Type" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Typ"
+          }
+        }
+      }
+    },
+    "Size" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Velikost"
+          }
+        }
+      }
+    },
+    "Original Date" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Původní datum"
+          }
+        }
+      }
+    },
+    "Added" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vloženo"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

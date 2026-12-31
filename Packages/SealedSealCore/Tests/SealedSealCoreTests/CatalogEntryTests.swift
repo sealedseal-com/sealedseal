@@ -268,6 +268,24 @@ func supportedExtensions(name: String, kind: EntryKind) {
 }
 
 @Test(arguments: ["a.docx", "b.raw", "c.mkv", "d.gif", "no-extension", "", "pdf", ".pdf", "a.pdf.zip", "a."])
-func unsupportedExtensions(name: String) {
-    #expect(CatalogCipher.kind(forFilename: name) == nil)
+func otherExtensions(name: String) {
+    #expect(CatalogCipher.kind(forFilename: name) == .other)
+}
+
+/// Pins the stored value, an addition to version 1.
+@Test func otherFileHasTheDocumentedKind() throws {
+    var entry = try fileEntry()
+    entry.kind = .other
+    let sealed = try catalogCipher().seal(entry, recordName: record)
+    #expect(sealed[0] == 1)
+    #expect(try #require(try openRaw(sealed)).contains(#""kind":"other""#))
+    #expect(try catalogCipher().open(sealed, recordName: record) == entry)
+}
+
+/// So does an older version of the app see a kind added later.
+@Test func entryOfUnknownKindDoesNotOpen() throws {
+    let known = try #require(try openRaw(catalogCipher().seal(fileEntry(), recordName: record)))
+    #expect(try catalogCipher().open(sealRaw(known), recordName: record).kind == .pdf)
+    let unknown = known.replacing(#""kind":"pdf""#, with: #""kind":"future""#)
+    #expect(throws: CoreError.malformed) { try catalogCipher().open(sealRaw(unknown), recordName: record) }
 }

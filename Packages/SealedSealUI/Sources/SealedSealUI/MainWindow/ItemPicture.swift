@@ -22,7 +22,7 @@ struct ItemPicture: View {
                 case .tile: tile(image)
                 }
             } else {
-                Image(systemName: entry.kind.icon)
+                Image(systemName: entry.icon)
                     .font(size == .row ? .system(size: 15) : .system(size: 34, weight: .light))
                     .foregroundStyle(Theme.Colors.textSecondary)
             }
@@ -73,7 +73,7 @@ struct DragPicture: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: entries.count == 1 ? entries[0].kind.icon : "doc.on.doc")
+            Image(systemName: entries.count == 1 ? entries[0].icon : "doc.on.doc")
             if entries.count > 1 { Text(entries.count, format: .number) }
         }
         .font(Theme.Fonts.bodyEmphasized)

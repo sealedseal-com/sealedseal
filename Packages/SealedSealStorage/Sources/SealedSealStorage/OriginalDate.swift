@@ -17,7 +17,7 @@ enum OriginalDate {
             case .photo: photoDate(of: source)
             case .video: await videoDate(of: source, named: name)
             case .pdf: documentDate(of: source)
-            case .text, .folder: nil
+            case .text, .other, .folder: nil
             }
         guard let date, isPlausible(date, now: now) else { return nil }
         return date

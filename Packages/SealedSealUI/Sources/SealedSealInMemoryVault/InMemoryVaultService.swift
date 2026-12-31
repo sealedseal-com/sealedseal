@@ -125,7 +125,7 @@ public actor InMemoryVaultService: VaultService {
     public func addFile(named name: String, content: Data, into parent: FileID? = nil) throws -> CatalogEntry {
         try checkUnlocked()
         let name = try Self.validatedName(name)
-        guard let kind = CatalogCipher.kind(forFilename: name) else { throw VaultError.unsupportedType }
+        let kind = CatalogCipher.kind(forFilename: name)
         try checkFolder(parent)
         let layout = ChunkLayout(chunkSize: chunkSize, plaintextLength: Int64(content.count))
         let entry = insert(name: availableName(for: name, in: parent), kind: kind, layout: layout, parent: parent)
@@ -326,9 +326,6 @@ public actor InMemoryVaultService: VaultService {
         try checkUnlocked()
         try checkFolder(parent)
         let startedIn = session
-        guard CatalogCipher.kind(forFilename: source.lastPathComponent) != nil else {
-            throw VaultError.unsupportedType
-        }
         let values = try? source.resourceValues(forKeys: [.isRegularFileKey])
         guard values?.isRegularFile != false else { throw VaultError.notARegularFile }
         progress(.encrypting(0))

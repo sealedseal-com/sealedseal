@@ -21,6 +21,7 @@ struct MainWindowRenderings {
         let files = [
             ("najem-byt.pdf", 1_200_000), ("predavaci-protokol-01.heic", 3_400_000), ("predani-bytu.mov", 9_100_000),
             ("poznamky-k-jednani.txt", 4_000), ("kupni-smlouva-auto.pdf", 860_000),
+            ("rozpocet.xlsx", 48_000), ("nahravka.m4a", 2_300_000), ("zaloha.zip", 7_500_000), ("klic", 300),
         ]
         for (name, size) in files {
             try await service.addFile(named: name, content: Data(count: size), into: contracts)
@@ -64,7 +65,7 @@ struct MainWindowRenderings {
                 ImportedOriginal(url: URL(filePath: "/a.pdf")), ImportedOriginal(url: URL(filePath: "/b.pdf")),
             ],
             failures: [
-                ImportFailure(fileName: "tabulka.xlsx", error: .unsupportedType),
+                ImportFailure(fileName: "Aplikace.app", error: .notARegularFile),
                 ImportFailure(fileName: "video.mov", error: .diskFull),
             ])
         try await OffscreenRenderer.render(

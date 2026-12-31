@@ -57,13 +57,13 @@ import Testing
     @Test func oneBadFileDoesNotStopOthers() async throws {
         let missing = FakeItem(url: place.directory.appending(path: "missing.txt"))
         let model = model([
-            try item("a.txt"), FakeItem(url: missing.url, isSupported: false), missing, try item("b.zip"),
-            try item("c.txt"),
+            try item("a.txt"), FakeItem(url: missing.url, isFile: false), missing, FakeItem(url: place.directory),
+            try item("b.zip"),
         ])
         await run(model)
         #expect(
             model.files.map(\.state) == [
-                .saved, .failed(.unsupportedType), .failed(.unreadable), .failed(.unsupportedType), .saved,
+                .saved, .failed(.notAFile), .failed(.unreadable), .failed(.notAFile), .saved,
             ])
         #expect(model.phase == .finished(nil))
         #expect(place.count(in: "ready") == 2)
@@ -123,8 +123,8 @@ import Testing
             (model([try item("a.txt")], hasContainer: false), .noVault),
             (model([try item("a.txt")], place: empty), .noVault),
             (model([try item("a.txt")], place: off), .biometricsOff),
-            (model([FakeItem(url: place.directory, isSupported: false)]), .nothingSupported),
-            (model([]), .nothingSupported),
+            (model([FakeItem(url: place.directory, isFile: false)]), .noFile),
+            (model([]), .noFile),
         ]
         for (model, reason) in cases {
             await run(model)

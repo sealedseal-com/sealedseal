@@ -63,10 +63,15 @@ import Testing
 
     private var isUnlocked: Bool { if case .unlocked = model.phase { true } else { false } }
 
+    /// An app is a folder, which cannot be imported.
     private func makeFiles(_ names: String...) throws -> [URL] {
         try names.map { name in
             let url = directory.appending(path: name)
-            try Data(repeating: 7, count: 100).write(to: url)
+            if name.hasSuffix(".app") {
+                try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            } else {
+                try Data(repeating: 7, count: 100).write(to: url)
+            }
             return url
         }
     }
@@ -161,7 +166,7 @@ import Testing
     }
 
     /// Every imported file is progress, also an empty one, but a file that failed is not.
-    @Test(arguments: [("b.txt", true), ("b.docx", false)])
+    @Test(arguments: [("b.txt", true), ("b.app", false)])
     func finishedFileIsProgress(name: String, isImported: Bool) async throws {
         let (importing, _) = try await startImport(try makeFiles("a.txt", name, "c.txt"), held: 1)
         await hooked.setDuringImport { [clock, start, released] number, report in
@@ -216,7 +221,7 @@ import Testing
     }
 
     @Test(arguments: Reason.allCases) func everyLockEndsImportAndNumberIsReported(reason: Reason) async throws {
-        let files = try makeFiles("1.txt", "2.docx", "3.txt", "4.txt", "5.txt")
+        let files = try makeFiles("1.txt", "2.app", "3.txt", "4.txt", "5.txt")
         weak var locked: VaultBrowser?
         do {
             let browser = try browser()
@@ -228,7 +233,7 @@ import Testing
             #expect(browser.isLocked && !isUnlocked)
             #expect(browser.importQueue.isEmpty && browser.importProgress == nil && browser.importOutcome == nil)
         }
-        // Everything except the first file; the second one has a type that is not supported.
+        // Everything except the first file; the second one is a folder.
         #expect(model.unreportedFileCount == 4)
         // The names are gone with everything that could hold them.
         for _ in 0..<200 where locked != nil { try await Task.sleep(for: .milliseconds(5)) }
@@ -260,8 +265,8 @@ import Testing
         do {
             let browser = try browser()
             locked = browser
-            await browser.importFiles(try makeFiles("1.txt", "2.docx", "3.docx"), into: nil)
-            await browser.importFiles(try makeFiles("4.docx"), into: nil)
+            await browser.importFiles(try makeFiles("1.txt", "2.app", "3.app"), into: nil)
+            await browser.importFiles(try makeFiles("4.app"), into: nil)
             #expect(browser.importOutcome?.failures.count == 3)
             clock.now += .seconds(300)
             #expect(autoLock.expireIfIdle())
@@ -275,7 +280,7 @@ import Testing
         // Another import and lock before the user has confirmed the number.
         let next = try await unlock()
         #expect(next.notImportedCount == 3 && next.importOutcome == nil)
-        await next.importFiles(try makeFiles("5.docx"), into: nil)
+        await next.importFiles(try makeFiles("5.app"), into: nil)
         await model.lock()
         let last = try await unlock()
         #expect(last.notImportedCount == 4)
@@ -286,10 +291,10 @@ import Testing
 
     @Test func confirmedResultIsNotReportedAgain() async throws {
         let browser = try browser()
-        await browser.importFiles(try makeFiles("1.txt", "2.docx"), into: nil)
+        await browser.importFiles(try makeFiles("1.txt", "2.app"), into: nil)
         browser.keepOriginals()
         // Only the result that came after the confirmation.
-        await browser.importFiles(try makeFiles("3.docx"), into: nil)
+        await browser.importFiles(try makeFiles("3.app"), into: nil)
         await model.lock()
         #expect(try await unlock().notImportedCount == 1)
     }
@@ -303,7 +308,7 @@ import Testing
 
     /// The user has cancelled the rest, but has not seen that a file before it failed.
     @Test func failureBeforeCancelledFileIsReported() async throws {
-        let (importing, _) = try await startImport(try makeFiles("1.docx", "2.txt", "3.txt"), held: 2)
+        let (importing, _) = try await startImport(try makeFiles("1.app", "2.txt", "3.txt"), held: 2)
         try browser().cancelImport()
         await model.lock()
         release.yield()

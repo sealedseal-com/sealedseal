@@ -70,17 +70,25 @@ import Testing
         #expect(entry.kind == .photo)
     }
 
-    @Test(arguments: ["a.docx", "b", "c.mkv"])
-    func unsupportedTypeIsRefused(name: String) async throws {
-        let source = try vault.makeSource(name, length: 10)
+    /// A known type, an unknown one, none, only an extension and an empty file.
+    @Test(arguments: [("a.docx", 5000), ("b.qqq", 2500), ("Makefile", 10), (".hidden", 10), ("c.zip", 0), ("d", 0)])
+    func otherFileIsOnlyStored(name: String, length: Int) async throws {
+        let source = try vault.makeSource(name, length: length)
+        let modified = Date(timeIntervalSince1970: 1_600_000_000)
+        try FileManager.default.setAttributes([.modificationDate: modified], ofItemAtPath: source.path)
         let store = try vault.create()
-        let before = try vault.snapshot()
-        await #expect(throws: StorageError.unsupportedType) { try await store.importFile(at: source) }
-        #expect(try vault.snapshot() == before)
+        let entry = try await store.importFile(at: source)
+        #expect(entry.kind == .other && entry.name == name && entry.originalDate == modified)
+        #expect(try await store.thumbnail(of: entry.id) == nil)
+        #expect(try await vault.storedPlaintext(entry) == Data(contentsOf: source))
+        await store.close()
+        let reopened = try await vault.open().item(entry.id)
+        #expect(reopened.kind == .other && reopened.name == name && reopened.layout == entry.layout)
     }
 
-    @Test func directoryIsRefused() async throws {
-        let source = vault.root.deletingLastPathComponent().appending(path: "x.pdf")
+    /// Also one that looks like a file to the user.
+    @Test(arguments: ["x.pdf", "Tool.app", "folder"]) func directoryIsRefused(name: String) async throws {
+        let source = vault.root.deletingLastPathComponent().appending(path: name)
         try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
         let store = try vault.create()
         await #expect(throws: StorageError.notARegularFile) { try await store.importFile(at: source) }

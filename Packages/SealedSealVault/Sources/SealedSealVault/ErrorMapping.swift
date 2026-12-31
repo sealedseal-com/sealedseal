@@ -44,7 +44,6 @@ extension VaultError {
         case .database(let code): .storage(code: code)
         case .io(let code): .init(errno: code)
         case .diskFull: .diskFull
-        case .unsupportedType: .unsupportedType
         case .notARegularFile: .notARegularFile
         case .sourceUnreadable: .sourceUnreadable
         case .sourceDownloadFailed: .sourceDownloadFailed

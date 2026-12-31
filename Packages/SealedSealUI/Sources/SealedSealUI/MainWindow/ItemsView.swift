@@ -264,7 +264,7 @@ private struct ItemRow: View {
         Columns {
             name
         } kind: {
-            Text(entry.kind.title).foregroundStyle(Theme.Colors.textSecondary)
+            Text(entry.typeTitle).foregroundStyle(Theme.Colors.textSecondary)
         } size: {
             ItemSize(model: model, entry: entry)
         } status: {
@@ -329,23 +329,25 @@ private struct ItemSize: View {
     }
 }
 
-extension EntryKind {
+extension CatalogEntry {
     var icon: String {
-        switch self {
+        switch kind {
         case .folder: "folder"
         case .photo: "photo"
         case .video: "play.rectangle"
         case .pdf, .text: "doc"
+        case .other: FileSort(forFilename: name).icon
         }
     }
 
-    var title: LocalizedStringResource {
-        switch self {
+    var typeTitle: LocalizedStringResource {
+        switch kind {
         case .folder: .mainWindow("Folder")
         case .photo: .mainWindow("Photo")
         case .video: .mainWindow("Video")
         case .pdf: .mainWindow("PDF")
         case .text: .mainWindow("Text")
+        case .other: FileSort(forFilename: name).title
         }
     }
 }

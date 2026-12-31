@@ -48,7 +48,7 @@ struct MainWindowView: View {
         .task { await model.reload() }
         .fileImporter(
             isPresented: $isChoosingFiles,
-            allowedContentTypes: FileType.all.map(\.contentType),
+            allowedContentTypes: [.item],
             allowsMultipleSelection: true
         ) { result in
             switch result {

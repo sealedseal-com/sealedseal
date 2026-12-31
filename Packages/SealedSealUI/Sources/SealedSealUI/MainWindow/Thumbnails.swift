@@ -122,7 +122,7 @@ extension EntryKind {
     fileprivate var canHaveThumbnail: Bool {
         switch self {
         case .photo, .video, .pdf: true
-        case .text, .folder: false
+        case .text, .other, .folder: false
         }
     }
 }

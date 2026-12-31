@@ -32,7 +32,7 @@ struct SystemThumbnailRenderer: ThumbnailRendering {
         case .photo: autoreleasepool { Self.photo(source).flatMap(Self.jpeg) }
         case .video: await Self.videoFrame(source, named: name).flatMap(Self.jpeg)
         case .pdf: autoreleasepool { Self.firstPage(source).flatMap(Self.encoded) }
-        case .text, .folder: nil
+        case .text, .other, .folder: nil
         }
     }
 
