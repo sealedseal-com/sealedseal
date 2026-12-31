@@ -75,4 +75,39 @@ import Testing
         await phone.service.engine?.waitUntilIdle()
         #expect(try await phone.service.status(of: file).state == .onDevice)
     }
+
+    /// A file and its folder say that they move only after the first progress, and not without a connection.
+    @Test func statusSaysWhetherUploadMoves() async throws {
+        let mac = try await UploadedVault.make(in: cloud, password: password).mac
+        let folder = try await mac.service.createFolder(named: "A", in: nil).id
+        let source = mac.place.directory.appending(path: "a.mov")
+        try Data(repeating: 3, count: 100_000).write(to: source)
+        let file = try await mac.service.importFile(at: source, into: folder) { _ in }.id
+        let (parts, part) = AsyncStream<Double>.makeStream()
+        await cloud.setDuringTransfer { _, progress in
+            for await part in parts { progress(part) }
+            try Task.checkCancellation()
+        }
+        func isMoving() async throws -> [Bool] {
+            [try await mac.service.status(of: file).isMoving, try await mac.service.status(of: folder).isMoving]
+        }
+        await mac.service.engine?.syncNow()
+        while await mac.service.engine?.transfers.isEmpty == true { await Task.yield() }
+        #expect(try await mac.service.status(of: folder).state == .uploading(percent: 0))
+        #expect(try await isMoving() == [false, false])
+        part.yield(0.5)
+        await mac.waitForState { $0.moving == [file] }
+        #expect(try await isMoving() == [true, true])
+
+        // The last progress is from a moment ago, but nothing can move now.
+        mac.service.syncStatus.update { $0.pause = .offline }
+        #expect(try await isMoving() == [false, false])
+        part.finish()
+        await mac.service.engine?.waitUntilIdle()
+        await mac.waitForState { $0.moving.isEmpty && $0.waitingBytes == 0 && $0.phase == .idle }
+        #expect(try await mac.service.status(of: file) == ItemStatus(state: .onDevice))
+        #expect(try await isMoving() == [false, false])
+        _ = await mac.service.lock()
+        await #expect(throws: VaultError.locked) { _ = try await mac.service.status(of: folder) }
+    }
 }

@@ -1,4 +1,5 @@
 import Foundation
+import SealedSealCore
 import SealedSealStorage
 import SealedSealSync
 import SealedSealUI
@@ -40,6 +41,8 @@ final class SyncStatus: Sendable {
         }
         return stream
     }
+
+    var transferring: Set<FileID> { content.withLock { $0.state.transferring } }
 
     func update(_ change: (inout SealedSealUI.SyncState) -> Void) { update(from: nil, change) }
 

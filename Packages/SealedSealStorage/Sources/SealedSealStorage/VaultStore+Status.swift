@@ -27,6 +27,8 @@ public struct ItemStatus: Sendable, Equatable {
     public var source = ModeSource.device
     /// The content is downloaded and stays: always offline, or automatic with `StorageConfiguration.keepEverythingLocal`.
     public var isKept = false
+    /// Content of the item is moving right now, in the direction `state` tells.
+    public var isMoving = false
 
     public var isWaitingForUpload: Bool {
         switch state {
@@ -56,10 +58,19 @@ extension ChunkLayout {
     }
 }
 
+/// What the sync and the queue of downloads know about a file.
+private struct RunningTransfer {
+    /// The finished part of the chunks being transferred, in chunks; `nil` when there are none.
+    var running: Double?
+    var isQueued = false
+    var isMoving = false
+}
+
 /// What applies to any of the files, and their sums.
 private struct StatusSummary {
     private var (isMissing, isUploading, isWaiting, isNotUploaded, isDownloading) = (false, false, false, false, false)
     private var (uploads, downloads) = (TransferSum(), TransferSum())
+    private var (uploadsMove, downloadsMove) = (false, false)
     private var (localChunks, totalChunks) = (0, 0)
     private var local = TransferSum()
 
@@ -67,7 +78,7 @@ private struct StatusSummary {
     /// `cloudContent` is `cloud_content` of a file that is not complete in iCloud, needed only when it is not complete here.
     mutating func add(
         _ content: LocalContent?, here: (chunkCount: Int, bytes: Int64), layout: ChunkLayout, cloudContent: SQLValue?,
-        transfer: (running: Double?, isQueued: Bool)
+        transfer: RunningTransfer = RunningTransfer()
     ) {
         localChunks += here.chunkCount
         totalChunks += layout.chunkCount
@@ -77,14 +88,29 @@ private struct StatusSummary {
             // Nothing can complete it, so not even a part is only `.partial`. Unless iCloud has the rest.
             guard isComplete || content.isChecked else { return isMissing = true }
             uploads.add(content.confirmedBytes, running: transfer.running, of: layout)
-            if transfer.running == nil { isWaiting = true } else { isUploading = true }
+            if transfer.running == nil {
+                isWaiting = true
+            } else {
+                isUploading = true
+                if transfer.isMoving { uploadsMove = true }
+            }
         } else if !isComplete {
             if let cloudContent {
                 if cloudContent == .int(0), here.chunkCount == 0 { isNotUploaded = true } else { isMissing = true }
             } else if transfer.running != nil || transfer.isQueued {
                 isDownloading = true
+                if transfer.running != nil, transfer.isMoving { downloadsMove = true }
                 downloads.add(content?.bytes ?? 0, running: transfer.running, of: layout)
             }
+        }
+    }
+
+    /// Only what the state speaks of: a download says nothing about a folder that waits for an upload.
+    func isMoving(in state: ItemState) -> Bool {
+        switch state {
+        case .uploading: uploadsMove
+        case .downloading: downloadsMove
+        default: false
         }
     }
 
@@ -103,8 +129,12 @@ extension VaultStore {
     /// `transfers` has the files whose chunks are being uploaded or downloaded right now, each with the finished part of
     /// these chunks added up: 1.5 for three chunks in the middle. The storage does not know about them.
     ///
+    /// `moving` has those of them that have made progress a short while ago.
+    ///
     /// For a file it looks also at the disk, so it sees chunks that were lost and not yet missed. For a folder it does not.
-    public func status(of id: FileID, transfers: [FileID: Double] = [:]) throws -> ItemStatus {
+    public func status(
+        of id: FileID, transfers: [FileID: Double] = [:], moving: Set<FileID> = []
+    ) throws -> ItemStatus {
         let stored = try storedEntry(id)
         let catalog = try catalog()
         let database = try openDatabase()
@@ -140,13 +170,15 @@ extension VaultStore {
             summary.add(
                 content, here: (chunkCount, bytes), layout: layout,
                 cloudContent: unfinished?[file.recordName],
-                transfer: (transfers[id], queued.contains(.text(id.hex))))
+                transfer: RunningTransfer(
+                    running: transfers[id], isQueued: queued.contains(.text(id.hex)), isMoving: moving.contains(id)))
         }
         // What was removed from iCloud waits for the user, not for an upload.
         let isSynchronized = try Self.isSynchronized(database) && Self.lossState(in: database) != .lost
+        let state = summary.state(isSynchronized: isSynchronized)
         return ItemStatus(
-            state: summary.state(isSynchronized: isSynchronized), mode: mode, source: source,
-            isKept: Self.isKept(mode, configuration))
+            state: state, mode: mode, source: source, isKept: Self.isKept(mode, configuration),
+            isMoving: summary.isMoving(in: state))
     }
 
     /// The files whose status is `missing`, by name. Without those in the trash.
@@ -175,8 +207,7 @@ extension VaultStore {
             var summary = StatusSummary()
             summary.add(
                 content, here: (chunkCount, content?.bytes ?? 0), layout: layout,
-                cloudContent: unfinished[file.recordName],
-                transfer: (nil, false))
+                cloudContent: unfinished[file.recordName])
             return (file.entry, summary.state(isSynchronized: true) == .missing)
         }
     }

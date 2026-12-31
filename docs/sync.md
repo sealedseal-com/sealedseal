@@ -117,6 +117,14 @@ Nothing promises that a request that was running while the app was suspended eve
 
 A confirmed chunk is never sent again for these reasons, and a chunk that was given up is not confirmed. `SyncState.moving` has the files whose transfer has moved in the last 30 seconds.
 
+The icon of a status is animated by that and by nothing else:
+
+- **A file** when it is in `moving` and its status is uploading or downloading. One that waits for its turn, waits for a repeat or stands is still.
+- **A folder** when that applies to a file in it and to the direction its own status tells. A folder that waits for an upload is still although a file in it is being downloaded.
+- **The status bar** while it speaks of the upload and a file being uploaded moves. It has no arrow for downloads.
+- Without a connection, an account or the vault in iCloud nothing is animated, even when the last progress was a moment ago.
+- Rows outside the screen, a covered or locked vault, an app that is not active and Reduce Motion: no animation. VoiceOver does not announce it.
+
 ## Password and recovery key
 
 A change is first saved in iCloud and only then applied on the device, so it needs a connection. The other devices get it with the next cycle; until then they open with the old password. Only an unlock with the recovery key works offline, and the new password is sent later. The files are never encrypted again.
