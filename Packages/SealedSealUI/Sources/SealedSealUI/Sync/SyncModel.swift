@@ -100,6 +100,12 @@ final class SyncModel {
     /// `nil` for a vault that is not synchronized.
     var status: VaultSyncStatus? { VaultSyncStatus(state) }
 
+    /// `.up` while the upload the status bar speaks of moves. It says nothing about downloads.
+    var motion: TransferMotion? {
+        guard isUnlocked, case .uploading = status else { return nil }
+        return state.transferring.isDisjoint(with: state.progress.keys) ? nil : .up
+    }
+
     /// What to tell next to the password and the recovery key.
     var keyNotice: LocalizedStringResource? { state.keyNotice?.message }
 

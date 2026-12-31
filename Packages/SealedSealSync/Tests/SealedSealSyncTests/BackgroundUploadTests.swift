@@ -425,3 +425,70 @@ private final class DaemonGate: Sendable {
         await device.close()
     }
 }
+
+// MARK: - What moves
+
+extension BackgroundUploadTests {
+    /// What was sent without the app is shown in percent, but only what moves now counts as moving. The first operation is
+    /// finished, the second one stands in the middle of a chunk.
+    @Test func onlyNewProgressMovesAfterReturn() async throws {
+        let (parts, part) = AsyncStream<Double>.makeStream()
+        let clock = TestClock()
+        let first = try await phone(clock: clock)
+        await first.sync()
+        await cloud.setDuringTransfer { call, progress in
+            guard call.names[0].hasSuffix("-16") else { return }
+            for await part in parts { progress(part) }
+        }
+        let file = try await first.importFile("a.mov", chunks: 20, vaults).id
+        part.yield(0.5)
+        await first.engine.syncNow()
+        #expect(try await eventually { try await first.state.progress[file] == 82 })
+        #expect(try await first.state.moving == [file])
+        await first.die()
+
+        let device = try await phone(clock: clock)
+        let other = try await device.importFile("b.jpg", chunks: 1, vaults).id
+        await device.engine.syncNow()
+        #expect(try await eventually { try await device.state.progress[file] == 82 })
+        #expect(try await device.store.nextUpload()?.chunks.count == 4)
+        #expect(try await !device.state.moving.contains(file))
+
+        clock.advance(by: 6)
+        part.yield(0.9)
+        #expect(try await eventually { try await device.state.moving.contains(file) })
+
+        // Away for hours: the last progress is old.
+        await device.engine.pauseTransfers()
+        await device.engine.resumeTransfers()
+        #expect(try await device.state.moving.isEmpty)
+        part.finish()
+        await device.engine.waitUntilIdle()
+        await device.sync()
+        #expect(try await device.state.progress[other] == nil)
+        #expect(await cloud.sentChunks().count == 21)
+        try await expectComplete(device)
+        await device.close()
+    }
+
+    /// Of the files that share an operation only the one whose chunk is being sent moves.
+    @Test func waitingFileInOperationDoesNotMove() async throws {
+        let (parts, part) = AsyncStream<Double>.makeStream()
+        let device = try await phone()
+        await device.sync()
+        await cloud.setDuringTransfer { _, progress in for await part in parts { progress(part) } }
+        let sent = try await device.importFile("a.jpg", chunks: 1, vaults).id
+        let waiting = try await device.importFile("b.jpg", chunks: 1, vaults).id
+        await device.engine.syncNow()
+        #expect(try await eventually { try await device.store.handovers().count == 1 })
+        #expect(try await device.state.moving.isEmpty)
+        part.yield(0.5)
+        #expect(try await eventually { try await !device.state.moving.isEmpty })
+        #expect(try await device.state.moving == [sent])
+        #expect(try await device.state.progress[waiting] == 0)
+        part.finish()
+        await device.sync()
+        #expect(try await device.state.moving.isEmpty)
+        await device.close()
+    }
+}

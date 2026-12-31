@@ -42,6 +42,7 @@ The texts of the app are given in English, with the Czech ones in brackets.
 | # | Do | Expect |
 | --- | --- | --- |
 | 18a | **iPhone:** import a video of about 1 GB, leave the app when a few percent are sent and lock the iPhone for an hour, once also in Low Power Mode. Then open the app | The percentage moves within a minute without closing the app. If it does not, note the exact text of the status |
+| 18b | **iPhone and Mac:** while a video of about 1 GB is being uploaded and then downloaded on the other device, look at its icon in the list, in the grid, in the open file, at its folder and at the status bar. Scroll a long list meanwhile. Then turn on airplane mode, and later Reduce Motion | The arrow moves gently up for the upload and down for the download, the text does not move and the list scrolls smoothly. In airplane mode the icon stops and the status bar says why. With Reduce Motion it is always still |
 
 ## Upload without the app on iPhone
 

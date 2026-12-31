@@ -341,9 +341,9 @@ public actor StoredVaultService: VaultService {
 
     public func status(of id: FileID) async throws -> SealedSealUI.ItemStatus {
         let store = try openStore()
-        let transfers = engine?.transfers ?? [:]
+        let (transfers, moving) = (engine?.transfers ?? [:], syncStatus.transferring)
         return try await mappingErrors {
-            SealedSealUI.ItemStatus(try await store.status(of: id, transfers: transfers))
+            SealedSealUI.ItemStatus(try await store.status(of: id, transfers: transfers, moving: moving))
         }
     }
 

@@ -269,7 +269,13 @@ public actor InMemoryVaultService: VaultService {
     public func status(of id: FileID) throws -> ItemStatus {
         _ = try item(id)
         let (mode, source) = mode(of: id)
-        return ItemStatus(state: states[id] ?? .onDevice, mode: mode, source: source)
+        let state = states[id] ?? .onDevice
+        let isMoving =
+            switch state {
+            case .uploading, .downloading: syncing.withLock { $0.state.transferring.contains(id) }
+            default: false
+            }
+        return ItemStatus(state: state, mode: mode, source: source, isMoving: isMoving)
     }
 
     public func usage() throws -> StorageUsage {

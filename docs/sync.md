@@ -117,6 +117,15 @@ Nothing promises that a request that was running while the app was suspended eve
 
 A confirmed chunk is never sent again for these reasons, and a chunk that was given up is not confirmed. `SyncState.moving` has the files whose transfer has moved in the last 30 seconds.
 
+The icon of a status is animated by that and by nothing else:
+
+- **A file** when it is in `moving` and its status is uploading or downloading. One that waits for its turn, waits for a repeat or stands is still.
+- **A folder** when that applies to a file in it and to the direction its own status tells. A folder that waits for an upload is still although a file in it is being downloaded.
+- **The status bar** while it speaks of the upload and a file being uploaded moves. It has no arrow for downloads.
+- **After the return to an upload that went on without the app** what arrived meanwhile changes the percentage, but only new progress moves the icon. The reports of the first 5 seconds after attaching to an operation are taken for old ones.
+- Without a connection, an account or the vault in iCloud nothing is animated, even when the last progress was a moment ago.
+- Rows outside the screen, a covered or locked vault, an app that is not active and Reduce Motion: no animation. VoiceOver does not announce it.
+
 ### Uploads without the app
 
 On iPhone and iPad the chunks are not sent by the app but handed over to the system as long-lived operations of CloudKit, 16 chunks in each and everything that waits at once. The system goes on with them while the app is suspended or closed and keeps their answers for it. The reasons and what only a device can tell are in the [plan](superpowers/plans/2026-12-31-background-uploads.md).

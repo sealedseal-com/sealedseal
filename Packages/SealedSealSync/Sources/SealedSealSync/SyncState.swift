@@ -207,7 +207,13 @@ final class StatePublisher: Sendable {
     /// How many times the user has returned to the app.
     var returns: Int { content.withLock { $0.returns } }
 
-    func didReturn() { content.withLock { ($0.returns, $0.isAway) = ($0.returns + 1, false) } }
+    func didReturn() {
+        publish {
+            // Nobody has checked meanwhile how old the last progress is.
+            if $0.isAway { for direction in $0.motions.keys { $0.motions[direction]?.movedAt = [:] } }
+            ($0.returns, $0.isAway) = ($0.returns + 1, false)
+        }
+    }
 
     /// From the end of the time in the background to the next return.
     var isAway: Bool { content.withLock { $0.isAway } }
@@ -229,12 +235,13 @@ final class StatePublisher: Sendable {
         }
     }
 
-    func moved(_ direction: TransferDirection, _ id: FileID, at date: Date) {
+    /// Without `isNow` it is only no standstill: the content may have moved while the app did not run.
+    func moved(_ direction: TransferDirection, _ id: FileID, at date: Date, isNow: Bool = true) {
         publish {
             var motion = $0.motions[direction, default: Motion()]
             motion.moves += 1
             motion.stands = false
-            if motion.running[id] != nil { motion.movedAt[id] = date }
+            if isNow, motion.running[id] != nil { motion.movedAt[id] = date }
             $0.motions[direction] = motion
             // Whatever they waited for is over.
             $0.waits = $0.waits.filter { $0.value.reason == .busy }
