@@ -27,7 +27,7 @@ extension StoredVaultService {
         return configuration
     }
 
-    public func largeFilesWaitForWiFi() -> Bool? { isMac ? nil : waitsForWiFi }
+    public func largeFilesWaitForWiFi() async -> Bool? { isMac ? nil : waitsForWiFi }
 
     public func setLargeFilesWaitForWiFi(_ wait: Bool) async {
         guard !isMac else { return }
