@@ -1,3 +1,4 @@
+import CoreGraphics
 import Testing
 
 @testable import SealedSealUI
@@ -92,5 +93,51 @@ import Testing
         #expect(controls.isShown)
         controls.hide()
         #expect(controls.isShown)
+    }
+
+    // MARK: The pointer of the Mac
+
+    @Test func pointerHidesWithControls() async {
+        var pointer: [Bool] = []
+        controls.hidePointer = { pointer.append($0) }
+        controls.isPlaying = true
+        // Outside full screen nothing hides.
+        controls.pointerMoved(to: CGPoint(x: 1, y: 1))
+        controls.show()
+        controls.hide()
+        #expect(pointer.isEmpty)
+
+        controls.isFullScreen = true
+        #expect(pointer == [true] && !controls.isShown)
+        // The content moved under a resting pointer.
+        controls.pointerMoved(to: CGPoint(x: 1, y: 1))
+        #expect(!controls.isShown)
+        controls.pointerMoved(to: CGPoint(x: 2, y: 1))
+        #expect(pointer == [true, false] && controls.isShown)
+        await wait(forCountdown: 2)
+        await clock.finishAll()
+        while controls.isShown { await Task.yield() }
+        #expect(pointer == [true, false, true])
+        controls.isFullScreen = false
+        #expect(pointer == [true, false, true, false])
+    }
+
+    @Test func pointerElsewhereStays() {
+        var pointer: [Bool] = []
+        controls.hidePointer = { pointer.append($0) }
+        controls.pointerMoved(to: CGPoint(x: 1, y: 1))
+        controls.pointerMoved(to: nil)
+        controls.isFullScreen = true
+        #expect(pointer.isEmpty)
+        controls.pointerMoved(to: CGPoint(x: 1, y: 1))
+        #expect(controls.isShown)
+        controls.isAlwaysShown = true
+        controls.hide()
+        #expect(pointer.isEmpty)
+        controls.isAlwaysShown = false
+        #expect(pointer == [true])
+        // To another display.
+        controls.pointerMoved(to: nil)
+        #expect(pointer == [true, false])
     }
 }

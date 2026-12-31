@@ -9,7 +9,10 @@ import Synchronization
 /// progress.
 struct Watchdog: Sendable {
     static let step = 5.0
-    private enum Event: Sendable { case stuck, end }
+    private enum Event<Value: Sendable>: Sendable {
+        case answer(Result<Value, any Error>)
+        case stuck, end
+    }
 
     let sleep: @Sendable (Double) async throws -> Void
 
@@ -18,29 +21,29 @@ struct Watchdog: Sendable {
     func run<Value: Sendable>(
         _ operation: @escaping @Sendable () async throws -> Value, isStuck: @escaping @Sendable () -> Bool
     ) async throws -> Value {
-        let answer = Mutex<Result<Value, any Error>>(.failure(CancellationError()))
-        let wasStuck = await withTaskGroup(of: Event.self) { group in
+        // Handed over as the result of the child task and not through a shared variable, which the compiler of Xcode 26.6
+        // does not let a child task capture.
+        let (answer, wasStuck) = await withTaskGroup(of: Event<Value>.self) { group in
             group.addTask {
-                do {
-                    let value = try await operation()
-                    answer.withLock { $0 = .success(value) }
-                } catch {
-                    answer.withLock { $0 = .failure(error) }
-                }
-                return .end
+                do { return .answer(.success(try await operation())) } catch { return .answer(.failure(error)) }
             }
             group.addTask { [sleep] in
                 while (try? await sleep(Self.step)) != nil, !Task.isCancelled { if isStuck() { return .stuck } }
                 return .end
             }
+            var answer = Result<Value, any Error>.failure(CancellationError())
             var wasStuck = false
             for await event in group {
-                if event == .stuck { wasStuck = true }
+                switch event {
+                case .answer(let result): answer = result
+                case .stuck: wasStuck = true
+                case .end: break
+                }
                 group.cancelAll()
             }
-            return wasStuck
+            return (answer, wasStuck)
         }
-        do { return try answer.withLock { $0 }.get() } catch is CancellationError where wasStuck {
+        do { return try answer.get() } catch is CancellationError where wasStuck {
             try Task.checkCancellation()
             throw CloudError.stalled
         }

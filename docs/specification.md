@@ -263,7 +263,7 @@ A modern, minimalist interface with the emphasis on Mac, where there is room for
 ### Layout by window width
 
 - Narrow window (iPhone, iPad in Split View): a single column with drill-down navigation into folders.
-- Wide window (iPad, Mac): the folder tree on the left, content on the right.
+- Wide window (iPad, Mac): the folder tree on the left, content on the right. The line between them has the whole height of the window, also in the area of the title bar or the status bar.
 - Works in portrait and landscape, and on iPad in multiple windows next to other apps. An iPhone does not turn upside down. Turning the device keeps the open file and its state.
 - On iPhone in landscape an open file has the controls of a wide window, because the content needs the height.
 
@@ -273,6 +273,15 @@ A modern, minimalist interface with the emphasis on Mac, where there is room for
 - A swipe to the side shows the next or the previous photo of the folder and the picture follows the finger; at the first and the last one it springs back. A zoomed photo moves instead. Full screen stays while paging, also past a damaged photo.
 - At most one photo on each side is decrypted ahead, only in memory, with about the pixels of a display, and only when it is whole on this device and has at most 64 MB. Nothing is downloaded ahead. Paging further, leaving and locking let go of them.
 - With Reduce Motion the photo does not slide by itself. VoiceOver has actions for the controls and for the next and the previous photo.
+
+### Full screen on Mac
+
+- Photos and videos have a full screen with only the content. The key F, a double click on the picture and a button in the controls enter it, and the first two and a button over the picture leave it. Escape leaves full screen and nothing else; the next Escape goes back to the list. The keys belong to a text field while it has the focus. A photo is zoomed by a pinch, the buttons and Cmd with +, - and 0, not by a double click.
+- The controls lie over the picture and never change its place or size. They appear when the pointer moves and hide after it rests for 3 seconds, with a video only during playback, and not while a slider is held or with VoiceOver or Switch Control on. The pointer hides with them, and comes back when it moves, when full screen ends and when the vault locks. The keys work also without the controls. A warning about a damaged or stuck video stays visible.
+- The arrow keys show the previous and the next photo, also past a damaged one, and full screen stays.
+- A click on a video starts and pauses it, after the time in which a double click could follow; a double click never does.
+- The green button and Ctrl+Cmd+F enlarge only the window, and the header and the controls stay. In such a window full screen of a file only hides them, and leaving it shows them again. When the window leaves full screen, the file does too.
+- With Reduce Motion the controls do not fade.
 
 ### Principles
 
