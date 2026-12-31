@@ -29,8 +29,24 @@ public struct ViewerView: View {
         }
         .font(Theme.Fonts.body)
         .foregroundStyle(Theme.Colors.textPrimary)
+        .overlay {
+            // Here, so that they stay while another photo loads and with one that is damaged.
+            if !isTouch, model.isFullScreen, model.entry.kind == .photo {
+                PhotoFullScreenControls(model: model, onLeave: model.toggleFullScreen)
+            }
+        }
         .background(Theme.Colors.player)
-        #if !os(macOS)
+        .background { if !isTouch { ViewerKeys(model: model) } }
+        #if os(macOS)
+        .background { WindowReader { [model] in model.fullScreenWindow.attach($0) } }
+        .onContinuousHover { phase in
+            if case .active = phase {
+                model.controls.pointerMoved(to: NSEvent.mouseLocation)
+            } else {
+                model.controls.pointerMoved(to: nil)
+            }
+        }
+        #else
         .statusBarHidden(model.isFullScreen)
         .persistentSystemOverlays(model.isFullScreen ? .hidden : .automatic)
         #endif
@@ -80,7 +96,7 @@ public struct ViewerView: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(Theme.Colors.textSecondary)
-            .keyboardShortcut(.cancelAction)
+            .keyboardShortcut(isTouch ? .cancelAction : nil)
             .accessibilityLabel(backTitle)
             Text(verbatim: model.entry.name)
                 .font(Theme.Fonts.viewerTitle)
@@ -140,7 +156,9 @@ public struct ViewerView: View {
             // Paging has to work past a damaged photo.
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if model.photoCount > 1 { ControlBar(entry: model.entry) { PhotoPaging(model: model) } }
+                if model.photoCount > 1, !model.isFullScreen {
+                    ControlBar(entry: model.entry) { PhotoPaging(model: model) }
+                }
             }
         case .photo(let photo): PhotoView(model: model, photo: photo)
         case .pdf(let pdf):
@@ -150,7 +168,9 @@ public struct ViewerView: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: .PDFViewPageChanged)) { _ in pdf.updatePage() }
         case .video(let video):
-            VideoView(model: video, isFullScreen: $model.isFullScreen) { FileInfo(entry: model.entry) }
+            VideoView(
+                model: video, isFullScreen: model.isFullScreen, toggleFullScreen: model.toggleFullScreen
+            ) { FileInfo(entry: model.entry) }
         case .noPreview: NoPreviewView(entry: model.entry)
         case .text(let text):
             VStack(spacing: 0) {
@@ -301,16 +321,20 @@ private struct PhotoView: View {
                 } action: {
                     window = $0
                 }
-                .onTapGesture(count: 2) {
-                    model.zoom.toggleActualPixels(displayScale: displayScale)
+                .onTapGesture(count: 2, perform: doubleClick)
+            if !model.isFullScreen {
+                ControlBar(entry: model.entry) {
+                    PhotoZoomButtons(
+                        model: model, fit: PhotoZoom.fit(photo.size, in: window), displayScale: displayScale)
+                    if model.photoCount > 1 { PhotoPaging(model: model) }
+                    EnterFullScreenButton(action: model.toggleFullScreen)
                 }
-            ControlBar(entry: model.entry) {
-                PhotoZoomButtons(
-                    model: model, fit: PhotoZoom.fit(photo.size, in: window), displayScale: displayScale)
-                if model.photoCount > 1 { PhotoPaging(model: model) }
             }
         }
     }
+
+    /// The other choice is `model.zoom.toggleActualPixels(displayScale: displayScale)`.
+    private func doubleClick() { model.toggleFullScreen() }
 }
 
 /// The photo itself, which can be zoomed and moved.
@@ -368,8 +392,10 @@ struct PhotoZoomButtons: View {
     }
 }
 
+/// The keys of the Mac are in `ViewerKeys`.
 struct PhotoPaging: View {
     let model: ViewerModel
+    @Environment(\.isTouch) private var isTouch
 
     var body: some View {
         HStack(spacing: 0) {
@@ -383,7 +409,7 @@ struct PhotoPaging: View {
         _ icon: String, _ title: LocalizedStringResource, _ key: KeyEquivalent, offset: Int
     ) -> some View {
         IconButton(icon: icon, title: title) { Task { await model.showPhoto(by: offset) } }
-            .keyboardShortcut(key, modifiers: [])
+            .keyboardShortcut(isTouch ? KeyboardShortcut(key, modifiers: []) : nil)
             .disabled(!model.canShowPhoto(by: offset))
     }
 }

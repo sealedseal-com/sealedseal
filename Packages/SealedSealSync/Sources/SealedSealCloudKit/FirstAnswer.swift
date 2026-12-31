@@ -53,9 +53,9 @@ final class FirstAnswer<Value: Sendable>: Sendable {
     }
 
     private func finish(_ result: Result<Value, any Error>) {
-        let (continuation, isLate) = state.withLock {
-            defer { ($0.continuation, $0.cancel, $0.hasEnded) = (nil, nil, true) }
-            return ($0.continuation, $0.hasEnded)
+        let (continuation, isLate) = state.withLock { state in
+            defer { (state.continuation, state.cancel, state.hasEnded) = (nil, nil, true) }
+            return (state.continuation, state.hasEnded)
         }
         if let continuation {
             continuation.resume(with: result)

@@ -55,7 +55,7 @@ import Testing
         guard case .video(let video) = model.content else { return #expect(Bool(false), "\(model.content)") }
         for _ in 0..<1000 where !video.isReady { try await Task.sleep(for: .milliseconds(10)) }
         try #require(video.isReady)
-        let view = VideoView(model: video, isFullScreen: .constant(false)) { EmptyView() }
+        let view = VideoView(model: video, isFullScreen: false, toggleFullScreen: {}, info: { EmptyView() })
         let pixels = try Pixels(of: host(view, width: 900, height: 600))
         // The volume slider is full.
         #expect(accentRows(pixels).contains { $0 > 0.8 })
