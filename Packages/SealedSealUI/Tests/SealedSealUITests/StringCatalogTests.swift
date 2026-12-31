@@ -82,7 +82,7 @@ import Testing
     }
 
     /// `.setup("…")` in the code must be in `Setup.xcstrings` and the other way round.
-    @Test(arguments: ["Common", "MainWindow", "Settings", "Setup", "Sharing", "Sync", "Viewers"])
+    @Test(arguments: ["About", "Common", "MainWindow", "Settings", "Setup", "Sharing", "Sync", "Viewers"])
     func codeAndCatalogAgree(table: String) throws {
         let sources = URL(filePath: #filePath).deletingLastPathComponent()
             .appending(path: "../../Sources/SealedSealUI").standardized
