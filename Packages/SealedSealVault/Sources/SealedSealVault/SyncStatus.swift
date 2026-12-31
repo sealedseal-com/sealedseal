@@ -103,6 +103,7 @@ extension SealedSealUI.SyncState {
         (loadedItems, thumbnailVersion) = (state.loadedItems, state.thumbnailVersion)
         contentVersion = state.contentVersion
         (waitingChanges, waitingBytes) = (state.waitingChanges, state.waitingBytes)
+        (transferRequests, isHandedOver) = (state.transferRequests, state.isHandedOver)
         (progress, downloadProgress) = (state.progress, state.downloadProgress)
         (retryAt, wasInterrupted, moving) = (state.retryAt, state.wasInterrupted, state.moving)
     }

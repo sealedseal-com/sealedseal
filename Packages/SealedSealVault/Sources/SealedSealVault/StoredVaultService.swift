@@ -539,6 +539,8 @@ extension StoredVaultService {
         }
     }
 
+    public func isUploadHandedOver() async -> Bool { (try? await engine?.isAllHandedOver()) ?? false }
+
     public func itemsWithMissingContent() async throws -> [CatalogEntry] {
         let store = try openStore()
         return try await mappingErrors { try await store.itemsWithMissingContent() }
@@ -585,7 +587,13 @@ extension StoredVaultService: SyncTarget {
 
     public func networkReturned() async { await engine?.networkReturned() }
 
-    public func pauseTransfers() async { await engine?.pauseTransfers() }
+    /// Also when the system has just started the app in the background and nothing has made the engine yet.
+    public func pauseTransfers() async {
+        if let cloud { try? makeEngine(for: cloud) }
+        await engine?.pauseTransfers()
+    }
 
     public func resumeTransfers() async { await engine?.resumeTransfers() }
+
+    public func waitUntilIdle() async { await engine?.waitUntilIdle() }
 }

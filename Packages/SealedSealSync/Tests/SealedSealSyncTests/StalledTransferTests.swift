@@ -330,6 +330,7 @@ private final class LateAnswer: Sendable {
     func synchronize() {}
     func networkReturned() {}
     func resumeTransfers() { isPaused = false }
+    func waitUntilIdle() {}
 
     func pauseTransfers() {
         isActive = true

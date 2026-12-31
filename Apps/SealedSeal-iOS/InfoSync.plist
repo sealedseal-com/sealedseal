@@ -34,10 +34,14 @@
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
 		<string>com.sealedseal.app.upload</string>
+		<string>com.sealedseal.app.refresh</string>
+		<string>com.sealedseal.app.finish</string>
 	</array>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>
+		<string>fetch</string>
+		<string>processing</string>
 	</array>
 	<!-- All windows would share one open folder and one viewer. -->
 	<key>UIApplicationSceneManifest</key>

@@ -57,6 +57,8 @@ extension InMemoryVaultService {
         endPause()
     }
 
+    public func isUploadHandedOver() -> Bool { syncing.withLock { $0.state.isHandedOver } }
+
     public func itemsWithMissingContent() throws -> [CatalogEntry] {
         try checkUnlocked()
         return entries.values.filter { states[$0.id] == .missing && !isInTrash($0.id) }.sorted { $0.name < $1.name }

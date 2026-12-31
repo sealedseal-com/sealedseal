@@ -52,7 +52,12 @@ struct SealedSealApp: App {
         let transfer = BackgroundTransfer(target: service, task: task) {
             UIApplication.shared.applicationState != .background
         }
-        Task { await transfer.run(service.transfers) }
+        let requests = PhoneWakeRequests()
+        let wakes = UploadWakes(target: service, requests: requests) {
+            transfer.isRunning || UIApplication.shared.applicationState != .background
+        }
+        requests.register(wakes)
+        Task { await transfer.run(service.transfers, wakes: wakes) }
     }
 }
 

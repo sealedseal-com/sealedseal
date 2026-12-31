@@ -13,6 +13,9 @@ public protocol SyncTarget: Sendable {
 
     /// To be called at each return to the app. The transfers go on at once, without waiting for a cycle.
     func resumeTransfers() async
+
+    /// Waits until no cycle and no transfer runs.
+    func waitUntilIdle() async
 }
 
 extension SyncEngine: SyncTarget {
@@ -47,8 +50,10 @@ extension SyncEngine: SyncTarget {
     /// the next cycle, because the user may leave the app before it ends, or be offline.
     public func transferRequested() async {
         let waiting = try? await store.waiting()
+        let isHandedOver = (try? await isAllHandedOver()) ?? false
         publisher.update {
             $0.transferRequests += 1
+            $0.isHandedOver = isHandedOver
             if let waiting { ($0.waitingChanges, $0.waitingBytes) = waiting }
         }
     }

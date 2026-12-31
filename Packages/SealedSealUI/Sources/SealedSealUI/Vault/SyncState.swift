@@ -76,6 +76,10 @@ public struct SyncState: Sendable, Equatable {
     public var waitingChanges = 0
     /// Content that waits to be sent.
     public var waitingBytes: Int64 = 0
+    /// How many times the user added files or did something else that may upload a lot.
+    public var transferRequests = 0
+    /// The system has got everything that waits to be uploaded and goes on with it without the app.
+    public var isHandedOver = false
     /// Files being uploaded, in percent.
     public var progress: [FileID: Int] = [:]
     /// Files being downloaded to be kept on this device, in percent.

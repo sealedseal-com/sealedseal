@@ -44,9 +44,14 @@ public final class BackgroundTransfer {
         self.isActive = isActive
     }
 
-    /// Runs as long as the states of the sync come.
-    public func run(_ states: AsyncStream<SyncState>) async {
-        for await state in states { take(state) }
+    public var isRunning: Bool { progress != nil }
+
+    /// Runs as long as the states of the sync come. `wakes` gets them too.
+    public func run(_ states: AsyncStream<SyncState>, wakes: UploadWakes? = nil) async {
+        for await state in states {
+            take(state)
+            wakes?.take(state)
+        }
     }
 
     func take(_ state: SyncState) {
@@ -75,13 +80,18 @@ public final class BackgroundTransfer {
         if task.start(new, onExpiration: { [weak self] in self?.expire() }) { progress = new }
     }
 
+    /// Whether an upload goes on by itself.
+    static func canGoOn(_ pause: SyncState.Pause?) -> Bool {
+        switch pause {
+        // A full device stops only downloads.
+        case nil, .offline, .stalled, .busy, .deviceFull: true
+        default: false
+        }
+    }
+
     /// `nil` while the transfer can go on.
     private static func result(of state: SyncState) -> Bool? {
-        switch state.pause {
-        // A full device stops only downloads.
-        case nil, .offline, .stalled, .busy, .deviceFull: break
-        default: return false
-        }
+        guard canGoOn(state.pause) else { return false }
         guard state.waitingBytes == 0, state.phase == .idle else { return nil }
         // The entries of the uploaded files are confirmed in the cycle after the last chunk.
         if state.progress.isEmpty { return true }

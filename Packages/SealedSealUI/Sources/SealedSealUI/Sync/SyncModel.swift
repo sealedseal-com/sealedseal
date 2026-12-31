@@ -22,6 +22,8 @@ final class SyncModel {
     private(set) var keepsEverything: Bool?
     /// Files whose content is neither in iCloud nor complete here. Their names are readable data, so a lock forgets them.
     private(set) var missingFiles: [CatalogEntry] = []
+    /// Tells once on this device that the app may be left during a large upload.
+    private(set) var showsUploadHint = false
     /// Waits for the confirmation of the user.
     var decision: SyncDecision?
 
@@ -31,13 +33,23 @@ final class SyncModel {
     @ObservationIgnored var onProgress: () async -> Void = {}
     /// Content came to this device or left it.
     @ObservationIgnored var onContentMove: () -> Void = {}
+    /// While files are being imported the app must stay open.
+    @ObservationIgnored var isImporting: () -> Bool = { false }
     @ObservationIgnored private let service: any VaultService
+    @ObservationIgnored private let defaults: UserDefaults
+    /// A large upload was added, but the system may not have all of it yet.
+    @ObservationIgnored private var expectsHint = false
+
+    private static let hintKey = "UploadHintWasShown"
+    /// Less is usually sent before the user leaves the app.
+    static let largeUpload: Int64 = 50_000_000
 
     init(
-        service: any VaultService,
+        service: any VaultService, defaults: UserDefaults = .standard,
         sleep: (@Sendable (Duration) async -> Void)? = nil
     ) {
         self.service = service
+        self.defaults = defaults
         let sleep = sleep ?? { try? await Task.sleep(for: $0) }
         // The stream keeps only the newest state, so nothing piles up during the sleep.
         Task { [weak self, states = service.syncStates] in
@@ -51,6 +63,7 @@ final class SyncModel {
                 case .catalog: await self?.onCatalogChange()
                 case .progress: await self?.onProgress()
                 }
+                await self?.offerUploadHint()
                 // A large folder takes longer, and the vault must have time for other work.
                 let interval = hasMoved ? Self.contentInterval : Self.refreshInterval
                 await sleep(max(interval, start.duration(to: .now) * 4))
@@ -66,8 +79,25 @@ final class SyncModel {
         let hasNewCatalog = new.catalogVersion > state.catalogVersion
         // The question may not apply any more.
         if new.pause != state.pause { decision = nil }
+        if isUnlocked, new.transferRequests > state.transferRequests, new.waitingBytes > Self.largeUpload {
+            expectsHint = !defaults.bool(forKey: Self.hintKey)
+        }
         state = new
         return hasStarted || hasNewCatalog ? .catalog : .progress
+    }
+
+    /// Not before the system has everything: until then the app must stay open.
+    private func offerUploadHint() async {
+        guard expectsHint, state.isHandedOver, state.pause == nil, !isImporting() else { return }
+        // The state may be from before the last imported file.
+        guard await service.isUploadHandedOver(), expectsHint, !isImporting() else { return }
+        (expectsHint, showsUploadHint) = (false, true)
+    }
+
+    func confirmUploadHint() {
+        guard showsUploadHint else { return }
+        showsUploadHint = false
+        defaults.set(true, forKey: Self.hintKey)
     }
 
     /// `nil` for a vault that is not synchronized.
@@ -90,6 +120,7 @@ final class SyncModel {
         error = nil
         missingFiles = []
         decision = nil
+        (expectsHint, showsUploadHint) = (false, false)
     }
 
     /// For the settings when they appear and when something they show may have changed.

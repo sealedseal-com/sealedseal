@@ -52,6 +52,10 @@ public struct SyncState: Sendable, Equatable {
     public internal(set) var sentBytes: Int64 = 0
     /// How many times the user did something that may move a lot of content.
     public internal(set) var transferRequests = 0
+    /// The system has got everything that waits to be uploaded and goes on with it without the app.
+    public internal(set) var isHandedOver = false
+    /// All chunks of a file are confirmed, but its entry is not, and this process knows which one it is.
+    public internal(set) var hasFilesToFinish = false
     /// Files being uploaded, in percent. It never falls and stays under 100 until iCloud confirms the whole file, which
     /// then leaves the list.
     public internal(set) var progress: [FileID: Int] = [:]
@@ -166,7 +170,7 @@ final class StatePublisher: Sendable {
             $0.state.moving = $0.motions.values.reduce(into: []) { $0.formUnion($1.movedAt.keys) }
             $0.state.pause = $0.stop ?? $0.wait ?? full
             $0.state.retryAt = $0.state.pause == .busy ? $0.waits.values.compactMap(\.until).min() : nil
-            if $0.state.waitingBytes == 0 { $0.state.wasInterrupted = false }
+            if $0.state.waitingBytes == 0 { ($0.state.wasInterrupted, $0.state.isHandedOver) = (false, false) }
             guard $0.state != before else { return }
             for watcher in $0.watchers.values { watcher.yield($0.state) }
         }

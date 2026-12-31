@@ -284,6 +284,9 @@ struct UploadedVault {
             at: copy.place.root.deletingLastPathComponent(), withIntermediateDirectories: true)
         try FileManager.default.copyItem(at: phone.place.root, to: copy.place.root)
         let before = await cloud.calls.count
+        // A wake says first that nobody is in the app.
+        await copy.service.pauseTransfers()
+        #expect(await copy.service.engine != nil)
         await copy.service.synchronize()
         #expect(await cloud.calls.dropFirst(before).contains { $0.operation == .changes && $0.zone == .catalog })
         try await copy.service.unlock(password: password)
