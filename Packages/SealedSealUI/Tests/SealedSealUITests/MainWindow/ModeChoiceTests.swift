@@ -151,6 +151,7 @@ import Testing
         let waiting = browser.waitingForWiFi(files)
         #expect(waiting == [files[0].id])
         await browser.uploadOverCellular(waiting)
+        _ = await choice(for: files, in: browser)
         #expect(browser.problem == nil && browser.waitingForWiFi(files).isEmpty)
         #expect(browser.statuses[files[0].id]?.state == .uploading(percent: 0))
         #expect(browser.statuses[files[1].id]?.state == .waitingForUpload)
