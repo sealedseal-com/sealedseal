@@ -25,8 +25,12 @@ struct ItemPicture: View {
                 icon.foregroundStyle(Theme.Colors.textSecondary)
             }
         }
-        .frame(width: size == .row ? Self.rowSide(isTouch: isTouch) : nil)
-        .frame(height: size == .row ? Self.rowSide(isTouch: isTouch) : 96)
+        // On iPhone and iPad a narrow icon starts at the same edge as everything above and under it.
+        .frame(
+            width: size == .row ? Self.rowSide(isTouch: isTouch) : nil,
+            height: size == .row ? Self.rowSide(isTouch: isTouch) : 96,
+            alignment: size == .row && isTouch ? .leading : .center
+        )
         .accessibilityHidden(true)
         .task(id: [model.revision, model.thumbnailVersion]) {
             guard image == nil else { return }

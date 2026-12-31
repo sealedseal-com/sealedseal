@@ -61,6 +61,8 @@ public enum Theme {
         /// Buttons and fields.
         public static let controlRadius: CGFloat = 9
         public static let controlHeight: CGFloat = 44
+        /// Where everything in a narrow window starts, from its edge.
+        static let narrowEdge: CGFloat = 16
         #if os(macOS)
         public static let sidebarWidth: CGFloat = 232
         #else

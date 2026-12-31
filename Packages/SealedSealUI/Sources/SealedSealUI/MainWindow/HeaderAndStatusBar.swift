@@ -170,6 +170,7 @@ struct StatusBar: View {
             if let autoLock {
                 HStack(spacing: 6) {
                     Image(systemName: "lock").accessibilityHidden(true)
+                        .symbolAtEdge(margin: isNarrow ? 2 : 0, relativeTo: .footnote)
                     Text(.mainWindow("Locks after \(autoLock.minutes) minutes of inactivity"))
                 }
                 .fixedSize()
@@ -177,7 +178,7 @@ struct StatusBar: View {
         }
         .font(Theme.Fonts.caption)
         .foregroundStyle(Theme.Colors.textSecondary)
-        .padding(.horizontal, isNarrow ? 16 : 28)
+        .padding(.horizontal, isNarrow ? Theme.Metrics.narrowEdge : 28)
         .padding(.vertical, isNarrow ? 10 : 0)
         .frame(maxWidth: .infinity, minHeight: 41, alignment: .leading)
     }

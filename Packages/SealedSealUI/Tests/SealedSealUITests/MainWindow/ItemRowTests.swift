@@ -17,6 +17,8 @@ import Testing
     }
 
     private static let width: CGFloat = 300
+    /// Where the content of a row starts.
+    private static let left = Int(ListMetrics.selectionReach)
     private static let side = Int(ItemPicture.rowSide(isTouch: true))
     private static let longName = String(repeating: "Handover protocol of the flat ", count: 4) + ".jpg"
 
@@ -80,7 +82,8 @@ import Testing
 
     /// Letters do not fill their lines evenly, hence the tolerance.
     private func expectCentered(
-        _ pixels: Pixels, pictureAt left: Int = 4, _ name: String, sourceLocation: SourceLocation = #_sourceLocation
+        _ pixels: Pixels, pictureAt left: Int = Self.left, _ name: String,
+        sourceLocation: SourceLocation = #_sourceLocation
     ) throws {
         let picture = try ink(pixels, columns: left..<left + Self.side)
         let text = try ink(pixels, columns: left + Self.side + 4..<pixels.width)
@@ -109,11 +112,12 @@ import Testing
         let photo = try #require(browser.items.first { $0.name == "photo.jpg" })
         browser.select(photo.id, .toggle)
         for typeSize in [DynamicTypeSize.large, .accessibility5] {
-            let mark = Int(NSHostingController(rootView: SelectionMark(isSelected: true)).view.fittingSize.width)
+            // Without its empty margin.
+            let mark = Int(NSHostingController(rootView: SelectionMark(isSelected: true)).view.fittingSize.width) - 2
             for item in browser.items {
                 let drawn = try pixels(row(browser, item, typeSize: typeSize))
-                try expectCentered(drawn, pictureAt: 4 + mark + 12, "selecting \(item.name), \(typeSize)")
-                let middle = try ink(drawn, columns: 4..<4 + mark).middle
+                try expectCentered(drawn, pictureAt: Self.left + mark + 12, "selecting \(item.name), \(typeSize)")
+                let middle = try ink(drawn, columns: Self.left..<Self.left + mark).middle
                 #expect(abs(middle - Double(drawn.height) / 2) <= 2, "\(item.name), \(typeSize)")
             }
         }
@@ -220,6 +224,79 @@ import Testing
         }
     }
 
+    /// In a narrow window the way back, the title, the pictures or the marks, and the status bar start at one edge.
+    @Test func everythingStartsAtOneEdge() async throws {
+        let service = InMemoryVaultService(password: "made up")
+        let model = AppModel(service: service)
+        await model.start()
+        guard case .locked(let unlock) = model.phase else { return #expect(Bool(false)) }
+        unlock.password = "made up"
+        await unlock.submit()
+        guard case .unlocked(let browser) = model.phase else { return #expect(Bool(false)) }
+        let folder = try await service.createFolder(named: "Bills", in: nil).id
+        _ = try await service.createFolder(named: "Folder", in: folder)
+        _ = try await service.addFile(named: "note.txt", content: Data(count: 1000), into: folder)
+        let photo = try await service.addFile(named: "photo.jpg", content: Data(count: 1000), into: folder).id
+        await service.setThumbnail(try ThumbnailTests.thumbnail(), of: photo)
+        var state = SyncState()
+        state.phase = .fetching
+        service.setSyncState(state)
+        await model.sync.refresh()
+        // The state arrives through a stream.
+        let end = ContinuousClock.now + .seconds(20)
+        while model.sync.status == nil, ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(model.sync.status != nil)
+        await browser.go(to: .folder(folder))
+        await load(browser)
+        #expect(browser.items.count == 3)
+
+        let edge = Int(Theme.Metrics.narrowEdge)
+        for isSelecting in [false, true] {
+            if isSelecting {
+                browser.startSelecting()
+                browser.select(photo, .toggle)
+            }
+            let view = MainWindowView(model: browser, layout: .constant(.list))
+                .environment(AutoLock {}).environment(model.sync).environment(\.isTouch, true)
+                .environment(\.isNarrow, true).environment(\.locale, Locale(identifier: "en"))
+                .environment(\.colorScheme, .dark)
+            try await OffscreenRenderer.render(
+                view, named: "edges-\(isSelecting)", size: CGSize(width: 390, height: 600), languages: ["en"])
+            let host = NSHostingView(rootView: view.frame(width: 390, height: 600))
+            host.appearance = NSAppearance(named: .darkAqua)
+            host.frame = CGRect(x: 0, y: 0, width: 390, height: 600)
+            let drawn = try Pixels(pointsOf: host)
+
+            // Where each thing that is under the others starts.
+            var starts: [Int] = []
+            var isInside = false
+            for row in 0..<drawn.height {
+                guard let start = (0..<edge + 20).first(where: { drawn[$0, row].luminance > 0.12 }) else {
+                    isInside = false
+                    continue
+                }
+                if isInside {
+                    starts[starts.count - 1] = min(starts[starts.count - 1], start)
+                } else {
+                    starts.append(start)
+                }
+                isInside = true
+            }
+            // The way back or Done, the title, three rows, the number of items, the sync and the lock.
+            #expect(starts.count == 8, "\(starts)")
+            #expect(starts.allSatisfy { (edge - 1...edge + 1).contains($0) }, "selecting: \(isSelecting), \(starts)")
+
+            guard isSelecting else { continue }
+            // The background of the selected row reaches beyond its content on both sides, but not to the window.
+            let reach = Int(ListMetrics.selectionReach)
+            let selected = (0..<drawn.height).filter {
+                drawn[edge - reach / 2, $0].distance(to: drawn[1, $0]) > 0.02
+                    && drawn[drawn.width - edge + reach / 2, $0].distance(to: drawn[1, $0]) > 0.02
+            }
+            #expect(selected.count >= 40, "\(selected.count)")
+        }
+    }
+
     /// Symbols have different proportions: the longer side of each one is that of a thumbnail.
     @Test func iconIsAsLargeAsThumbnail() async throws {
         let (service, browser) = try await makeBrowser()
@@ -241,11 +318,17 @@ import Testing
                 let found = try ink(pixels(view, width: whole), columns: 0..<Int(whole))
                 // The symbols have narrow margins of their own, the one of a sound the widest.
                 #expect(abs(max(found.columns.count, found.rows.count) - side) <= 3, "\(item.name), \(found)")
-                // Nothing is outside the square, and what is narrower is in its middle.
+                // Nothing is outside the square. What is lower is in its middle, and what is narrower too on the Mac;
+                // on iPhone and iPad it starts at the edge.
                 for range in [found.columns, found.rows] {
                     #expect(range.lowerBound >= margin && range.upperBound < margin + side, "\(item.name), \(found)")
-                    let middle = Double(range.lowerBound + range.upperBound + 1) / 2
-                    #expect(abs(middle - Double(whole) / 2) <= 1.5, "\(item.name), \(found)")
+                }
+                func middle(_ range: ClosedRange<Int>) -> Double { Double(range.lowerBound + range.upperBound + 1) / 2 }
+                #expect(abs(middle(found.rows) - Double(whole) / 2) <= 1.5, "\(item.name), \(found)")
+                if isTouch {
+                    #expect(found.columns.lowerBound <= margin + 2, "\(item.name), \(found)")
+                } else {
+                    #expect(abs(middle(found.columns) - Double(whole) / 2) <= 1.5, "\(item.name), \(found)")
                 }
             }
         }
@@ -259,7 +342,7 @@ import Testing
         }
         await load(browser)
         for isTouch in [true, false] {
-            let after = Int(ItemPicture.rowSide(isTouch: isTouch)) + (isTouch ? 4 : 12)
+            let after = Int(ItemPicture.rowSide(isTouch: isTouch)) + (isTouch ? Self.left : 12)
             let starts = try browser.items.map {
                 let drawn = try pixels(row(browser, $0, isTouch: isTouch), width: 900)
                 return try ink(drawn, columns: after + 4..<200).columns.lowerBound
@@ -304,7 +387,7 @@ import Testing
         _ = try await service.addFile(named: "1 H.txt", content: Data(count: 1000), into: nil)
         await load(browser)
         let drawn = try pixels(row(browser, try #require(browser.items.first)))
-        let text = 4 + Self.side + 4..<drawn.width
+        let text = Self.left + Self.side + 4..<drawn.width
         let whole = try ink(drawn, columns: text)
         let middle = (whole.rows.lowerBound + whole.rows.upperBound) / 2
         let name = try ink(drawn, columns: text, rows: 0..<middle)
@@ -342,8 +425,8 @@ import Testing
 
     /// The fonts of the Mac do not grow, so the largest text of iPhone is given by its size in points.
     @Test func largestTextFitsNarrowestPhone() async throws {
-        // 375 points without the edges of the list.
-        let width: CGFloat = 343
+        // 375 points without what the list leaves free at its edges.
+        let width = 375 - 2 * (Theme.Metrics.narrowEdge - ListMetrics.selectionReach)
         for isSelecting in [false, true] {
             let status = ItemStatus(state: .downloading(percent: 100), mode: .alwaysOffline, source: .own)
             let view = ItemLines {

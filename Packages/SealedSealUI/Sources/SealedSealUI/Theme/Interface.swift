@@ -18,7 +18,23 @@ private enum Platform {
     #endif
 }
 
+/// Symbols have an empty margin in front of them. Without it they start at the same edge as pictures.
+private struct SymbolAtEdge: ViewModifier {
+    @ScaledMetric private var margin: CGFloat
+
+    init(margin: CGFloat, relativeTo style: Font.TextStyle) {
+        _margin = ScaledMetric(wrappedValue: margin, relativeTo: style)
+    }
+
+    func body(content: Content) -> some View { content.padding(.leading, -margin) }
+}
+
 extension View {
+    /// `margin` is the one of the symbol at the default text size; it grows with the text `style` of its font.
+    func symbolAtEdge(margin: CGFloat, relativeTo style: Font.TextStyle) -> some View {
+        modifier(SymbolAtEdge(margin: margin, relativeTo: style))
+    }
+
     /// The Return key of the software keyboard, which does not trigger the default button of a form.
     @ViewBuilder func submitsFromKeyboard(_ action: @escaping () async -> Void) -> some View {
         #if os(macOS)

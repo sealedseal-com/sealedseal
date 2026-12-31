@@ -43,7 +43,7 @@ struct SelectionHeaderView: View {
                     }
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, Theme.Metrics.narrowEdge)
             .padding(.vertical, 10)
         } else {
             HStack(spacing: 12) {

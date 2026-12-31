@@ -17,6 +17,7 @@ struct NarrowHeaderView: View {
                     } label: {
                         HStack(spacing: 6) {
                             Image(systemName: "chevron.left").accessibilityHidden(true)
+                                .symbolAtEdge(margin: 1, relativeTo: .body)
                             model.title(of: parent).lineLimit(1)
                         }
                         .frame(minHeight: Theme.Metrics.controlHeight)
@@ -49,7 +50,7 @@ struct NarrowHeaderView: View {
             }
             model.title.font(Theme.Fonts.title).lineLimit(2).accessibilityAddTraits(.isHeader)
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, Theme.Metrics.narrowEdge)
         .padding(.vertical, 10)
         // The gesture for going back in VoiceOver.
         .accessibilityAction(.escape) {
