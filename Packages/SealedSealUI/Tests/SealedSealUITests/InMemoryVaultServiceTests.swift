@@ -178,6 +178,44 @@ import Testing
         #expect(try await vault.status(of: waiting.id) == ItemStatus(state: .waitingForUpload))
     }
 
+    /// As in the stored vault, also when the folder has the mode already.
+    @Test(arguments: StorageMode.allCases, StorageMode.allCases)
+    func folderGivesModeToEverythingInIt(from before: StorageMode, to mode: StorageMode) async throws {
+        let vault = try await unlockedVault()
+        let folder = try await vault.createFolder(named: "A", in: nil).id
+        let outside = try await vault.addFile(named: "b.mov", content: Data(count: 10)).id
+        try await vault.setMode(.alwaysOffline, of: outside)
+        try await vault.setMode(before, of: folder)
+        var inside: [FileID] = []
+        for nestedMode in StorageMode.allCases {
+            let nested = try await vault.createFolder(named: "B", in: folder).id
+            try await vault.setMode(nestedMode, of: nested)
+            inside.append(nested)
+            for (parent, fileMode) in [folder, nested].flatMap({ id in StorageMode.allCases.map { (id, $0) } }) {
+                let file = try await vault.addFile(named: "a.mov", content: Data(count: 10), into: parent).id
+                try await vault.setMode(fileMode, of: file)
+                #expect(try await vault.status(of: file).mode == fileMode)
+                inside.append(file)
+            }
+        }
+        let waiting = inside[1]
+        await vault.setState(.waitingForUpload, of: waiting)
+        try await vault.setMode(mode, of: folder)
+        for id in inside {
+            let status = try await vault.status(of: id)
+            #expect(status.mode == mode && status.source == (mode == .automatic ? .device : .folder(folder)))
+        }
+        #expect(try await vault.status(of: waiting).state == .waitingForUpload)
+        #expect(try await vault.status(of: outside).source == .own)
+
+        let another: StorageMode = mode == .alwaysOffline ? .alwaysOnline : .alwaysOffline
+        try await vault.setMode(another, of: inside[2])
+        #expect(try await vault.status(of: inside[2]).mode == another)
+        #expect(try await vault.status(of: inside[3]).mode == mode)
+        try await vault.setMode(mode, of: folder)
+        #expect(try await vault.status(of: inside[2]).mode == mode)
+    }
+
     @Test func damagedFileIsNotExported() async throws {
         let vault = try await unlockedVault()
         let file = try await vault.addFile(named: "a.mov", content: Data(count: 3000))

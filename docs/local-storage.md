@@ -112,13 +112,15 @@ The interface asks for a thumbnail only when its row or tile is on the screen, a
 
 Every file and folder can have one of three modes, on this device only. The mode of the item itself wins, then the one of the nearest folder with a mode, otherwise the item is automatic.
 
+A mode chosen for a folder applies to everything in it: in the same transaction the modes of all files and folders below it, at any depth, are removed, also when the folder already has the chosen mode. An item inside can get another mode afterwards; it holds until a mode is chosen for a folder above it. A mode chosen for a file changes only that file.
+
 | Mode | Content |
 | --- | --- |
 | Automatic | What is here stays while there is room. With "keep everything local" all of it is downloaded and stays |
 | Always offline | All of it is downloaded and stays. In the trash it is automatic |
 | Always online | Removed as soon as it is safely in iCloud and nobody reads it, also with "keep everything local" and in the trash |
 
-Automatic is stored only for an item inside a folder with another mode, against which it is a choice of its own. Content that was always offline and now is automatic, because of a change of a mode, a move here or on another device or the trash, stays and counts as opened just now; its running download stops and the downloaded part stays.
+Automatic is stored only for an item inside a folder with another mode, as an exception until a mode is chosen for a folder above it. Content that was always offline and now is automatic, because of a change of a mode, a move here or on another device or the trash, stays and counts as opened just now; its running download stops and the downloaded part stays.
 
 Removing content from this device:
 

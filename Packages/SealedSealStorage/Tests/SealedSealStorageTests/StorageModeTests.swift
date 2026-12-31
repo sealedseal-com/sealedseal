@@ -114,6 +114,91 @@ import Testing
         #expect(try await store.status(of: files[1]) == .offline(.onDevice))
     }
 
+    // MARK: The mode of a folder
+
+    /// Also when the folder has the mode already.
+    @Test(arguments: StorageMode.all, StorageMode.all)
+    func folderGivesModeToEverythingInIt(from before: StorageMode, to mode: StorageMode) async throws {
+        let folder = try await store.createFolder(named: "A", in: nil).id
+        let plain = try await store.createFolder(named: "B", in: folder).id
+        let outside = try await store.createFolder(named: "C", in: nil).id
+        var (inside, own): ([FileID], [FileID]) = ([plain], [])
+        try await store.setMode(before, of: folder)
+        for nestedMode in StorageMode.all {
+            let nested = try await store.createFolder(named: "D", in: plain).id
+            try await store.setMode(nestedMode, of: nested)
+            inside.append(nested)
+            for parent in [folder, plain, nested] {
+                for fileMode in StorageMode.all {
+                    let file = try await addFile("a.jpg", into: parent)
+                    try await store.setMode(fileMode, of: file)
+                    #expect(try await self.mode(of: file).0 == fileMode)
+                    inside.append(file)
+                }
+            }
+            let other = try await addFile("b.jpg", into: outside)
+            try await store.setMode(nestedMode, of: other)
+            own.append(other)
+        }
+
+        try await store.setMode(mode, of: folder)
+        for id in inside {
+            #expect(try await self.mode(of: id) == (mode, mode == .automatic ? .device : .folder(folder)))
+        }
+        for (id, expected) in zip(own, StorageMode.all) { #expect(try await self.mode(of: id).0 == expected) }
+        let rows = (mode == .automatic ? 0 : 1) + 2
+        #expect(try vault.query("SELECT count(*) FROM modes") == [[.int(Int64(rows))]])
+
+        // Another mode holds until the next choice for a folder above it.
+        let (file, sibling) = (inside[2], inside[3])
+        let another: StorageMode = mode == .alwaysOffline ? .alwaysOnline : .alwaysOffline
+        try await store.setMode(another, of: file)
+        #expect(try await self.mode(of: file) == (another, .own))
+        #expect(try await self.mode(of: sibling).0 == mode)
+        #expect(try await self.mode(of: folder).0 == mode)
+        try await store.setMode(mode, of: folder)
+        #expect(try await self.mode(of: file).0 == mode)
+    }
+
+    /// The nearest folder with a mode is then the inner one.
+    @Test func automaticInnerFolderCoversItsItems() async throws {
+        let outer = try await store.createFolder(named: "A", in: nil).id
+        let inner = try await store.createFolder(named: "B", in: outer).id
+        let files = [try await addFile("a.jpg", into: inner), try await addFile("b.jpg", into: outer)]
+        try await store.setMode(.alwaysOffline, of: outer)
+        for file in files { try await store.setMode(.alwaysOffline, of: file) }
+        try await store.setMode(.automatic, of: inner)
+        #expect(try await mode(of: files[0]) == (.automatic, .folder(inner)))
+        #expect(try await mode(of: files[1]) == (.alwaysOffline, .own))
+    }
+
+    @Test func contentFollowsModeOfFolder() async throws {
+        let folder = try await store.createFolder(named: "A", in: nil).id
+        let inner = try await store.createFolder(named: "B", in: folder).id
+        let safe = [try await addFile("a.jpg", into: folder), try await addFile("b.jpg", into: inner)]
+        let waiting = try await addFile("c.jpg", into: inner, uploaded: false)
+        for file in safe + [waiting] { try await store.setMode(.alwaysOffline, of: file) }
+        try await store.setMode(.automatic, of: folder)
+        for file in safe + [waiting] { #expect(try await store.chunkCounts(of: file) == (5, 5)) }
+
+        for file in safe + [waiting] { try await store.setMode(.alwaysOffline, of: file) }
+        var reader: ContentReader? = try await store.openContent(safe[1])
+        try await store.setMode(.alwaysOnline, of: folder)
+        #expect(try await states(of: [safe[0]]) == [.inCloudOnly])
+        #expect(try await store.chunkCounts(of: waiting) == (5, 5))
+        #expect(try reader?.read(0..<Int64(Self.length)).count == Self.length)
+        withExtendedLifetime(reader) {}
+        reader = nil
+        try await store.markUploaded(waiting)
+        try await store.enforceCacheLimit()
+        #expect(try await states(of: safe + [waiting]) == [.inCloudOnly, .inCloudOnly, .inCloudOnly])
+
+        try await store.setMode(.automatic, of: safe[0])
+        #expect(try queuedFiles().isEmpty)
+        try await store.setMode(.alwaysOffline, of: folder)
+        #expect(try queuedFiles().count == 3)
+    }
+
     // MARK: Precedence
 
     @Test func nearestModeWins() async throws {
@@ -247,10 +332,9 @@ import Testing
         let outer = try await store.createFolder(named: "A", in: nil).id
         let damaged = try await store.createFolder(named: "B", in: outer).id
         let inner = try await store.createFolder(named: "C", in: damaged).id
-        let files = [try await addFile("a.jpg", into: inner), try await addFile("b.jpg", into: inner)]
-        try await store.setMode(.alwaysOffline, of: outer)
-        try await store.setMode(.automatic, of: damaged)
         try await store.setMode(.alwaysOnline, of: outer)
+        try await store.setMode(.automatic, of: damaged)
+        let files = [try await addFile("a.jpg", into: inner), try await addFile("b.jpg", into: inner)]
         let name = try await store.recordName(of: damaged)
         await store.close()
         _ = try vault.query("UPDATE entries SET sealed = x'01' WHERE record_name = ?", [.text(name)])
@@ -342,10 +426,19 @@ import Testing
                 changing.append(try await clock.measure { try await store.setMode(mode, of: folder) })
             }
         }
+        #expect(try vault.query("SELECT count(*) FROM chunks") == [[.int(50_000)]])
+        // With a mode of every file.
+        _ = try vault.query("INSERT INTO modes SELECT file_id, 1 FROM contents")
+        let clearing = try await clock.measure { try await store.setMode(.alwaysOnline, of: folder) }
+        #expect(try vault.query("SELECT count(*) FROM modes") == [[.int(2)]])
         let best = (try #require(enforcing.min()), try #require(changing.min()))
         print("196: 10,000 files, looking for content to remove \(best.0), change of a mode \(best.1)")
-        #expect(try vault.query("SELECT count(*) FROM chunks") == [[.int(50_000)]])
+        print("209: 10,000 files with own modes get the one of their folder \(clearing)")
         // Generous, because next to other tests it takes longer.
-        #expect(best.0 < .seconds(1) && best.1 < .seconds(3))
+        #expect(best.0 < .seconds(1) && best.1 < .seconds(3) && clearing < .seconds(20))
     }
+}
+
+extension StorageMode {
+    fileprivate static let all = [automatic, alwaysOffline, alwaysOnline]
 }

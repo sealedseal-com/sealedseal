@@ -64,6 +64,11 @@ struct StorageModes {
         return nil
     }
 
+    /// The items inside the folder, at any depth, with a mode of their own.
+    func items(in folder: FileID, of catalog: CatalogIndex) -> [FileID] {
+        own.keys.filter { id in catalog.ancestors(of: id).contains { $0.id == folder } }
+    }
+
     private func nearest(_ path: [FileID]) -> (id: FileID, mode: StorageMode)? {
         for id in path { if let mode = own[id] { return (id, mode) } }
         return nil
@@ -71,20 +76,28 @@ struct StorageModes {
 }
 
 extension VaultStore {
-    /// Sets the mode of the item, for a folder also of everything that is or will be in it and has no mode of its own or of
-    /// a nearer folder. Nothing is refused: content that is not safely in iCloud stays until it is, also when it should be
+    /// Sets the mode of the item. A folder gives it to everything that is in it, whose own modes are removed, also when the
+    /// folder already had the mode, and to what will be in it. An item inside can get another mode afterwards.
+    ///
+    /// Nothing is refused: content that is not safely in iCloud stays until it is, also when it should be
     /// always online.
     ///
     /// Content that was kept offline and now is automatic stays and counts as opened just now. Its running download
     /// stops and the downloaded part stays.
     public func setMode(_ mode: StorageMode, of id: FileID) throws {
-        _ = try storedEntry(id)
+        let isFolder = try storedEntry(id).entry.kind == .folder
         let catalog = try catalog()
         let database = try openDatabase()
         try renewingUse {
             try database.transaction {
+                let modes = try StorageModes(in: database)
+                if isFolder {
+                    for item in modes.items(in: id, of: catalog) {
+                        try database.run("DELETE FROM modes WHERE file_id = ?", [.text(item.hex)])
+                    }
+                }
                 // Automatic is the default, so it is stored only against the mode of a folder.
-                if mode == .automatic, try StorageModes(in: database).inherited(by: id, in: catalog) == .automatic {
+                if mode == .automatic, modes.inherited(by: id, in: catalog) == .automatic {
                     try database.run("DELETE FROM modes WHERE file_id = ?", [.text(id.hex)])
                 } else {
                     try database.run(

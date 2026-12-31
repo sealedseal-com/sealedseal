@@ -526,11 +526,12 @@ extension InMemoryVaultService {
 // MARK: Modes
 
 extension InMemoryVaultService {
-    /// Always offline downloads the content at once and always online removes it at once.
+    /// Always offline downloads the content at once and always online removes it at once. What is in a folder loses its own
+    /// modes.
     public func setMode(_ mode: StorageMode, of id: FileID) throws {
         try failIfAsked(.change)
         _ = try item(id)
-        modes[id] = nil
+        modes = modes.filter { key, _ in key != id && !ancestors(of: key).contains { $0.id == id } }
         if mode != self.mode(of: id).mode || mode != .automatic { modes[id] = mode }
         for file in files(in: id) {
             switch (self.mode(of: file).mode, states[file] ?? .onDevice) {
