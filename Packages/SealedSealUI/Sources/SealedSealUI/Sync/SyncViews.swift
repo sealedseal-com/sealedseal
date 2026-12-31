@@ -7,6 +7,7 @@ struct SyncStatusLabel: View {
     var onSettings: (() -> Void)?
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.isTouch) private var isTouch
+    @Environment(\.isNarrow) private var isNarrow
 
     var body: some View {
         if let status = sync.status {
@@ -16,7 +17,10 @@ struct SyncStatusLabel: View {
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 8))
             layout {
                 HStack(spacing: 6) {
-                    if !typeSize.isAccessibilitySize { StatusIcon(name: status.icon, motion: sync.motion) }
+                    if !typeSize.isAccessibilitySize {
+                        StatusIcon(name: status.icon, motion: sync.motion)
+                            .symbolAtEdge(margin: isNarrow ? 1 : 0, relativeTo: .footnote)
+                    }
                     Text(status.title)
                 }
                 .accessibilityElement(children: .ignore)

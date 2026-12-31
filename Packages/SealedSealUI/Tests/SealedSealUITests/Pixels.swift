@@ -52,6 +52,19 @@ struct Pixels {
         try self.init(image)
     }
 
+    /// One pixel for a point, whatever screen the machine has. A runner of CI has none and draws like this anyway.
+    @MainActor init(pointsOf view: NSView) throws {
+        view.layoutSubtreeIfNeeded()
+        let size = view.bounds.size
+        let bitmap = try #require(
+            NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height), bitsPerSample: 8,
+                samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0,
+                bitsPerPixel: 0))
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        try self.init(try #require(bitmap.cgImage))
+    }
+
     subscript(column: Int, row: Int) -> RGB {
         let start = (row * width + column) * 4
         return RGB(
