@@ -13,6 +13,8 @@ struct SyncRenderings {
         ("synchronized", state { _ in }),
         ("uploading", state { $0.waitingBytes = 1_200_000_000 }),
         ("changes", state { $0.waitingChanges = 3 }),
+        ("last-checked", state { $0.checkedAt = Date(timeIntervalSince1970: 1_800_000_000) }),
+        ("unreadable", state { ($0.unreadableItems, $0.lacksNotifications) = (2, true) }),
         ("full", state { $0.pause = .storageFull }),
         ("device-full", state { $0.pause = .deviceFull }),
         ("other-account", state { $0.pause = .otherAccount }),
@@ -21,7 +23,7 @@ struct SyncRenderings {
 
     private static func state(_ change: (inout SyncState) -> Void) -> SyncState {
         var state = SyncState()
-        state.phase = .idle
+        (state.phase, state.checkedAt) = (.idle, Date())
         change(&state)
         return state
     }

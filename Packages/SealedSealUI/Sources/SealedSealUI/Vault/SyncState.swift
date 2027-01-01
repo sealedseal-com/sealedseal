@@ -75,6 +75,17 @@ public struct SyncState: Sendable, Equatable {
     /// How many items have arrived, while a vault that was just joined loads its catalog. Until the end, items whose
     /// folder has not arrived yet are not shown.
     public var loadedItems: Int?
+    /// When iCloud last had nothing that the open vault does not show, to about 20 seconds. `nil` until that is known after
+    /// an unlock.
+    public var checkedAt: Date?
+    /// Items received from iCloud that this version of the app cannot read or store.
+    public var unreadableItems = 0
+    /// Items shown nowhere yet, because their folder has not arrived.
+    public var itemsWithoutFolder = 0
+    /// iCloud does not tell this device about changes, so it only asks for them.
+    public var lacksNotifications = false
+    /// All content of a file is in iCloud, but not yet the message for the other devices.
+    public var hasFilesToFinish = false
     /// Changes of the catalog that wait to be sent.
     public var waitingChanges = 0
     /// Content that waits to be sent.

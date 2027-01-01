@@ -10,6 +10,9 @@ public protocol SyncTarget: Sendable {
     /// Whether the user can see the app.
     func setVisible(_ isVisible: Bool) async
 
+    /// Whether the system registered this device for notifications. Without them changes come later.
+    func setRegistered(_ isRegistered: Bool) async
+
     /// Sends the changes of the catalog at once and waits for it, for a user who is leaving the app.
     func sendChanges() async
 

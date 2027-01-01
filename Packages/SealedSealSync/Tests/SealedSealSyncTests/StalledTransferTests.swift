@@ -327,6 +327,7 @@ private final class LateAnswer: Sendable {
 /// The user returns, and the app is told so, just before the pause takes effect.
 @MainActor private final class ReturningTarget: SyncTarget {
     func setVisible(_ isVisible: Bool) {}
+    func setRegistered(_ isRegistered: Bool) {}
     func sendChanges() {}
     func isAllHandedOver() -> Bool { false }
 

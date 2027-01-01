@@ -12,7 +12,8 @@ struct StoredEntry: Sendable, Equatable {
 /// The stored `parentID` of an entry can be unusable: the folder is missing or is not a folder, or the entries form
 /// a cycle after concurrent moves on two devices. Such an entry is shown in the root and its `parentID` is not changed.
 /// In a cycle it is the member with the smallest identifier, so every device shows the same tree.
-/// While the catalog is still arriving, entries with an unusable folder are not shown in the root.
+/// While the catalog is still arriving, entries with an unusable folder are not shown in the root, and later not those
+/// that wait for a folder on its way.
 struct CatalogIndex: Sendable {
     private static let maximumNameLength = 255
 
@@ -25,10 +26,14 @@ struct CatalogIndex: Sendable {
     private var cycleRoots: Set<FileID> = []
 
     var hidesOrphans: Bool
+    /// Entries that wait for their folder and are shown nowhere until it arrives.
+    var waitingForFolder: Set<FileID> = []
+    /// Folders and files known to be deleted, so nobody waits for them.
+    private var deleted: Set<FileID>
 
     /// If an identifier repeats, the last entry wins.
-    init(_ entries: [StoredEntry] = [], hidesOrphans: Bool = false) {
-        self.hidesOrphans = hidesOrphans
+    init(_ entries: [StoredEntry] = [], hidesOrphans: Bool = false, deleted: Set<FileID> = []) {
+        (self.hidesOrphans, self.deleted) = (hidesOrphans, deleted)
         for stored in entries { self.entries[stored.entry.id] = stored }
         for (id, stored) in self.entries { childrenByParent[stored.entry.parentID, default: []].insert(id) }
         for case let parent? in childrenByParent.keys where !isFolder(parent) { unusableParents.insert(parent) }
@@ -36,18 +41,31 @@ struct CatalogIndex: Sendable {
     }
 
     mutating func upsert(_ stored: StoredEntry) {
+        deleted.remove(stored.entry.id)
         replace(stored.entry.id, with: stored)
     }
 
     /// Entries inside a removed folder stay and are shown in the root.
     mutating func remove(_ id: FileID) {
+        recordDeletion(of: id)
         replace(id, with: nil)
     }
+
+    /// Of an entry that may have never been here.
+    mutating func recordDeletion(of id: FileID) { deleted.insert(id) }
 
     subscript(id: FileID) -> StoredEntry? { entries[id] }
 
     /// Entries whose folder is missing or is not a folder.
     var orphans: Set<FileID> { unusableParents.reduce(into: []) { $0.formUnion(childrenByParent[$1, default: []]) } }
+
+    /// Entries whose folder has never been here, so it may still arrive.
+    var entriesOfUnknownFolders: Set<FileID> {
+        unusableParents.reduce(into: []) { result, parent in
+            guard entries[parent] == nil, !deleted.contains(parent) else { return }
+            result.formUnion(childrenByParent[parent, default: []])
+        }
+    }
 
     /// All entries in no particular order.
     var all: [StoredEntry] { Array(entries.values) }
@@ -189,7 +207,8 @@ extension CatalogIndex {
             guard isFolder(parent) else { return [] }
             return childrenByParent[parent, default: []].filter { !cycleRoots.contains($0) }
         }
-        return Array(childrenByParent[nil, default: []]) + (hidesOrphans ? [] : orphans) + cycleRoots
+        return Array(childrenByParent[nil, default: []]) + (hidesOrphans ? [] : orphans.subtracting(waitingForFolder))
+            + cycleRoots
     }
 
     private func liveChildren(of parent: FileID?) -> [CatalogEntry] {

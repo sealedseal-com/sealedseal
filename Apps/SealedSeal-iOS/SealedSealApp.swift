@@ -85,6 +85,19 @@ private final class AppDelegate: NSObject, UIApplicationDelegate {
         return true
     }
 
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        didRegister(true)
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: any Error) {
+        didRegister(false)
+    }
+
+    private func didRegister(_ isRegistered: Bool) {
+        guard let triggers = Self.syncTriggers else { return }
+        Task { await triggers.registered(isRegistered) }
+    }
+
     /// The only notifications are those of iCloud, and they only hint that something changed.
     func application(
         _ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any]

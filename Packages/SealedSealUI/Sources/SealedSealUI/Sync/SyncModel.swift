@@ -11,7 +11,14 @@ final class SyncModel {
     /// each of them.
     static let contentInterval = Duration.seconds(1)
 
+    /// How long after a check the vault is still called synchronized. While the app is open, iCloud is asked every 10
+    /// seconds and every 20 to 30 seconds it is written down.
+    static let checkValidity: TimeInterval = 60
+
     private(set) var state = SyncState()
+    /// iCloud had nothing new less than `checkValidity` ago.
+    private(set) var isCurrent = false
+    @ObservationIgnored private var expiry: Task<Void, Never>?
     private(set) var isUnlocked = false
     /// Whether iCloud has a vault, while the open one is not synchronized. `nil` until it is known.
     private(set) var cloud: CloudVaultState?
@@ -77,6 +84,12 @@ final class SyncModel {
 
     private func take(_ new: SyncState) -> Change {
         guard new != state else { return .none }
+        if new.checkedAt != state.checkedAt {
+            noteCheck(at: new.checkedAt)
+            state.checkedAt = new.checkedAt
+            // Nothing to read again.
+            guard new != state else { return .none }
+        }
         let hasStarted = state.phase == .off && new.phase != .off
         let hasNewCatalog = new.catalogVersion > state.catalogVersion
         // The question may not apply any more.
@@ -86,6 +99,18 @@ final class SyncModel {
         }
         state = new
         return hasStarted || hasNewCatalog ? .catalog : .progress
+    }
+
+    /// The time passes also while nothing else happens, for example while the app is suspended.
+    private func noteCheck(at date: Date?) {
+        expiry?.cancel()
+        let rest = date.map { Self.checkValidity - abs(Date().timeIntervalSince($0)) } ?? 0
+        isCurrent = rest > 0
+        guard isCurrent else { return }
+        expiry = Task { [weak self] in
+            guard (try? await Task.sleep(for: .seconds(rest))) != nil, !Task.isCancelled else { return }
+            self?.isCurrent = false
+        }
     }
 
     /// Not before the system has everything: until then the app must stay open. Nor while a large file waits for Wi-Fi,
@@ -108,11 +133,15 @@ final class SyncModel {
     }
 
     /// `nil` for a vault that is not synchronized.
-    var status: VaultSyncStatus? { VaultSyncStatus(state) }
+    var status: VaultSyncStatus? { VaultSyncStatus(state, isCurrent: isCurrent) }
 
     /// `.up` while the upload the status bar speaks of moves. It says nothing about downloads.
     var motion: TransferMotion? {
-        guard isUnlocked, case .uploading = status else { return nil }
+        guard isUnlocked else { return nil }
+        switch status {
+        case .uploading, .waitingChanges: break
+        default: return nil
+        }
         return state.transferring.isDisjoint(with: state.progress.keys) ? nil : .up
     }
 

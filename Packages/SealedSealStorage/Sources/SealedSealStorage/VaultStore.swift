@@ -39,9 +39,12 @@ enum OutboxOperation: String {
 /// The disk holds only sealed data and bookkeeping under random identifiers. The readable catalog exists only in
 /// memory between opening and `close`.
 public actor VaultStore {
-    /// The number of entries that could not be opened: damaged, or written by a newer version of the app.
+    /// The number of entries that could not be opened or stored: damaged, or written by a newer version of the app.
     /// They stay in the database unchanged. Those received from iCloud count since the last `applyInbox`.
     public var unreadableEntryCount: Int { unreadableRecords.count }
+
+    /// The number of entries not shown anywhere, because their folder has not arrived yet.
+    public var waitingForFolderCount: Int { index.waitingForFolder.count }
 
     let root: URL
     let fileSystem: any FileSystem
@@ -239,7 +242,8 @@ extension VaultStore {
             try chunks.removeLeftovers(known: storedChunks(in: database))
             return session
         }
-        let contents = try readCatalog(in: database, vaultKey: vaultKey)
+        var contents = try readCatalog(in: database, vaultKey: vaultKey)
+        contents.index.waitingForFolder = try waitingForFolder(contents.index, at: environment.now(), in: database)
         // Only bookkeeping, which must not prevent opening the vault.
         try? enforceCacheLimit(
             configuration, in: database, contents: (contents.index, contents.unreadable.count), chunks: chunks,
@@ -288,6 +292,7 @@ extension VaultStore {
         let rows = try database.rows("SELECT record_name, sealed FROM entries ORDER BY record_name")
         var entries: [StoredEntry] = []
         var unreadable: Set<String> = []
+        var deleted: Set<FileID> = []
         var (openedCount, refusedCount) = (0, 0)
         for row in rows {
             guard case .text(let recordName) = row[0], case .blob(let sealed) = row[1] else { continue }
@@ -295,7 +300,11 @@ extension VaultStore {
                 let entry = try cipher.open(sealed, recordName: recordName)
                 openedCount += 1
                 // What remains of a deleted item is only for the sync.
-                if entry.deletedAt == nil { entries.append(StoredEntry(recordName: recordName, entry: entry)) }
+                if entry.deletedAt == nil {
+                    entries.append(StoredEntry(recordName: recordName, entry: entry))
+                } else {
+                    deleted.insert(entry.id)
+                }
             } catch {
                 if case CoreError.authenticationFailed = error { refusedCount += 1 }
                 unreadable.insert(recordName)
@@ -303,7 +312,8 @@ extension VaultStore {
         }
         // Entries of another version say nothing about the key, so they must not hide that it opens none of the others.
         guard refusedCount == 0 || openedCount > 0 else { throw StorageError.wrongVaultKey }
-        return (CatalogIndex(entries, hidesOrphans: try joiningState(in: database) != nil), unreadable)
+        let isJoining = try joiningState(in: database) != nil
+        return (CatalogIndex(entries, hidesOrphans: isJoining, deleted: deleted), unreadable)
     }
 
     private static func storedChunks(in database: Database) throws -> [FileID: Set<Int>] {

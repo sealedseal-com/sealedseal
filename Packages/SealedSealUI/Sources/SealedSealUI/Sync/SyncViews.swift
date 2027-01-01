@@ -58,6 +58,12 @@ struct SyncSection: View {
             SettingsSection(title: .sync("Sync through iCloud")) {
                 if let status = sync.status {
                     statusView(status)
+                    if sync.state.lacksNotifications {
+                        SettingsNote(
+                            text: .sync(
+                                "iCloud does not announce changes to this device now. While the app is open, it asks every few seconds."
+                            ))
+                    }
                     missingFiles
                     decisions(status)
                     if !isTouch, let keeps = sync.keepsEverything { keepingSwitch(keeps) }

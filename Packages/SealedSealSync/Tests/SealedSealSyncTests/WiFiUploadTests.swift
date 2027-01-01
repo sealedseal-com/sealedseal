@@ -397,6 +397,7 @@ import Testing
 
 private actor NoTarget: SyncTarget {
     func setVisible(_ isVisible: Bool) {}
+    func setRegistered(_ isRegistered: Bool) {}
     func sendChanges() {}
     func isAllHandedOver() -> Bool { false }
 

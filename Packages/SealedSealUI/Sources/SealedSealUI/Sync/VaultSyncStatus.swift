@@ -3,6 +3,11 @@ import Foundation
 /// The one thing to say about the sync of the whole vault: what stops it first, then what it is doing.
 enum VaultSyncStatus: Equatable {
     case synchronized, synchronizing
+    /// This device was away, so other devices may have changes it does not show yet.
+    case catchingUp
+    /// Nothing is known to wait, but iCloud was not asked for a while.
+    case lastChecked(Date)
+    case unreadable(Int), withoutFolder(Int)
     case uploading(bytes: Int64, wasInterrupted: Bool = false)
     case waitingChanges(Int)
     /// Only large files are left, and there is only cellular data.
@@ -12,8 +17,8 @@ enum VaultSyncStatus: Equatable {
     case offline, stalled, storageFull, deviceFull, signedOut, otherAccount, otherVault, removedFromCloud
     case failed(VaultError)
 
-    /// `nil` for a vault that is not synchronized.
-    init?(_ state: SyncState) {
+    /// `nil` for a vault that is not synchronized. `isCurrent` tells that iCloud had nothing new a short while ago.
+    init?(_ state: SyncState, isCurrent: Bool) {
         guard state.phase != .off else { return nil }
         if let pause = state.pause {
             self = Self.paused(pause, until: state.retryAt)
@@ -21,16 +26,27 @@ enum VaultSyncStatus: Equatable {
             self = .failed(failure)
         } else if let items = state.loadedItems {
             self = .loadingCatalog(items: items)
+        } else if !isCurrent, state.phase != .idle {
+            self = .catchingUp
+        } else if state.waitingChanges > 0 {
+            // The other devices show something else until they are sent, unlike with content.
+            self = .waitingChanges(state.waitingChanges)
         } else if state.waitingBytes > state.wifiBytes {
             // Without what cannot be sent now.
             self = .uploading(bytes: state.waitingBytes - state.wifiBytes, wasInterrupted: state.wasInterrupted)
-        } else if state.waitingChanges > 0 {
-            self = .waitingChanges(state.waitingChanges)
         } else if state.wifiBytes > 0 {
             self = .waitingForWiFi(bytes: state.wifiBytes)
         } else {
-            self = state.phase == .idle ? .synchronized : .synchronizing
+            self = Self.withNothingToSend(state, isCurrent: isCurrent)
         }
+    }
+
+    private static func withNothingToSend(_ state: SyncState, isCurrent: Bool) -> Self {
+        if state.unreadableItems > 0 { return .unreadable(state.unreadableItems) }
+        if state.itemsWithoutFolder > 0 { return .withoutFolder(state.itemsWithoutFolder) }
+        guard state.phase == .idle, !state.hasFilesToFinish else { return .synchronizing }
+        if isCurrent { return .synchronized }
+        return state.checkedAt.map { .lastChecked($0) } ?? .catchingUp
     }
 
     private static func paused(_ pause: SyncState.Pause, until date: Date?) -> Self {
@@ -63,6 +79,10 @@ enum VaultSyncStatus: Equatable {
         switch self {
         case .synchronized: .sync("Synchronized")
         case .synchronizing: .sync("Synchronizing…")
+        case .catchingUp: .sync("Checking for changes…")
+        case .lastChecked(let date): .sync("Last checked \(date, format: .checkTime)")
+        case .unreadable(let count): .sync("\(count) items cannot be read")
+        case .withoutFolder(let count): .sync("\(count) items waiting for their folder")
         case .uploading(let bytes, _): .sync("Uploading · \(bytes, format: .vaultSize) left")
         case .waitingChanges(let count): .sync("\(count) changes waiting to be sent")
         case .waitingForWiFi(let bytes): .sync("Waiting for Wi-Fi · \(bytes, format: .vaultSize)")
@@ -85,6 +105,20 @@ enum VaultSyncStatus: Equatable {
     var explanation: LocalizedStringResource? {
         switch self {
         case .synchronized, .synchronizing, .uploading(_, false), .waitingChanges, .loadingCatalog: nil
+        case .catchingUp:
+            .sync("Checking iCloud for changes from your other devices. Until then, something may be missing here.")
+        case .lastChecked(let date):
+            .sync(
+                "iCloud was last checked \(date, format: .checkTime). Newer changes from your other devices may not be here yet."
+            )
+        case .unreadable(let count):
+            .sync(
+                "\(count) items from iCloud cannot be read here. They may need a newer version of the app. They stay in iCloud unchanged."
+            )
+        case .withoutFolder(let count):
+            .sync(
+                "\(count) items are not shown yet, because their folder has not arrived from another device. They will appear in it."
+            )
         case .uploading(let bytes, true):
             .sync(
                 "The system interrupted the upload in the background. It goes on now, \(bytes, format: .vaultSize) left."
@@ -121,12 +155,13 @@ enum VaultSyncStatus: Equatable {
     var icon: String {
         switch self {
         case .synchronized: "checkmark.icloud"
-        case .synchronizing, .loadingCatalog: "arrow.triangle.2.circlepath.icloud"
+        case .synchronizing, .loadingCatalog, .catchingUp, .withoutFolder: "arrow.triangle.2.circlepath.icloud"
+        case .lastChecked: "icloud"
         case .uploading, .waitingChanges: "icloud.and.arrow.up"
         case .waitingForWiFi: "wifi"
         case .offline, .signedOut: "icloud.slash"
         case .otherVault: "internaldrive"
-        case .stalled, .busy, .storageFull, .deviceFull, .otherAccount, .removedFromCloud, .failed:
+        case .stalled, .busy, .storageFull, .deviceFull, .otherAccount, .removedFromCloud, .failed, .unreadable:
             "exclamationmark.icloud"
         }
     }
@@ -152,4 +187,6 @@ extension SyncState.KeyNotice {
 extension FormatStyle where Self == Date.FormatStyle {
     /// Hours and minutes.
     fileprivate static var timeOfDay: Self { .dateTime.hour().minute() }
+    /// Also with the day, because it may have been yesterday.
+    fileprivate static var checkTime: Self { .dateTime.day().month().hour().minute() }
 }

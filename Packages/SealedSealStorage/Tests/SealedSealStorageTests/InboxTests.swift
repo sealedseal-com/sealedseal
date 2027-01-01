@@ -389,7 +389,8 @@ import Testing
         guard case .text(let name)? = last.first?.first else { throw TestError() }
         _ = try phone.rows(
             "CREATE TRIGGER failure BEFORE INSERT ON entries WHEN NEW.record_name = '\(name)' "
-                + "BEGIN SELECT RAISE(ABORT, ''); END")
+                + "BEGIN SELECT json('{'); END")
+        // Not the fault of the record, unlike in `refusedRecordHoldsOnlyItself`.
         await #expect(throws: StorageError.self) { try await phone.store.applyInbox() }
         #expect(try phone.rows("SELECT 1 FROM inbox").count == 100)
         #expect(try await phone.store.children(of: nil).count == 501)
