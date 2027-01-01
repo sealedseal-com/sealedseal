@@ -38,7 +38,7 @@ struct AboutView: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            // The app icon without its background, which is the color of the window, so there is no edge to see.
+            // The picture has no background of its own, so there is no edge to see in the color of the window.
             Image("LockSeal", bundle: .module).resizable().frame(width: 120, height: 120)
                 .accessibilityHidden(true)
                 .padding(.bottom, 12)
@@ -51,7 +51,7 @@ struct AboutView: View {
         .padding(.horizontal, 32)
         .padding(.vertical, 36)
         .frame(width: 300)
-        .background(Theme.Colors.iconBackground)
+        .background(Theme.Colors.sealBackground)
         // One element, so that the escape gesture works wherever VoiceOver is in the window.
         .accessibilityElement(children: .combine)
         .accessibilityAction(.escape, onClose)

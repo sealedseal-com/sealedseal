@@ -56,7 +56,7 @@ class AboutWindow: NSWindow {
         titlebarAppearsTransparent = true
         titlebarSeparatorStyle = .none
         appearance = NSAppearance(named: .darkAqua)
-        backgroundColor = NSColor(Theme.Colors.iconBackground)
+        backgroundColor = NSColor(Theme.Colors.sealBackground)
         for button in [ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
             standardWindowButton(button)?.isHidden = true
         }
