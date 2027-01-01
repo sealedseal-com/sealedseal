@@ -233,6 +233,7 @@ private struct PacedVault: VaultService {
     func removeFromDevice(_ id: FileID) async throws -> Int { try await vault.removeFromDevice(id) }
     func usage() async throws -> StorageUsage { try await vault.usage() }
     func thumbnail(of id: FileID) async throws -> Data? { try await vault.thumbnail(of: id) }
+    func setThumbnail(_ frame: CGImage, of id: FileID) async throws { try await vault.setThumbnail(frame, of: id) }
     func createFolder(named name: String, in parent: FileID?) async throws -> CatalogEntry {
         try await vault.createFolder(named: name, in: parent)
     }

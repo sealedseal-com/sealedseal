@@ -348,7 +348,8 @@ public final class AppModel {
             },
             // Also locks the vault when it is.
             isSharing: { [weak self] in self?.sharing.refresh() ?? true },
-            playbackSession: makePlaybackSession())
+            playbackSession: makePlaybackSession(),
+            onThumbnailChange: { [weak browser] in browser?.thumbnailsDidChange() })
     }
 
     /// Call it when a change from another device was applied to the vault. Shows the new state; when the open file is
@@ -356,6 +357,7 @@ public final class AppModel {
     public func vaultDidChange() async {
         guard case .unlocked(let browser) = phase else { return }
         browser.thumbnailVersion = sync.state.thumbnailVersion
+        browser.replacedThumbnailVersion = sync.state.replacedThumbnailVersion
         await browser.reload()
         await viewer?.refresh()
     }
@@ -365,6 +367,7 @@ public final class AppModel {
     private func contentDidMove() async {
         guard case .unlocked(let browser) = phase else { return }
         browser.thumbnailVersion = sync.state.thumbnailVersion
+        browser.replacedThumbnailVersion = sync.state.replacedThumbnailVersion
         await browser.refreshShownStatuses()
         await viewer?.refresh()
     }

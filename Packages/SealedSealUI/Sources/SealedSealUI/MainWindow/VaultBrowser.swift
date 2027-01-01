@@ -69,6 +69,12 @@ public final class VaultBrowser {
     public private(set) var revision = 0
     /// Changes when thumbnails have arrived, so that rows without one ask again.
     var thumbnailVersion = 0
+    /// From `SyncState`.
+    @ObservationIgnored var replacedThumbnailVersion = 0 {
+        didSet { if replacedThumbnailVersion != oldValue { thumbnailsDidChange() } }
+    }
+    /// Changes when thumbnails were replaced, so that also rows with one ask again.
+    private(set) var pictureVersion = 0
     public private(set) var selection: Set<FileID> = []
     /// iPhone and iPad: taps select and deselect items instead of opening them.
     public internal(set) var isSelecting = false
@@ -186,6 +192,12 @@ public final class VaultBrowser {
         self.trashOriginal = trashOriginal
         self.onOpenFile = onOpenFile
         self.onLocked = onLocked
+    }
+
+    /// A thumbnail was replaced here or on another device.
+    func thumbnailsDidChange() {
+        thumbnails.expire()
+        pictureVersion += 1
     }
 
     // MARK: Browsing

@@ -103,6 +103,7 @@ extension SealedSealUI.SyncState {
         }
         keyNotice = state.keyNotice.map(KeyNotice.init)
         (loadedItems, thumbnailVersion) = (state.loadedItems, state.thumbnailVersion)
+        replacedThumbnailVersion = state.replacedThumbnailVersion
         contentVersion = state.contentVersion
         (checkedAt, hasFilesToFinish) = (state.checkedAt, state.hasFilesToFinish)
         (unreadableItems, itemsWithoutFolder) = (state.unreadableItems, state.itemsWithoutFolder)

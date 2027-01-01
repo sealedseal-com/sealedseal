@@ -7,6 +7,7 @@ struct VideoView<Info: View>: View {
     let model: VideoPlayerModel
     let isFullScreen: Bool
     let toggleFullScreen: () -> Void
+    var thumbnail = ThumbnailAction()
     @ViewBuilder let info: Info
     @Environment(\.isTouch) private var isTouch
     @Environment(\.isNarrow) private var isNarrow
@@ -30,7 +31,7 @@ struct VideoView<Info: View>: View {
             }
         }
         .overlay {
-            if isFullScreen { FullScreenControlsView(model: model, onLeave: toggleFullScreen) }
+            if isFullScreen { FullScreenControlsView(model: model, onLeave: toggleFullScreen, thumbnail: thumbnail) }
         }
         .onChange(of: hasVoiceOver || hasSwitchControl, initial: true) { model.controls.isAlwaysShown = $1 }
         // On the Mac they hide only during playback.
@@ -97,6 +98,7 @@ struct VideoView<Info: View>: View {
     @ViewBuilder private var screenButtons: some View {
         // The only way to turn the sound on again outside full screen.
         if model.isMuted { MuteButton(model: model) }
+        ThumbnailButton(action: thumbnail)
         EnterFullScreenButton(action: toggleFullScreen)
     }
 
@@ -126,6 +128,7 @@ struct VideoView<Info: View>: View {
                 VideoVolume(model: model, width: 90)
                 Spacer(minLength: 0)
                 info
+                ThumbnailButton(action: thumbnail)
                 EnterFullScreenButton(action: toggleFullScreen)
             }
         }

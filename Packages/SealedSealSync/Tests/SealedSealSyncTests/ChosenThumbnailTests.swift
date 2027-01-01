@@ -15,15 +15,20 @@ import Testing
 
     init() throws { vaults = try TestVaults() }
 
+    private struct Devices {
+        let mac, phone: Device
+        let video: FileID
+    }
+
     /// Both devices have the video with the thumbnail from the import.
-    private func makeDevices() async throws -> (mac: Device, phone: Device, video: FileID) {
+    private func makeDevices() async throws -> Devices {
         let mac = try await Device("Mac", vaults, cloud)
         let phone = try await Device("Phone", vaults, cloud)
         let video = try await mac.importFile("a.mov", chunks: 1, vaults)
         await mac.sync()
         await phone.sync()
         #expect(try await phone.vault.thumbnail(of: video.id) == Data("thumbnail".utf8))
-        return (mac, phone, video.id)
+        return Devices(mac: mac, phone: phone, video: video.id)
     }
 
     /// Returns the new thumbnail. Each shade gives another one.
@@ -57,7 +62,9 @@ import Testing
     }
 
     @Test func choiceReachesDeviceWithTheOldOne() async throws {
-        let (mac, phone, video) = try await makeDevices()
+        let devices = try await makeDevices()
+        let (mac, phone) = (devices.mac, devices.phone)
+        let video = devices.video
         let chosen = try await choose(0.2, of: video, on: mac)
         try await expect(chosen, of: video, on: [mac, phone])
         #expect(try await mac.state.replacedThumbnailVersion == 0)
@@ -68,7 +75,9 @@ import Testing
     }
 
     @Test func lastSaveOfTwoChoicesWins() async throws {
-        let (mac, phone, video) = try await makeDevices()
+        let devices = try await makeDevices()
+        let (mac, phone) = (devices.mac, devices.phone)
+        let video = devices.video
         _ = try await choose(0.2, of: video, on: mac)
         let last = try await choose(0.4, of: video, on: phone)
         await mac.sync()
@@ -77,7 +86,9 @@ import Testing
 
     /// The other device saves its choice after this one has fetched and before it saves.
     @Test func choiceSavedBetweenFetchAndSaveIsReplaced() async throws {
-        let (mac, phone, video) = try await makeDevices()
+        let devices = try await makeDevices()
+        let (mac, phone) = (devices.mac, devices.phone)
+        let video = devices.video
         _ = try await choose(0.2, of: video, on: phone)
         let last = try await choose(0.4, of: video, on: mac)
         let isFirst = Mutex(true)
@@ -97,7 +108,9 @@ import Testing
 
     /// iCloud stored the choice, but the app ended before the answer.
     @Test(arguments: [false, true]) func lostAnswerDoesNotBringAnOlderChoiceBack(isReplaced: Bool) async throws {
-        let (mac, phone, video) = try await makeDevices()
+        let devices = try await makeDevices()
+        let (mac, phone) = (devices.mac, devices.phone)
+        let video = devices.video
         await mac.close()
         let ending = try await Device("Mac", vaults, cloud, failsOnce: true)
         var expected = try await choose(0.2, of: video, on: ending)
@@ -132,7 +145,9 @@ import Testing
     }
 
     @Test func choiceWaitsForConnectionAndRestart() async throws {
-        let (mac, phone, video) = try await makeDevices()
+        let devices = try await makeDevices()
+        let (mac, phone) = (devices.mac, devices.phone)
+        let video = devices.video
         let chosen = try await choose(0.2, of: video, on: mac)
         await mac.close()
         let reopened = try await Device("Mac", vaults, cloud)
@@ -164,7 +179,9 @@ import Testing
 
     /// The locked device does not know about the deletion and sends its choice after it.
     @Test func choiceForDeletedFileLeavesNothing() async throws {
-        let (mac, phone, video) = try await makeDevices()
+        let devices = try await makeDevices()
+        let (mac, phone) = (devices.mac, devices.phone)
+        let video = devices.video
         _ = try await choose(0.2, of: video, on: mac)
         await mac.engine.attach(nil)
         try await phone.vault.moveToTrash(video)
@@ -184,21 +201,25 @@ import Testing
 
     /// One device has not seen the choice when the zone disappears, and both send what they have.
     @Test(arguments: [false, true]) func lostZoneKeepsTheChoice(oldIsFirst: Bool) async throws {
-        let (mac, phone, video) = try await makeDevices()
+        let devices = try await makeDevices()
+        let (mac, phone) = (devices.mac, devices.phone)
+        let video = devices.video
         let chosen = try await choose(0.2, of: video, on: mac)
         await mac.sync()
         await cloud.removeZone(.thumbnails)
-        let devices = oldIsFirst ? [phone, mac] : [mac, phone]
-        await devices[0].sync()
-        try await devices[0].engine.uploadAgain()
-        await devices[0].sync()
+        let order = oldIsFirst ? [phone, mac] : [mac, phone]
+        await order[0].sync()
+        try await order[0].engine.uploadAgain()
+        await order[0].sync()
         #expect(await cloud.records(in: .thumbnails).count == 1)
-        try await expect(chosen, of: video, on: devices)
+        try await expect(chosen, of: video, on: order)
     }
 
     /// Version 7 saves without looking, which can happen only right after the loss of the zone.
     @Test func overwritingByVersionSevenEndsTheSameEverywhere() async throws {
-        let (mac, phone, video) = try await makeDevices()
+        let devices = try await makeDevices()
+        let (mac, phone) = (devices.mac, devices.phone)
+        let video = devices.video
         let old = try #require(await cloud.records(in: .thumbnails)[video.hex])
         _ = try await choose(0.2, of: video, on: mac)
         await mac.sync()

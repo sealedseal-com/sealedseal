@@ -169,8 +169,12 @@ public struct ViewerView: View {
             .onReceive(NotificationCenter.default.publisher(for: .PDFViewPageChanged)) { _ in pdf.updatePage() }
         case .video(let video):
             VideoView(
-                model: video, isFullScreen: model.isFullScreen, toggleFullScreen: model.toggleFullScreen
+                model: video, isFullScreen: model.isFullScreen, toggleFullScreen: model.toggleFullScreen,
+                thumbnail: ThumbnailAction(isEnabled: model.canUseAsThumbnail) {
+                    Task { await model.useAsThumbnail() }
+                }
             ) { FileInfo(entry: model.entry) }
+            .overlay(alignment: .top) { ThumbnailNoticeView(model: model) }
         case .noPreview: NoPreviewView(entry: model.entry)
         case .text(let text):
             VStack(spacing: 0) {

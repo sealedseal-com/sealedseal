@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import SealedSealCore
 import SealedSealInMemoryVault
@@ -122,6 +123,8 @@ actor HookedVault: VaultService {
         await duringUsage?()
         return answer
     }
+    func setThumbnail(_ frame: CGImage, of id: FileID) async throws { try await vault.setThumbnail(frame, of: id) }
+
     func thumbnail(of id: FileID) async throws -> Data? {
         thumbnailCount += 1
         if let madeUpThumbnail { return madeUpThumbnail }

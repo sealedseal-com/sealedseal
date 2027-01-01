@@ -186,9 +186,7 @@ public actor SyncStore {
                 for entry in entries { try storeInInbox(entry) }
                 try setValue(page.token, of: Self.tokenKey(.catalog))
             case .thumbnails(let thumbnails):
-                for (id, sealed) in thumbnails {
-                    if try takeThumbnail(sealed, of: id) == .replaced { hasReplaced = true }
-                }
+                hasReplaced = try thumbnails.map { try takeThumbnail($1, of: $0) }.contains(.replaced)
                 try setValue(page.token, of: Self.tokenKey(.thumbnails))
             }
             return hasReplaced

@@ -93,6 +93,7 @@ final class FullScreenControls {
 struct FullScreenControlsView: View {
     let model: VideoPlayerModel
     let onLeave: () -> Void
+    var thumbnail = ThumbnailAction()
     @Environment(\.isTouch) private var isTouch
 
     private var controls: FullScreenControls { model.controls }
@@ -104,6 +105,7 @@ struct FullScreenControlsView: View {
             VStack(spacing: 8) {
                 HStack(spacing: 12) {
                     LeaveFullScreenButton(action: onLeave)
+                    ThumbnailButton(action: thumbnail) { controls.restart() }
                     Spacer(minLength: 0)
                     // The system shows its own volume only while this one is not there.
                     if controls.isShown { volume }

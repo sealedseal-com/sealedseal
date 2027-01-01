@@ -176,6 +176,8 @@ Everything is displayed from memory; no readable form is ever written to disk.
 
 **Files without a viewer:** the list, the grid and the open file show an icon of the general sort of the file (picture, video, sound, archive, document, other), which is told only by the extension. The icon is described in `docs/design/README.md`. Opening such a file reads and downloads nothing. The app never uses QuickLook or another app to show it. Paging through photos skips these files. Everything else works as for other files: modes, sync, trash, search, selecting, sharing and exporting.
 
+**Thumbnail of a video:** it is made at the import from the frame at 1 second. Use as Thumbnail in the controls of an open video, also in full screen, makes it from the frame that is shown, and a short message confirms it. It works also for a video that is not whole on the device, and not for one in the trash. The new thumbnail replaces the old one on all devices; when two devices choose at the same time, the one saved in iCloud last stays.
+
 **Damaged video:** the healthy part plays and a message says that a part of the file is damaged. The player skips the time that depends on the damaged data, up to the next key frame. A chunk that fails authentication is never used. When the index of the video is damaged, nothing can be played and only a message is shown.
 
 **Video protected against copying:** a film bought in a shop (some M4V files) can be stored and shared like any other file. The viewer says that it plays only in the app of the shop it comes from, and never that it is damaged.

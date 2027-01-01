@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import SealedSealCore
 import SealedSealInMemoryVault
@@ -121,6 +122,7 @@ actor SlowVaultService: VaultService {
     func removeFromDevice(_ id: FileID) throws -> Int { throw VaultError.locked }
     func usage() throws -> StorageUsage { throw VaultError.locked }
     func thumbnail(of id: FileID) throws -> Data? { throw VaultError.locked }
+    func setThumbnail(_ frame: CGImage, of id: FileID) throws { throw VaultError.locked }
     func createFolder(named name: String, in parent: FileID?) throws -> CatalogEntry { throw VaultError.locked }
     func rename(_ id: FileID, to name: String) throws -> CatalogEntry { throw VaultError.locked }
     func move(_ id: FileID, into parent: FileID?) throws -> CatalogEntry { throw VaultError.locked }

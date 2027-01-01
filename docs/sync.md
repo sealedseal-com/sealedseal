@@ -21,7 +21,7 @@ There are three zones. The catalog is separate so that a new device can load it 
 
 `content` is 0 while a file is being uploaded, 1 when all of it is in iCloud and 2 when the content of a deleted file was removed. A live folder has 1.
 
-Chunks and thumbnails never change after the import, so sending one again is harmless. An entry and the header change, and are saved only over the version this device knows.
+Chunks never change after the import, so sending one again is harmless. An entry, the header and the thumbnail of a video change, and are saved only over the version this device knows.
 
 ## The cycle
 
@@ -45,6 +45,29 @@ A request of the catalog is small, so it is repeated after 30 seconds without an
 After a return to the app the transfers go on at once, without waiting for the cycle, once a cycle has checked the account and the zones since they were last stopped. The answers count only under the conditions below.
 
 One device cannot know about changes another one has not sent yet. Nothing in iCloud says that they exist.
+
+### Thumbnails
+
+The user can choose another frame of a video as its thumbnail. It is sealed in the same format with a new random nonce and replaces the record in iCloud. A waiting thumbnail is one of two kinds:
+
+- **A copy**, from an import or sent again after the zone was lost. It may only fill an empty place.
+- **A choice** of the user. It may replace what is in iCloud.
+
+Each is sent as a new record first. When iCloud already has one, it returns it instead of saving ours, and the device decides. The same holds for what a fetch brings while a thumbnail waits:
+
+| iCloud has | A waiting copy | A waiting choice |
+| --- | --- | --- |
+| the same bytes | confirmed | confirmed |
+| one this device knows to be replaced, by its nonce | ours is saved over exactly that version | the same |
+| another one | it is taken and ours is dropped | ours is saved over exactly that version, unless an earlier request with ours may have been stored; then the one in iCloud is taken |
+
+What arrives while nothing waits replaces the local one. So the last save in iCloud wins, all devices end with the same thumbnail, and none sends again what was confirmed. A choice made offline or before the app ended waits in the `outbox` and is sent later, also while the vault is locked.
+
+- **Deleted files.** A device that knows that the thumbnail was changed removes it from iCloud once more when it applies the tombstone: its own save may have come after the deletion.
+- **A lost zone.** All devices send copies. A device with the chosen thumbnail saves it over the old one, whichever came first. A device that has never seen the old one cannot tell them apart; when no other device with the chosen one is left, the old one may win.
+- **Version 7** takes a changed thumbnail like any other. It saves without looking, but only after an import or the loss of the zone, and it fetches first. Only when another device saves between these two steps does the older one win, on all devices.
+
+Only the catalog is asked about every 10 seconds and has notifications. A change of a thumbnail alone comes with the next cycle, so within 15 minutes at the latest while the app runs.
 
 ### An item without its folder
 
@@ -216,6 +239,7 @@ When the account changes in the middle of an upload, a few sealed chunks and ent
 - `CatalogFirstTests`: changes of the structure during a long import and while a transfer, a thumbnail, a question or the subscription stands; the catalogs of two devices are compared whole.
 - `FinishedFilesTests`: a file is finished while others wait, also with the vault locked; the other device gets it at once; a failed chunk goes before later files; an account that is not ready; a chunk or an entry that iCloud has lost.
 - `TruthfulStatusTests`: when the vault counts as checked, the number of unsent changes, missing notifications. `WaitingForFolderTests` of `SealedSealStorage`: an item before its folder and a refused record.
+- `ChosenThumbnailTests`: a changed thumbnail on two devices: choices at the same time, a lost answer, a restart, an original that was not sent, a deletion, a lost zone and a save by version 7.
 - `CatalogWatchTests`: the questions every 10 seconds, when they stop and how they slow down.
 - `CatalogSimulation`: how many seconds a change takes to the other device during an import of 130 files with 1.8 GB. It measures and runs only with `SIMULATE=1`.
 - `ElsewhereTests`: the progress of another device, how often and about what iCloud is asked, an entry that comes late or never.

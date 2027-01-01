@@ -117,6 +117,8 @@ public struct SyncState: Sendable, Equatable {
     public var catalogVersion = 0
     /// Grows whenever thumbnails arrived, which is after the items they belong to.
     public var thumbnailVersion = 0
+    /// Grows whenever a thumbnail was replaced by one chosen on another device.
+    public var replacedThumbnailVersion = 0
     /// Grows whenever a part of a file was downloaded, so that its status and the size on this device are read again.
     public var contentVersion = 0
     /// Grows whenever content was removed from this device, by the user or to fit the limit of the cache.

@@ -230,6 +230,20 @@ import UniformTypeIdentifiers
         state.thumbnailVersion = 1
         vault.setSyncState(state)
         try await waitUntil { (try? showsSample(items)) == true }
+
+        // Another device chose another one.
+        let plain = try #require(
+            CGContext(
+                data: nil, width: 64, height: 48, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?.makeImage())
+        try await vault.setThumbnail(plain, of: file.id)
+        state.replacedThumbnailVersion = 1
+        vault.setSyncState(state)
+        try await waitUntil { (try? showsSample(items)) == false }
+        // And this one the first one again.
+        await vault.setThumbnail(try Self.thumbnail(), of: file.id)
+        browser.thumbnailsDidChange()
+        try await waitUntil { (try? showsSample(items)) == true }
         #expect(browser.revision == revision)
     }
 

@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import SealedSealCore
 import SealedSealKeychain
@@ -306,6 +307,10 @@ public actor StoredVaultService: VaultService {
     }
 
     // MARK: Changes
+
+    public func setThumbnail(_ frame: CGImage, of id: FileID) async throws {
+        try await change { try await $0.setThumbnail(frame, of: id) }
+    }
 
     public func createFolder(named name: String, in parent: FileID?) async throws -> CatalogEntry {
         try await change { try await $0.createFolder(named: name, in: parent) }

@@ -43,13 +43,14 @@ final class VideoPlayerModel {
     /// From the first start until the content is covered or closed.
     @ObservationIgnored private var usesSession = false
     @ObservationIgnored private let loader: VideoLoader
+    @ObservationIgnored private let reader: any ContentReader
     @ObservationIgnored private let onFailure: @MainActor (any Error) -> Void
     @ObservationIgnored private let layout: ChunkLayout?
     @ObservationIgnored private var subscriptions: Set<AnyCancellable> = []
     @ObservationIgnored private var itemSubscriptions: Set<AnyCancellable> = []
     @ObservationIgnored private var timeObserver: Any?
     /// Until the last of the requested seeks ends.
-    @ObservationIgnored private(set) var isSeeking = false
+    private(set) var isSeeking = false
     @ObservationIgnored private var nextSeek: Double?
     @ObservationIgnored private var playsAfterSeek = false
     @ObservationIgnored private var seekNumber = 0
@@ -89,6 +90,7 @@ final class VideoPlayerModel {
         self.isSharing = isSharing
         self.makeItem = makeItem
         self.onFailure = onFailure
+        self.reader = reader
         layout = reader.entry.layout
         let damage = DamageReport()
         loader = VideoLoader(
@@ -257,6 +259,16 @@ final class VideoPlayerModel {
         guard !isSharing() else { return }
         startedAt = player.currentTime().seconds
         player.play()
+    }
+
+    /// The player shows the frame of its time. During a seek it may still show an older one.
+    var canTakeFrame: Bool { isReady && !isSeeking }
+
+    /// The frame that is shown right now: upright, at most 512 pixels wide and high, only in memory. `nil` when it cannot
+    /// be read.
+    func shownFrame() async -> CGImage? {
+        guard canTakeFrame, !itemHasFailed else { return nil }
+        return await VideoFrame.image(at: player.currentTime(), of: reader)
     }
 
     func skip(by seconds: Double) { seek(to: time + seconds) }
