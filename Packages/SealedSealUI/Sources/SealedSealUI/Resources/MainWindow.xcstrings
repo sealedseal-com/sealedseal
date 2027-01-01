@@ -1041,6 +1041,16 @@
         }
       }
     },
+    "Photos…" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fotky…"
+          }
+        }
+      }
+    },
     "Preparing %lld of %lld" : {
       "localizations" : {
         "cs" : {

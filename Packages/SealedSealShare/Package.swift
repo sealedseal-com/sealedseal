@@ -20,6 +20,7 @@ let package = Package(
             name: "SealedSealShare",
             dependencies: [
                 "SealedSealCore", "SealedSealStorage",
+                .product(name: "SealedSealDelivery", package: "SealedSealCore"),
                 .product(name: "SealedSealKeychain", package: "SealedSealVault"),
             ],
             resources: [.process("Resources")]
@@ -28,6 +29,7 @@ let package = Package(
             name: "SealedSealShareTests",
             dependencies: [
                 "SealedSealShare", "SealedSealCore", "SealedSealStorage",
+                .product(name: "SealedSealDelivery", package: "SealedSealCore"),
                 .product(name: "SealedSealKeychain", package: "SealedSealVault"),
             ]
         ),

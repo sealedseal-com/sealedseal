@@ -145,16 +145,17 @@ struct HeaderView: View {
     }
 }
 
-/// What the user is going to pick. On iPhone and iPad the system offers either files or folders, not both. The panel of
+/// What the user is going to pick. On iPhone and iPad the system offers photos, files and folders separately. The panel of
 /// the Mac takes them together, so the choice means nothing there.
 enum ImportChoice {
-    case files, folder
+    case photos, files, folder
 }
 
 struct ImportButtons: View {
     let onImport: (ImportChoice) -> Void
 
     var body: some View {
+        Button(.mainWindow("Photos…"), systemImage: "photo.on.rectangle") { onImport(.photos) }
         Button(.mainWindow("Files…"), systemImage: "doc") { onImport(.files) }
         Button(.mainWindow("Folder…"), systemImage: "folder") { onImport(.folder) }
     }
