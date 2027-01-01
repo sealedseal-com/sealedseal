@@ -24,6 +24,7 @@ export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 
 - `make test` – tests of all packages; one package: `make test TEST_PACKAGES=Packages/<Package>`.
 - Run tests only through `make test` or `scripts/safetest.sh`: they give each run its own `TMPDIR` and remove it also after a crash or a kill; tests create files only in `FileManager.default.testDirectory`, which takes it from there, and keep settings only in `MemoryDefaults`.
+- `make test` runs at most four tests of a package at once (`TEST_WIDTH`), because most of them need the main actor. The time limit of a test starts only when it gets its turn, but the time in the line "passed after" also contains the waiting before it; for the real time of one test run it alone: `scripts/safetest.sh swift test --build-system swiftbuild --package-path Packages/<Package> --filter <test>`.
 - `make lint` – SwiftLint and swift-format; `make format` fixes the formatting.
 - `make build-macos` – generates `SealedSeal.xcodeproj` from `project.yml` with XcodeGen and builds the Mac app, unsigned. To sign, copy `Config/Local.xcconfig.example` to `Config/Local.xcconfig`. `make generate` only generates the project; it is never committed.
 - `make build-ios` – builds the iPhone and iPad app for the simulator SDK, unsigned. It does not start a simulator.

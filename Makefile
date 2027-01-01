@@ -6,6 +6,9 @@ TEST_PACKAGES ?= $(patsubst %/Package.swift,%,$(sort $(wildcard Packages/*/Packa
 # Folders with Swift code that exist (Apps and Spikes come later).
 SWIFT_DIRS := $(wildcard Apps Packages Spikes)
 JOBS ?= 4
+# Tests that run at once, in each package. Without a limit all of them start together and wait for the main actor, and the
+# time limit of a test counts that waiting. A test that waits for its turn here has not started its time limit yet.
+TEST_WIDTH ?= 4
 CONFIGURATION ?= Debug
 PROJECT := SealedSeal.xcodeproj
 
@@ -13,7 +16,7 @@ PROJECT := SealedSeal.xcodeproj
 
 # The build system is given because the default one of Xcode 26 does not compile asset catalogs, so pictures are missing.
 test:
-	@set -e; for p in $(TEST_PACKAGES); do \
+	@set -e; export SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH=$(TEST_WIDTH); for p in $(TEST_PACKAGES); do \
 		echo "== $$p"; scripts/safetest.sh swift test --build-system swiftbuild --package-path $$p -j $(JOBS); \
 	done
 
