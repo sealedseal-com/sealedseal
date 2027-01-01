@@ -13,8 +13,9 @@ enum ItemAction: Hashable {
 extension VaultBrowser {
     /// Everything the menu of the items offers. Sharing also when it is disabled, see `ItemMenu`.
     /// - Parameter isInTrash: Whether the items are there. The sidebar has folders of the vault also while it is open.
-    func itemActions(for entries: [CatalogEntry], canShareOut: Bool, isInTrash: Bool, isTouch: Bool) -> Set<ItemAction>
-    {
+    func itemActions(
+        for entries: [CatalogEntry], canShareOut: Bool, isInTrash: Bool, isTouch: Bool
+    ) -> Set<ItemAction> {
         guard let first = entries.first else { return [] }
         if isInTrash { return [.restore, .deletePermanently] }
         var actions: Set<ItemAction> = [.move, .moveToTrash]
