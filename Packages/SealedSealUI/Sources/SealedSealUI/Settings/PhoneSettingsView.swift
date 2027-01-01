@@ -41,6 +41,7 @@ struct PhoneSettingsView: View {
                     }
                     SyncSection(sync: model.sync)
                     languageSection
+                    AboutSection(info: AboutInfo(value: Bundle.main.object(forInfoDictionaryKey:)))
                 }
                 .task(id: model.syncSettingsID) { await model.sync.refresh() }
                 .frame(maxWidth: 440, alignment: .leading)

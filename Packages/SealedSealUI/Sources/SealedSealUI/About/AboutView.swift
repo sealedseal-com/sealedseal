@@ -1,8 +1,15 @@
-#if os(macOS)
 import SwiftUI
 
-/// What the About window says about the app. The version is one whole number, so the build number is left out.
+/// What the app says about itself, in the About window of the Mac and in the settings of iPhone and iPad.
+/// The version is one whole number, so the build number is left out.
 struct AboutInfo: Equatable {
+    static let websiteName = "sealedseal.com"
+    /// Without parameters, so that it says nothing about the device, the version or the vault.
+    static let website: URL = {
+        guard let url = URL(string: "https://\(websiteName)") else { preconditionFailure("A constant address") }
+        return url
+    }()
+
     let name: String
     let version: String
     let copyright: String
@@ -24,6 +31,7 @@ struct AboutInfo: Equatable {
     var versionText: LocalizedStringResource { .about("Version \(version)") }
 }
 
+#if os(macOS)
 struct AboutView: View {
     let info: AboutInfo
     let onClose: () -> Void
