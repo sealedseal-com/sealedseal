@@ -67,10 +67,16 @@ struct MainWindowRenderings {
             failures: [
                 ImportFailure(fileName: "Aplikace.app", error: .notARegularFile),
                 ImportFailure(fileName: "video.mov", error: .diskFull),
+            ],
+            folders: [
+                ImportedFolder(
+                    original: ImportedOriginal(url: URL(filePath: "/Dovolená")),
+                    tree: ImportNode(url: URL(filePath: "/Dovolená"), path: "Dovolená", content: .folder([])),
+                    state: .incomplete)
             ])
         try await OffscreenRenderer.render(
             ImportOutcomeView(model: browser, outcome: outcome), named: "main-4-import",
-            size: CGSize(width: 480, height: 400))
+            size: CGSize(width: 480, height: 500))
     }
 
     @Test func emptyStates() async throws {

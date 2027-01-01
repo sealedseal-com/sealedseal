@@ -74,6 +74,7 @@ import Testing
 
     @Test func emptyFolderIsCreated() async throws {
         let browser = try await makeBrowser()
+        browser.offersTrash = false
         await browser.importFolders([try makeFolder("Empty", [])], into: nil)
         #expect(try await tree() == ["Empty/"])
         #expect(browser.items.map(\.name) == ["Empty"] && browser.importOutcome == nil)
@@ -158,7 +159,9 @@ import Testing
         try Data("made up".utf8).write(to: file)
         browser.listFolder = { @MainActor url in
             // Joins the import that is running.
-            if url.lastPathComponent == "Trip" { await browser.importFiles([file], into: nil) }
+            if url.lastPathComponent == "Trip", browser.importProgress?.finishedFiles == 0 {
+                await browser.importFiles([file], into: nil)
+            }
             return try await OutsideFolder.list(url)
         }
         await browser.importFolders([try makeFolder("Trip", ["1.txt", "2.txt", "Day/3.txt"])], into: nil)
