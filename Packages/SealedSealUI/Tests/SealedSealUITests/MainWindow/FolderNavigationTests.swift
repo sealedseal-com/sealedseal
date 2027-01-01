@@ -103,9 +103,9 @@ import Testing
                 size: CGSize(width: 232, height: 500))
             defer { window.close() }
             let row = try #require(Self.element("Documents", in: window))
-            #expect(row.isAccessibilitySelected() == isSelected)
-            #expect((row.accessibilityValue() as? String ?? "").isEmpty)
-            #expect(row.accessibilityFrame().height >= (isTouch ? 44 : 32))
+            #expect(row.isSelected == isSelected)
+            #expect((row.value as? String ?? "").isEmpty)
+            #expect(try #require(row.frame).height >= (isTouch ? 44 : 32))
             #expect(Self.element("Photos", in: window) != nil)
             #expect(Self.element("Contracts", in: window) == nil)
         }
@@ -140,7 +140,7 @@ import Testing
             let window = header(of: browser, isTouch: isTouch, size: CGSize(width: 1000, height: 90))
             defer { window.close() }
             #expect(Self.element("Folders Above", in: window) == nil)
-            #expect(try #require(Self.element(name, in: window)).accessibilityPerformPress())
+            #expect(try #require(Self.element(name, in: window)).press())
             try await wait(for: "the folder \(name)") { browser.location == .folder(fixture.chain[index]) }
         }
     }
@@ -154,10 +154,11 @@ import Testing
             defer { window.close() }
             let parent = try #require(Self.element(names[names.count - 2], in: window))
             let menu = try #require(Self.element("Folders Above", in: window))
-            #expect(menu.accessibilityFrame().maxX <= parent.accessibilityFrame().minX)
-            #expect(parent.accessibilityFrame().width > 30)
+            let (menuFrame, parentFrame) = (try #require(menu.frame), try #require(parent.frame))
+            #expect(menuFrame.maxX <= parentFrame.minX)
+            #expect(parentFrame.width > 30)
             #expect(Self.element("Documents", in: window) == nil)
-            #expect(parent.accessibilityPerformPress())
+            #expect(parent.press())
             try await wait(for: "the parent") { browser.location == .folder(fixture.chain[names.count - 2]) }
         }
     }
@@ -182,7 +183,7 @@ import Testing
                     let drag = isTouch ? nil : try #require(browser.startDrag(of: [file]))
                     let window = header(of: browser, isTouch: isTouch, size: size)
                     defer { window.close() }
-                    let place = try #require(Self.element(name, in: window)).accessibilityFrame()
+                    let place = try #require(Self.element(name, in: window)?.frame)
                     let point = CGPoint(x: place.midX, y: place.minY + place.height * edge)
                     let info = Drop(
                         of: isTouch ? try JSONEncoder().encode([file.id]) : Data(),
@@ -225,13 +226,15 @@ import Testing
             defer { window.close() }
             // The header learns its width only after the first layout.
             try await wait(for: "the room for the path") {
-                Self.element("Import", in: window).map {
-                    window.convertFromScreen($0.accessibilityFrame()).maxX <= width - HeaderView.edge + 1
+                Self.element("Import", in: window)?.frame.map {
+                    window.convertFromScreen($0).maxX <= width - HeaderView.edge + 1
                 } ?? false
             }
-            let (menu, parent) = (Self.element("Folders Above", in: window), Self.element("Signed", in: window))
-            #expect(try #require(menu).accessibilityFrame().width >= 40)
-            #expect(try #require(parent).accessibilityFrame().width >= 30, "\(size)")
+            let (menu, parent) = (
+                Self.element("Folders Above", in: window)?.frame, Self.element("Signed", in: window)?.frame
+            )
+            #expect(try #require(menu).width >= 40)
+            #expect(try #require(parent).width >= 30, "\(size)")
             #expect((Self.element("New Folder", in: window) == nil) == (width < 500))
         }
     }
@@ -250,7 +253,7 @@ import Testing
             let windows = views.map { window(with: $0, size: CGSize(width: width, height: heights[0].height)) }
             defer { for window in windows { window.close() } }
             func frame(_ label: String, in window: NSWindow) -> CGRect? {
-                Self.element(label, in: window).map { window.convertFromScreen($0.accessibilityFrame()) }
+                Self.element(label, in: window)?.frame.map { window.convertFromScreen($0) }
             }
             let name = try #require(names.last)
             #expect(try #require(frame(name, in: windows[0])) == frame(name, in: windows[1]))
@@ -280,7 +283,7 @@ import Testing
             let window = window(
                 with: VStack { FolderPathMenu(model: browser, folders: path) }, size: CGSize(width: 300, height: 400))
             defer { window.close() }
-            #expect(try #require(Self.element(folder.entry.name, in: window)).accessibilityPerformPress())
+            #expect(try #require(Self.element(folder.entry.name, in: window)).press())
             try await wait(for: "the folder from the menu") { browser.location == .folder(folder.id) }
         }
     }
@@ -304,7 +307,7 @@ import Testing
 
     /// The choice as the switch in the header shows it.
     private func isGrid(in window: NSWindow) throws -> Bool {
-        let parts = try ["List", "Grid"].map { try #require(Self.element($0, in: window)).isAccessibilitySelected() }
+        let parts = try ["List", "Grid"].map { try #require(Self.element($0, in: window)?.isSelected) }
         try #require(parts[0] != parts[1])
         return parts[1]
     }
@@ -319,7 +322,7 @@ import Testing
         let first = show(model)
         defer { first.close() }
         #expect(try !isGrid(in: first))
-        #expect(try #require(Self.element("Grid", in: first)).accessibilityPerformPress())
+        #expect(try #require(Self.element("Grid", in: first)).press())
         try await wait(for: "the grid") { (try? isGrid(in: first)) == true }
         let second = show(model)
         defer { second.close() }
@@ -365,25 +368,70 @@ import Testing
     // MARK: Accessibility and drops
 
     /// The element with the label, as VoiceOver finds it.
-    private static func element(_ label: String, in window: NSWindow) -> (any NSAccessibilityProtocol)? {
-        func find(in object: Any) -> (any NSAccessibilityProtocol)? {
-            guard let object = object as? NSObject,
-                object.responds(to: #selector(NSAccessibilityProtocol.accessibilityChildren))
-            else { return nil }
-            // The elements of SwiftUI have the methods of the protocol without declaring it.
-            let element = unsafeBitCast(object, to: (any NSAccessibilityProtocol).self)
-            // `accessibilityLabel()` and the title of a menu may give an attributed string, which is not a `String`.
-            let names = ["accessibilityLabel", "accessibilityTitle"].map { object.value(forKey: $0) }
-            if names.contains(where: { ($0 as? NSAttributedString)?.string ?? $0 as? String == label }) {
-                return element
-            }
-            for child in element.accessibilityChildren() ?? [] {
+    private static func element(_ label: String, in window: NSWindow) -> Element? {
+        func find(in object: Any) -> Element? {
+            guard let element = Element(object) else { return nil }
+            if element.names.contains(label) { return element }
+            for child in element.children {
                 if let found = find(in: child) { return found }
             }
             return nil
         }
         window.contentView?.layoutSubtreeIfNeeded()
         return window.contentView.flatMap(find)
+    }
+}
+
+/// One element of the accessibility tree. Those of SwiftUI have methods of `NSAccessibilityProtocol` without declaring
+/// it, and which ones depends on the element and the system. Calling a missing one would end the whole test process, so
+/// each is asked for first.
+@MainActor private struct Element {
+    private let object: NSObject
+
+    init?(_ object: Any) {
+        guard let object = object as? NSObject else { return nil }
+        self.object = object
+    }
+
+    private func ask<Value>(_ selector: Selector, _ value: (any NSAccessibilityProtocol) -> Value) -> Value? {
+        guard object.responds(to: selector) else { return nil }
+        return value(unsafeBitCast(object, to: (any NSAccessibilityProtocol).self))
+    }
+
+    /// The label and the title, which a menu has instead. Either may be an attributed string, so they are not read as a
+    /// `String`.
+    var names: [String] {
+        let getters = [
+            #selector(NSAccessibilityProtocol.accessibilityLabel),
+            #selector(NSAccessibilityProtocol.accessibilityTitle),
+        ]
+        return getters.compactMap { getter in
+            guard object.responds(to: getter) else { return nil }
+            let name = object.perform(getter)?.takeUnretainedValue()
+            return (name as? NSAttributedString)?.string ?? name as? String
+        }
+    }
+
+    var children: [Any] {
+        ask(#selector(NSAccessibilityProtocol.accessibilityChildren)) { $0.accessibilityChildren() ?? [] } ?? []
+    }
+
+    var value: Any? {
+        ask(#selector(NSAccessibilityProtocol.accessibilityValue)) { $0.accessibilityValue() } ?? nil
+    }
+
+    /// `nil` when the element does not tell, as also below.
+    var isSelected: Bool? {
+        ask(#selector(NSAccessibilityProtocol.isAccessibilitySelected)) { $0.isAccessibilitySelected() }
+    }
+
+    var frame: CGRect? {
+        ask(Selector(("accessibilityFrame"))) { $0.accessibilityFrame() }
+    }
+
+    /// Returns whether the element took it.
+    func press() -> Bool {
+        ask(#selector(NSAccessibilityProtocol.accessibilityPerformPress)) { $0.accessibilityPerformPress() } ?? false
     }
 }
 
