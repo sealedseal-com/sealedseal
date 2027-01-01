@@ -407,7 +407,7 @@ public actor InMemoryVaultService: VaultService {
 
     private func localChunkCount(of id: FileID) -> Int {
         switch states[id] {
-        case .onDevice, .onlyOnThisDevice, .waitingForUpload, .waitingForWiFi, .uploading, nil:
+        case .onDevice, .onlyOnThisDevice, .waitingForUpload, .waitingForWiFi, .finishing, .uploading, nil:
             entries[id]?.layout?.chunkCount ?? 0
         case .partial, .downloading, .missing: localChunks[id] ?? 0
         case .inCloudOnly, .notUploadedYet, .uploadingElsewhere: 0
@@ -559,7 +559,7 @@ extension InMemoryVaultService {
             case .onDevice, .partial, .downloading: states[file] = .inCloudOnly
             case .inCloudOnly, .notUploadedYet, .uploadingElsewhere: break
             case .missing where localChunkCount(of: file) == 0: break
-            case .missing, .uploading, .waitingForUpload, .waitingForWiFi, .onlyOnThisDevice:
+            case .missing, .uploading, .waitingForUpload, .waitingForWiFi, .finishing, .onlyOnThisDevice:
                 guard isFolder else { throw VaultError.notInCloudYet(files: 1) }
                 if !isInTrash(file) { stayingCount += 1 }
             }

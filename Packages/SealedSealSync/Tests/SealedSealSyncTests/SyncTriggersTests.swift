@@ -12,7 +12,7 @@ import Testing
     var isAccepted = true
     private(set) var shown: [TransferProgress] = []
     /// Of the tasks that ended.
-    private(set) var results: [Bool] = []
+    private(set) var results: [TransferResult] = []
     private(set) var starts = 0
     private(set) var expire: @MainActor () -> Void = {}
     var onFinish: () -> Void = {}
@@ -27,8 +27,8 @@ import Testing
 
     func show(_ progress: TransferProgress) { shown.append(progress) }
 
-    func finish(isComplete: Bool) {
-        results.append(isComplete)
+    func finish(_ result: TransferResult) {
+        results.append(result)
         onFinish()
     }
 }
@@ -37,6 +37,9 @@ import Testing
 private actor FakeTarget: SyncTarget {
     func setVisible(_ isVisible: Bool) {}
     func sendChanges() {}
+    private(set) var isHandedOver = false
+    func setHandedOver() { isHandedOver = true }
+    func isAllHandedOver() -> Bool { isHandedOver }
 
     enum Call { case synchronize, networkReturned, pause, resume }
 
@@ -223,7 +226,7 @@ private actor FakeTarget: SyncTarget {
         task.expire()
         for await _ in finished.stream { break }
         await mac.engine.waitUntilIdle()
-        #expect(task.results == [false])
+        #expect(task.results == [.incomplete])
         #expect(await cloud.records(in: .chunks).isEmpty)
         #expect(try await mac.store.nextUpload()?.chunks.count == 20)
 
@@ -348,14 +351,14 @@ private actor FakeTarget: SyncTarget {
         #expect(task.results.isEmpty)
         state.progress = [:]
         transfer.take(state)
-        #expect(task.results == [true])
+        #expect(task.results == [.complete])
 
         // Nothing can be sent into a full storage.
         state = largeState(requests: 2)
         transfer.take(state)
         state.pause = .storageFull
         transfer.take(state)
-        #expect(task.results == [true, false])
+        #expect(task.results == [.complete, .incomplete])
     }
 
     /// The user is back in the app, so the transfer goes on without the task.
@@ -367,8 +370,56 @@ private actor FakeTarget: SyncTarget {
         task.onFinish = { finished.continuation.yield() }
         task.expire()
         for await _ in finished.stream { break }
-        #expect(task.results == [false])
+        #expect(task.results == [.incomplete])
         #expect(await target.calls.isEmpty)
+    }
+
+    /// The system ends a task without progress by force, which looks like a failure. What it goes on with is none.
+    @Test(arguments: [false, true]) @MainActor func standingTaskIsLeftToSystem(_ isHandedOver: Bool) async {
+        let (task, target) = (FakeTransferTask(), FakeTarget())
+        if isHandedOver { await target.setHandedOver() }
+        let ticks = AsyncStream<Void>.makeStream()
+        let asked = AsyncStream<Void>.makeStream()
+        let transfer = BackgroundTransfer(
+            target: target, task: task,
+            sleep: { _ in
+                asked.continuation.yield()
+                for await _ in ticks.stream { return }
+                throw CancellationError()
+            }, isActive: { false })
+        var state = largeState()
+        transfer.take(state)
+        var questions = asked.stream.makeAsyncIterator()
+        await questions.next()
+        // A finished file is progress too, so the time starts again.
+        for count in 0..<7 {
+            if count == 3 {
+                state.finishedFiles = 1
+                transfer.take(state)
+            }
+            #expect(task.results.isEmpty)
+            ticks.continuation.yield()
+            if count < 6 || !isHandedOver { await questions.next() }
+        }
+        #expect(task.shown.last?.units.done == 1)
+        if isHandedOver {
+            while task.results.isEmpty { await Task.yield() }
+            #expect(task.results == [.handedOver])
+        } else {
+            #expect(task.results.isEmpty)
+            task.expire()
+            while task.results.isEmpty { await Task.yield() }
+            #expect(task.results == [.incomplete])
+        }
+    }
+
+    @Test @MainActor func unitsAreFullOnlyAtTheEnd() {
+        var progress = TransferProgress(rest: 10)
+        #expect(progress.units == (0, 10))
+        progress.update(rest: 0)
+        #expect(progress.units == (10, 11))
+        progress.finish(2)
+        #expect(progress.units == (12, 13))
     }
 
     /// The states of a real upload are the only thing the task gets, and it takes only bytes from them.

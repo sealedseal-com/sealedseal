@@ -353,7 +353,7 @@ import Testing
         await device.close()
     }
 
-    @Test @MainActor func taskDoesNotRunForWaitingFiles() throws {
+    @Test @MainActor func taskDoesNotRunForWaitingFiles() async throws {
         let id = try #require(FileID(hex: String(repeating: "ab", count: 16)))
         let task = FakeTransferTask()
         let transfer = BackgroundTransfer(target: NoTarget(), task: task, isActive: { true })
@@ -369,14 +369,15 @@ import Testing
         (state.waitingBytes, state.phase) = (2_000_000_000, .idle)
         transfer.take(state)
         #expect(task.shown.map(\.total) == [60_000_000, 60_000_000] && task.shown.last?.done == 60_000_000)
-        #expect(task.results == [true])
+        #expect(task.results == [.complete])
 
         // Wi-Fi is lost during the upload.
         (state.transferRequests, state.wifiBytes, state.waitingForWiFi) = (3, 0, [])
         transfer.take(state)
         (state.wifiBytes, state.waitingForWiFi) = (2_000_000_000, [id])
         transfer.take(state)
-        #expect(task.shown.last?.done == 0 && task.results == [true, false])
+        while task.results.count < 2 { await Task.yield() }
+        #expect(task.shown.last?.done == 0 && task.results == [.complete, .incomplete])
     }
 
     // MARK: The network
@@ -397,6 +398,7 @@ import Testing
 private actor NoTarget: SyncTarget {
     func setVisible(_ isVisible: Bool) {}
     func sendChanges() {}
+    func isAllHandedOver() -> Bool { false }
 
     func synchronize() {}
     func networkReturned() {}

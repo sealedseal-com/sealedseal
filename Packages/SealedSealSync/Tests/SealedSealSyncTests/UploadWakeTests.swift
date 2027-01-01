@@ -26,6 +26,7 @@ private final class WakeGate: Sendable {
 private actor RecordingTarget: SyncTarget {
     func setVisible(_ isVisible: Bool) {}
     func sendChanges() {}
+    func isAllHandedOver() -> Bool { false }
 
     private(set) var calls: [String] = []
 

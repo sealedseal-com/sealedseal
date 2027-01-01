@@ -60,6 +60,8 @@ public struct SyncState: Sendable, Equatable {
     public internal(set) var isHandedOver = false
     /// All chunks of a file are confirmed, but its entry is not, and this process knows which one it is.
     public internal(set) var hasFilesToFinish = false
+    /// How many files this process has uploaded whole.
+    public internal(set) var finishedFiles = 0
     /// Files being uploaded, in percent. It never falls and stays under 100 until iCloud confirms the whole file, which
     /// then leaves the list.
     public internal(set) var progress: [FileID: Int] = [:]

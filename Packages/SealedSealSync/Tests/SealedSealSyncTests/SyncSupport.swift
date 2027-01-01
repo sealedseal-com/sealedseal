@@ -208,6 +208,7 @@ struct Device: Sendable {
             var expected = SyncState()
             let state = try await state
             (expected.thumbnailVersion, expected.contentVersion) = (state.thumbnailVersion, state.contentVersion)
+            expected.finishedFiles = state.finishedFiles
             return state == expected
         }
     }

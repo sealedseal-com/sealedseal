@@ -23,6 +23,9 @@ public protocol SyncTarget: Sendable {
     /// To be called at each return to the app. The transfers go on at once, without waiting for a cycle.
     func resumeTransfers() async
 
+    /// Whether the system goes on with everything that waits to be uploaded, also without the app.
+    func isAllHandedOver() async throws -> Bool
+
     /// Waits until no cycle and no transfer runs.
     func waitUntilIdle() async
 }

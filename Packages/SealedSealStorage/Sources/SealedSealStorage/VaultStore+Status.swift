@@ -11,6 +11,8 @@ public enum ItemState: Sendable, Equatable {
     case waitingForUpload
     /// As `waitingForUpload`, but there is only cellular data now, over which it may not be sent.
     case waitingForWiFi
+    /// iCloud has all chunks and the last confirmation is still missing.
+    case finishing
     /// As `waitingForUpload` in a vault that does not synchronize.
     case onlyOnThisDevice
     /// Another device has yet to upload it.
@@ -36,7 +38,7 @@ public struct ItemStatus: Sendable, Equatable {
 
     public var isWaitingForUpload: Bool {
         switch state {
-        case .uploading, .waitingForUpload, .waitingForWiFi, .onlyOnThisDevice: true
+        case .uploading, .waitingForUpload, .waitingForWiFi, .finishing, .onlyOnThisDevice: true
         default: false
         }
     }
@@ -81,7 +83,9 @@ private struct RunningTransfer {
 private struct StatusSummary {
     let isFolder: Bool
     private var (isMissing, isUploading, isWaiting, isNotUploaded, isDownloading) = (false, false, false, false, false)
-    private var isWaitingForWiFi = false
+    private var (isWaitingForWiFi, isFinishing) = (false, false)
+    /// One of the finishing files is still among the transfers.
+    private var isFinishingNow = false
     private var (uploads, downloads) = (TransferSum(), TransferSum())
     private var (uploadsMove, downloadsMove) = (false, false)
     private var (isElsewhere, elsewhereMoves) = (false, false)
@@ -110,7 +114,10 @@ private struct StatusSummary {
             // What is not here is in iCloud. The percentage of a single file is only of what this device has.
             let onlyInCloud = isFolder ? layout.sealedSize - content.bytes : 0
             uploads.add(onlyInCloud + content.confirmedBytes, running: transfer.running, of: layout)
-            if transfer.isForWiFi {
+            if content.bytes > 0, content.confirmedBytes == content.bytes {
+                isFinishing = true
+                if transfer.running != nil { isFinishingNow = true }
+            } else if transfer.isForWiFi {
                 isWaitingForWiFi = true
             } else if transfer.running == nil {
                 isWaiting = true
@@ -147,9 +154,11 @@ private struct StatusSummary {
 
     func state(isSynchronized: Bool) -> ItemState {
         if isMissing { return .missing }
-        if isUploading { return .uploading(percent: uploads.percent) }
+        // The next file of a folder begins in a moment.
+        if isUploading || (isFinishingNow && isWaiting) { return .uploading(percent: uploads.percent) }
         if isWaiting { return isSynchronized ? .waitingForUpload : .onlyOnThisDevice }
         if isWaitingForWiFi { return .waitingForWiFi }
+        if isFinishing { return isSynchronized || isFinishingNow ? .finishing : .onlyOnThisDevice }
         if isNotUploaded {
             return isElsewhere ? .uploadingElsewhere(percent: max(elsewhere.percent, 1)) : .notUploadedYet
         }

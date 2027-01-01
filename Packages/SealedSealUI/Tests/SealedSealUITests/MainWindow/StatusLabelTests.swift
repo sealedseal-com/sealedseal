@@ -35,6 +35,9 @@ import Testing
             status: ItemStatus(state: .waitingForWiFi), english: "Waiting for Wi-Fi", czech: "Čeká na Wi-Fi",
             icon: "wifi"),
         Row(
+            status: ItemStatus(state: .finishing), english: "Finishing", czech: "Dokončuje se",
+            icon: "checkmark.icloud"),
+        Row(
             status: ItemStatus(state: .notUploadedYet), english: "Not uploaded yet from another device",
             czech: "Ještě nenahráno z jiného zařízení", icon: "hourglass"),
         Row(

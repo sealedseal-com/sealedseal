@@ -509,6 +509,7 @@ extension SyncEngine {
         let completed = contents.filter { confirmed[$0.key] != nil }.map(\.value)
         guard !completed.isEmpty else { return }
         publisher.end(completed)
+        publisher.update { $0.finishedFiles += completed.count }
         try await checkNotSuspended()
         // Only bookkeeping, which is done again at the next opportunity.
         try? await vault?.enforceCacheLimit()

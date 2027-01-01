@@ -20,7 +20,9 @@ extension SyncEngine {
         if sends || uploads == nil { maySend = sends }
         needsUploads = true
         uploadSignal?.yield()
-        if uploads == nil { (hasFailedChunk, uploads) = (false, Task { await SyncLane.run(nil) { await runUploads() } }) }
+        if uploads == nil {
+            (hasFailedChunk, uploads) = (false, Task { await SyncLane.run(nil) { await runUploads() } })
+        }
     }
 
     func cancelUploads() {
@@ -57,6 +59,8 @@ extension SyncEngine {
         try await withThrowingTaskGroup(of: Void.self) { group in
             var running = 0
             while true {
+                // What was asked for after the cancellation is for the next uploads.
+                try Task.checkCancellation()
                 if needsUploads {
                     // From the first file again, so that a chunk that failed goes before new files.
                     needsUploads = false

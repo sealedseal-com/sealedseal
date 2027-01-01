@@ -74,14 +74,14 @@ import Testing
         let running = try await device.importFile("a.jpg", into: folder)
         #expect(try await state([running: 0]) == .uploading(percent: 0))
         try await confirm(0..<5, of: running)
-        #expect(try await state([running: 0]) == .uploading(percent: 99))
+        #expect(try await state([running: 0]) == .finishing)
     }
 
     @Test func fileWaitingOnAnotherDeviceIsNotUploaded() async throws {
         _ = try await device.receiveFile(content: 0, into: folder)
         let running = try await device.importFile("a.jpg", into: folder)
         try await confirm(0..<5, of: running)
-        #expect(try await state([running: 0]) == .uploading(percent: 50))
+        #expect(try await state([running: 0]) == .finishing)
         try await device.store.markUploaded(running)
         #expect(try await state() == .notUploadedYet)
     }

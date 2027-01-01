@@ -453,6 +453,7 @@ import Testing
         var subtitle = UploadTaskText.subtitle(done: 120_000_000, total: 3_200_000_000)
         subtitle.locale = Locale(identifier: "en_US")
         #expect(String(localized: subtitle) == "120 MB of 3.2 GB")
+        #expect(String(localized: UploadTaskText.handedOver) == "The rest is uploaded in the background")
     }
 }
 

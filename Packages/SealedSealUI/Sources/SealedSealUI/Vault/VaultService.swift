@@ -239,6 +239,8 @@ public enum ItemState: Sendable, Equatable {
     case waitingForUpload
     /// There is only cellular data, and the file is too large for it.
     case waitingForWiFi
+    /// Everything is sent, only the last confirmation of iCloud is missing.
+    case finishing
     /// The vault does not synchronize.
     case onlyOnThisDevice
     /// Another device has yet to upload it.

@@ -10,14 +10,17 @@ public final class PhoneTransferTask: TransferTask {
 
     private let title: String
     private let subtitle: (TransferProgress) -> String
+    private let handedOver: String
     private var isRegistered = false
     /// `nil` until the system starts it.
     private var running: BGContinuedProcessingTask?
     private var progress: TransferProgress?
     private var onExpiration: @MainActor () -> Void = {}
 
-    public init(title: String, subtitle: @escaping (TransferProgress) -> String) {
+    /// `handedOver` is the last text when the system goes on without the app.
+    public init(title: String, handedOver: String, subtitle: @escaping (TransferProgress) -> String) {
         self.title = title
+        self.handedOver = handedOver
         self.subtitle = subtitle
     }
 
@@ -59,15 +62,16 @@ public final class PhoneTransferTask: TransferTask {
     public func show(_ progress: TransferProgress) {
         self.progress = progress
         guard let running else { return }
-        running.progress.totalUnitCount = progress.total
-        running.progress.completedUnitCount = progress.done
+        running.progress.totalUnitCount = progress.units.total
+        running.progress.completedUnitCount = progress.units.done
         let text = subtitle(progress)
         if text != running.subtitle { running.updateTitle(title, subtitle: text) }
     }
 
-    public func finish(isComplete: Bool) {
+    public func finish(_ result: TransferResult) {
         progress = nil
-        running?.setTaskCompleted(success: isComplete)
+        if result == .handedOver { running?.updateTitle(title, subtitle: handedOver) }
+        running?.setTaskCompleted(success: result != .incomplete)
         running = nil
     }
 }
