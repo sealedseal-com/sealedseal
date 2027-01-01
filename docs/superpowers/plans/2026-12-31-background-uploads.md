@@ -79,7 +79,7 @@ Rules:
 
 ## The catalog next to handed-over chunks (#253)
 
-The app hands over up to 64 operations at once. The documentation of CloudKit does not say whether the system sends other requests of the app before them, next to them or after them. If it kept them in one line, changes of the structure would wait for content, whatever the app does. A simulation with such a line gives a median of 17 s and a maximum of 42 s instead of 8 and 17 s.
+The app hands over up to 64 operations at once. The documentation of CloudKit does not say whether the system sends other requests of the app before them, next to them or after them. If it kept them in one line, changes of the structure would wait for content, whatever the app does. A simulation with such a line gives a median of about 15 s and a maximum of about 40 s, without it about 8 and 17 s.
 
 **Only a device can tell.** The measurement is in `docs/sync-manual-test.md`, "The structure during a large upload". It compares an iPhone, which hands chunks over, with a Mac, which sends them itself. The number of handed-over operations stays until it shows that the catalog waits for them, because fewer operations mean less sent without the app.
 
