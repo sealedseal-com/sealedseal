@@ -7,14 +7,16 @@ extension VaultStore {
         try storedEntry(id).entry
     }
 
-    /// The thumbnail of a file as JPEG, also when its content is not on this device or it is in the trash.
+    /// The thumbnail of a file or the picture of a folder as JPEG, also when the content is not on this device or the item
+    /// is in the trash.
     ///
-    /// `nil` when there is none or it cannot be opened, because the catalog must stay browsable.
+    /// `nil` when there is none, it was removed or it cannot be opened, because the catalog must stay browsable.
     public func thumbnail(of id: FileID) throws -> Data? {
         let cipher = ThumbnailCipher(vaultKey: try vaultKey())
         let rows = try openDatabase().rows("SELECT sealed FROM thumbnails WHERE file_id = ?", [.text(id.hex)])
         guard case .blob(let sealed)? = rows.first?.first else { return nil }
-        return try? cipher.open(sealed, for: id)
+        guard let image = try? cipher.open(sealed, for: id), !image.isEmpty else { return nil }
+        return image
     }
 
     /// Sorted by name, `nil` for the root. Without items in the trash; a folder in the trash is empty.

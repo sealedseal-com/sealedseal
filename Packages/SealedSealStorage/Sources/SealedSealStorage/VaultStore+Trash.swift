@@ -416,6 +416,9 @@ extension VaultStore {
     /// To be called in a transaction. Returns whether there may be files to remove after it.
     static func finishDeletion(_ tombstone: CatalogEntry, isOwn: Bool, in database: Database) throws -> Bool {
         let rows = try database.rows("SELECT uploaded FROM contents WHERE file_id = ?", [.text(tombstone.id.hex)])
+        // The removal of content, which takes the thumbnail of a file with it, is not queued for a folder. So every device
+        // with its picture removes that, not only the one that chose it.
+        if tombstone.kind == .folder { try OldThumbnails.addCurrent(of: tombstone.id, in: database) }
         try forgetContent(of: tombstone.id, keepsThumbnail: false, removesThumbnailFromCloud: true, in: database)
         guard let layout = tombstone.layout else { return false }
         let isUploading = rows == [[.int(0)]]

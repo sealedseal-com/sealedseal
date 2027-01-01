@@ -16,12 +16,12 @@ There are three zones. The catalog is separate so that a new device can load it 
 | all three | `Zone` | A random identifier, made with the zone |
 | `Catalog` | `Vault` | The header: the vault key wrapped with the password and with the recovery key |
 | `Catalog` | `Entry`, one for each file and folder | The sealed entry (name, folder, dates, type, sizes) and the number `content` |
-| `Thumbnails` | `Thumbnail`, named by the file | The sealed thumbnail |
+| `Thumbnails` | `Thumbnail`, named by the file or the folder | The sealed thumbnail, or the picture the user chose for the folder |
 | `Chunks` | `Chunk`, named by the file and the index | A sealed chunk of at most 4 MiB, as an asset |
 
 `content` is 0 while a file is being uploaded, 1 when all of it is in iCloud and 2 when the content of a deleted file was removed. A live folder has 1.
 
-Chunks never change after the import, so sending one again is harmless. An entry, the header and the thumbnail of a video change, and are saved only over the version this device knows.
+Chunks never change after the import, so sending one again is harmless. An entry, the header, the thumbnail of a video and the picture of a folder change, and are saved only over the version this device knows.
 
 ## The cycle
 
@@ -66,6 +66,13 @@ What arrives while nothing waits replaces the local one. So the last save in iCl
 - **Deleted files.** A device that knows that the thumbnail was changed removes it from iCloud once more when it applies the tombstone: its own save may have come after the deletion.
 - **A lost zone.** All devices send copies. A device with the chosen thumbnail saves it over the old one, whichever came first. A device that has never seen the old one cannot tell them apart; when no other device with the chosen one is left, the old one may win.
 - **Version 7** takes a changed thumbnail like any other. It saves without looking, but only after an import or the loss of the zone, and it fetches first. Only when another device saves between these two steps does the older one win, on all devices.
+
+**The picture of a folder** is a thumbnail sealed for the identifier of the folder. It is always a choice, and everything above holds for it too.
+
+- **Removing it** replaces it by a sealed empty picture. The record is not deleted, because the other devices ignore deletions in this zone: the absence of a record never means anything. So a removal and another picture chosen at the same time are decided like two pictures, and the last save wins.
+- **Permanent deletion of the folder.** Every device that has the picture removes it from iCloud when the tombstone is confirmed or applied, not only the one that chose it.
+- **Version 8** stores it like any other thumbnail and never shows it. When it deletes the folder, the picture goes when a newer version applies the tombstone.
+- **No copy.** It is cut to the shape of the icon and encoded again. A copy of the thumbnail of a photo would have the same size in iCloud and would tell which folder the photo belongs to.
 
 Only the catalog is asked about every 10 seconds and has notifications. A change of a thumbnail alone comes with the next cycle, so within 15 minutes at the latest while the app runs.
 
@@ -220,6 +227,7 @@ A change is first saved in iCloud and only then applied on the device, so it nee
 - The number of records, their sizes and the times of their changes.
 - Which chunks belong to one file, so its approximate size, and whether its upload is complete.
 - Probably also which entry belongs to that file, and so its size: the entry is completed about a second after the last chunk. The owner chose this on 1 January 2027, because a file that is uploaded should be finished.
+- Which identifiers belong to folders with a picture, because no chunks have them, how large the picture is and when it changed. A record of 29 bytes is a picture that was removed. Nothing says which entry is that folder or which photo or video the picture was made from; only times may hint at it, as when a folder is deleted together with its picture or a picture is chosen right after an import.
 - When a device has the vault open and the app on the screen: it asks for changes every 10 seconds.
 - When a device with the open vault shows a file that another one is uploading, or its folder: it asks for the missing chunks. It never asks for an entry together with them.
 - The random identifier of the vault, the parameters of the password derivation and the two wrapped keys.
@@ -240,6 +248,7 @@ When the account changes in the middle of an upload, a few sealed chunks and ent
 - `FinishedFilesTests`: a file is finished while others wait, also with the vault locked; the other device gets it at once; a failed chunk goes before later files; an account that is not ready; a chunk or an entry that iCloud has lost.
 - `TruthfulStatusTests`: when the vault counts as checked, the number of unsent changes, missing notifications. `WaitingForFolderTests` of `SealedSealStorage`: an item before its folder and a refused record.
 - `ChosenThumbnailTests`: a changed thumbnail on two devices: choices at the same time, a lost answer, a restart, an original that was not sent, a deletion, a lost zone and a save by version 7.
+- `FolderPictureTests`: the picture of a folder on two devices: replacing, removing, changes at the same time, the trash, a deletion and a lost zone.
 - `CatalogWatchTests`: the questions every 10 seconds, when they stop and how they slow down.
 - `CatalogSimulation`: how many seconds a change takes to the other device during an import of 130 files with 1.8 GB. It measures and runs only with `SIMULATE=1`.
 - `ElsewhereTests`: the progress of another device, how often and about what iCloud is asked, an entry that comes late or never.
