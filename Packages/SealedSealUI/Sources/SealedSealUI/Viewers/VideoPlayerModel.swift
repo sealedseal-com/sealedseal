@@ -438,7 +438,7 @@ final class VideoPlayerModel {
 
     // MARK: Damage
 
-    private func chunkIsDamaged(_ chunk: Int) {
+    func chunkIsDamaged(_ chunk: Int) {
         damagedChunks.insert(chunk)
         isDamaged = true
         guard let layout, let asset = item?.asset as? AVURLAsset, examinedChunks.insert(chunk).inserted

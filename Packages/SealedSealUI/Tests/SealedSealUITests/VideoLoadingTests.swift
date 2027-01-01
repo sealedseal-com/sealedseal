@@ -159,7 +159,7 @@ import Testing
     /// The player reads ahead. After a refused chunk it may wait forever also when the damaged part is still far.
     @Test func stallLongBeforeDamagedPartEnds() async throws {
         let player = RecordingPlayer()
-        let video = open(try await reader(damaging: 9), in: player)
+        let video = open(try await reader(damaging: 10), in: player)
         try await wait { video.isReady && !video.gaps.isEmpty }
         #expect(try #require(video.gaps.first).lowerBound > 2.5)
         player.waitsForMore = true
@@ -177,15 +177,15 @@ import Testing
 
     /// Healthy content that only comes slowly is not skipped.
     @Test func stallDuringDownloadSkipsNothing() async throws {
-        connection.hold(5..<9)
         let player = RecordingPlayer()
         player.hasNoSound = true
         let reader = try await reader(damaging: 9)
+        connection.hold(middle(of: reader))
         let video = open(reader, in: player)
         try await wait { video.isReady }
-        // So the app learns about the damage.
-        video.seek(to: video.duration * 9.5 * Double(Self.chunkSize) / Double(reader.length))
-        try await wait { !video.gaps.isEmpty && !video.isSeeking }
+        // The player would have to get to the chunk, and which ones it needs for that differs from video to video.
+        video.chunkIsDamaged(9)
+        try await wait { !video.gaps.isEmpty }
         let gap = try #require(video.gaps.first)
         let target = gap.lowerBound - 0.5
         video.seek(to: target)
