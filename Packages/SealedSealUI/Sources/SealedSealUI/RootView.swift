@@ -2,12 +2,10 @@ import SwiftUI
 
 /// The whole content of the window.
 public struct RootView: View {
-    private let model: AppModel
+    @Bindable private var model: AppModel
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.isTouch) private var isTouch
-    /// Here, so that it survives an open viewer.
-    @State private var layout = MainWindowView.ItemLayout.list
 
     public init(model: AppModel) {
         self.model = model
@@ -69,7 +67,7 @@ public struct RootView: View {
                         DamagedRecoveryKeyBanner { model.openSettings() }
                     }
                     MainWindowView(
-                        model: browser, layout: $layout, onSettings: isTouch ? { model.openSettings() } : nil)
+                        model: browser, layout: $model.itemLayout, onSettings: isTouch ? { model.openSettings() } : nil)
                 }
             }
         }

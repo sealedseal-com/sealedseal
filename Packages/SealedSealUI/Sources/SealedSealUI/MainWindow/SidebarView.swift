@@ -5,10 +5,9 @@ struct SidebarView: View {
     let model: VaultBrowser
     let onPrompt: (Prompt) -> Void
     let onSettings: (() -> Void)?
-    @Environment(\.isTouch) private var isTouch
 
     var body: some View {
-        let highlighted = model.highlightedFolder(isTouch: isTouch)
+        let highlighted = model.highlightedFolder
         VStack(alignment: .leading, spacing: 0) {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 4) {
@@ -23,7 +22,7 @@ struct SidebarView: View {
                         }
                     )
                     .dropsIntoFolder(nil, of: model)
-                    ForEach(model.sidebarFolders(isTouch: isTouch)) { folder in
+                    ForEach(model.sidebarFolders) { folder in
                         row(for: folder, isHighlighted: folder.id == highlighted)
                     }
                     SidebarRow(
@@ -55,8 +54,6 @@ struct SidebarView: View {
             action: { go(to: .folder(folder.id)) },
             label: {
                 SidebarLabel(text: Text(verbatim: folder.entry.name), icon: "folder", isSelected: isHighlighted)
-                    // Very deep folders stay readable.
-                    .padding(.leading, CGFloat(min(folder.depth, 6)) * 20)
             }
         )
         #if os(macOS)
@@ -71,8 +68,6 @@ struct SidebarView: View {
         #else
         .onDrag { VaultItemsDrag.provider(for: [folder.id]) }
         #endif
-        // Always the same on the Mac.
-        .accessibilityValue(isTouch ? Text(.mainWindow("Level \(folder.depth + 1)")) : Text(verbatim: ""))
         .contextMenu { ItemMenu(model: model, entries: [folder.entry], isInTrash: false, onPrompt: onPrompt) }
         .task(id: model.revision) { await model.loadStatusForMenu(of: folder.id) }
         .dropsIntoFolder(folder.id, of: model)
@@ -116,15 +111,14 @@ extension VaultBrowser {
     /// `nil` also for a vault without content, where "0 bytes of 0 bytes" would say nothing.
     var shownUsage: StorageUsage? { usage.flatMap { $0.vaultBytes > 0 ? $0 : nil } }
 
-    /// The Mac has only the folders directly in the vault, iPad the whole tree.
-    func sidebarFolders(isTouch: Bool) -> [FolderNode] {
-        isTouch ? folders : folders.filter { $0.depth == 0 }
-    }
+    /// Only the folders directly in the vault. The path in the header leads to the other ones.
+    var sidebarFolders: [FolderNode] { folders.filter { $0.depth == 0 } }
 
-    /// The open folder or, on the Mac, the one of the sidebar it lies in. `nil` when no row of a folder is highlighted.
-    func highlightedFolder(isTouch: Bool) -> FileID? {
-        guard !isShowingResults, case .folder(let open?) = location else { return nil }
-        guard !isTouch, let index = folders.firstIndex(where: { $0.id == open }) else { return open }
+    /// The folder of the sidebar that is open or in which the open one lies. `nil` when no row of a folder is highlighted.
+    var highlightedFolder: FileID? {
+        guard !isShowingResults, case .folder(let open?) = location,
+            let index = folders.firstIndex(where: { $0.id == open })
+        else { return nil }
         // Each folder is followed by everything in it.
         return folders[...index].last { $0.depth == 0 }?.id
     }
