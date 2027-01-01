@@ -51,6 +51,7 @@ public actor StoredVaultService: VaultService {
     private(set) var engine: SyncEngine?
     /// For an engine made later.
     var network = NetworkKind.wifi
+    var isVisible = false
     /// The setting of this device.
     var waitsForWiFi: Bool
     let syncStatus = SyncStatus()
@@ -562,6 +563,7 @@ extension StoredVaultService {
         await engine?.attach(opened) { [syncStatus] _ in syncStatus.update { $0.catalogVersion += 1 } }
         // A lock may have come during the `await`.
         guard store === opened else { return await engine?.detach(opened) ?? () }
+        await engine?.setVisible(isVisible)
         await engine?.setShown(shownItems)
         await engine?.startCycle()
     }

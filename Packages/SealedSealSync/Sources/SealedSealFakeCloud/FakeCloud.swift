@@ -37,6 +37,7 @@ public actor FakeCloud {
 
     private var accounts: [String: FakeAccount] = [:]
     private var failures: [Int: Failure] = [:]
+    private var failure: (error: CloudError, choice: @Sendable (Call) -> Bool)?
     private var beforeCall: (@Sendable (Call) async -> Void)?
     private var duringTransfer: (@Sendable (Call, @Sendable (Double) -> Void) async throws -> Void)?
     private var afterCall: (@Sendable (Call) async -> Void)?
@@ -65,6 +66,11 @@ public actor FakeCloud {
 
     /// Prepares a failure of one call by its number; the next one is `calls.count + 1`.
     public func fail(_ failure: Failure, at call: Int) { failures[call] = failure }
+
+    /// The calls chosen by `choice` do not reach the server, until this is called again.
+    public func setFailure(_ error: CloudError, where choice: @escaping @Sendable (Call) -> Bool) {
+        failure = (error, choice)
+    }
 
     /// Runs before each call takes effect. It can hold the call, look at the records or make other calls.
     public func setBeforeCall(_ action: (@Sendable (Call) async -> Void)?) { beforeCall = action }
@@ -134,6 +140,7 @@ public actor FakeCloud {
         let failure = failures.removeValue(forKey: call.number)
         if device.isOffline { throw CloudError.offline }
         if case .before(let error) = failure { throw error }
+        if let chosen = self.failure, chosen.choice(call) { throw chosen.error }
         guard let account = device.account else { throw CloudError.notSignedIn }
 
         var refused: (name: String, error: CloudError)?

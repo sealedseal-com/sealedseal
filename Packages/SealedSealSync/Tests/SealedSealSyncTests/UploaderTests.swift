@@ -200,14 +200,16 @@ struct UploaderTests {
         let other = try await mac.importFile("b.txt", chunks: 2, vaults)
         let name = try await mac.vault.recordName(of: other.id)
         await mac.engine.attach(mac.vault)
-        // After the account, zones and two fetches.
-        await cloud.fail(.refusing(name, .other(code: 12)), at: await cloud.calls.count + 5)
+        await cloud.setBeforeCall { [cloud] call in
+            if call.names.contains(name) { await cloud.fail(.refusing(name, .other(code: 12)), at: call.number) }
+        }
         await mac.engine.syncNow()
         await mac.engine.attach(nil)
         await mac.engine.waitUntilIdle()
         #expect(await cloud.contents().count == 1)
         #expect(await cloud.sentChunks().count == 3)
         #expect(await cloud.sentChunks().allSatisfy { !$0.hasPrefix(other.id.hex) })
+        await cloud.setBeforeCall(nil)
 
         await mac.engine.attach(mac.vault)
         await mac.sync()

@@ -35,6 +35,9 @@ import Testing
 
 /// Only counts what it is asked for.
 private actor FakeTarget: SyncTarget {
+    func setVisible(_ isVisible: Bool) {}
+    func sendChanges() {}
+
     enum Call { case synchronize, networkReturned, pause, resume }
 
     private(set) var calls: [Call] = []
@@ -87,13 +90,12 @@ private actor FakeTarget: SyncTarget {
         for number in 0..<20 {
             _ = try await vault.createFolder(named: "\(number)", in: nil)
             await engine.vaultChanged()
-            await time.waitUntil([2])
-            if number < 19 { time.advance(by: 0.0625) }
+            // A later change does not move it.
+            await time.waitUntil([1 - Double(number) * 0.03125])
+            if number < 19 { time.advance(by: 0.03125) }
         }
-        time.advance(by: 1.9375)
-        await time.waitUntil([0.0625])
         #expect(await cycles() == 0)
-        time.advance(by: 0.0625)
+        time.advance(by: 1 - 19 * 0.03125)
         await time.waitUntil([900])
         await engine.waitUntilIdle()
         #expect(await cycles() == 1)

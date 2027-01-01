@@ -20,7 +20,7 @@ extension SyncEngine {
         if sends || uploads == nil { maySend = sends }
         needsUploads = true
         uploadSignal?.yield()
-        if uploads == nil { uploads = Task { await runUploads() } }
+        if uploads == nil { uploads = Task { await SyncLane.run(nil) { await runUploads() } } }
     }
 
     func cancelUploads() {

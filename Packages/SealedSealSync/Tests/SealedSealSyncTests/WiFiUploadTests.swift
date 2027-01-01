@@ -395,6 +395,9 @@ import Testing
 }
 
 private actor NoTarget: SyncTarget {
+    func setVisible(_ isVisible: Bool) {}
+    func sendChanges() {}
+
     func synchronize() {}
     func networkReturned() {}
     func networkChanged(to network: NetworkKind) {}

@@ -43,6 +43,7 @@ struct SealedSealApp: App {
     private static func startSync(of service: StoredVaultService) {
         let triggers = SyncTriggers(target: service)
         AppDelegate.syncTriggers = triggers
+        Visibility(target: service).followApp()
         let activations = SyncTriggers.activations(UIApplication.didBecomeActiveNotification)
         Task { await triggers.run(activations: activations, network: SyncTriggers.network()) }
 

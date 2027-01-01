@@ -119,3 +119,37 @@ public enum CloudError: Error, Equatable {
     /// Nothing is wrong with this record, but another one in the same request was refused. It is sent again.
     public static let refusedWithBatch = CloudError.other(code: 22)
 }
+
+extension CloudError {
+    /// Nothing more can be sent, whatever it is.
+    var stopsSync: Bool {
+        switch self {
+        case .storageFull, .notSignedIn, .zoneMissing, .zoneDeletedByUser: true
+        default: false
+        }
+    }
+
+    var asksToWait: Bool {
+        switch self {
+        case .offline, .stalled, .throttled: true
+        default: false
+        }
+    }
+
+    /// The code of `CKError`, for the message.
+    public var code: Int {
+        switch self {
+        case .offline, .stalled: 4
+        case .throttled: 7
+        case .storageFull: 25
+        case .tooLarge: 27
+        case .notSignedIn: 9
+        case .tokenExpired: 21
+        case .zoneMissing: 26
+        case .zoneDeletedByUser: 28
+        case .conflict: 14
+        case .notFound: 11
+        case .other(let code): code
+        }
+    }
+}

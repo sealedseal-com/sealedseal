@@ -6,6 +6,13 @@ import SealedSealUI
 extension StoredVaultService {
     public func networkReturned() async { await engine?.networkReturned() }
 
+    public func setVisible(_ isVisible: Bool) async {
+        self.isVisible = isVisible
+        await engine?.setVisible(isVisible)
+    }
+
+    public func sendChanges() async { await engine?.sendChanges() }
+
     public func networkChanged(to network: NetworkKind) async {
         self.network = network
         await engine?.networkChanged(to: network)

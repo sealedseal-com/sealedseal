@@ -3,47 +3,9 @@ import SealedSealCore
 import SealedSealStorage
 import Synchronization
 
-public struct SyncConfiguration: Sendable {
-    public var parallelUploads = 6
-    public var parallelDownloads = 3
-    /// Where the system goes on with uploads without the app: how many chunks one operation carries and how many
-    /// operations are handed over at once. Together 4 GiB.
-    public var handedChunks = 16
-    public var handedOperations = 64
-    /// How many of them are left for files that need not wait for Wi-Fi.
-    public var reservedOperations = 8
-    /// Content of more bytes is large.
-    public var largeFile: Int64 = 50_000_000
-    /// At the start, see `SyncEngine.setLargeFilesWaitForWiFi`.
-    public var largeFilesWaitForWiFi = false
-    public var maxBatchRecords = 200
-    public var maxBatchBytes = 1_000_000
-    /// Seconds from the last local change to the cycle that sends it.
-    public var changeDelay = 2.0
-    /// Seconds between cycles when nothing happens.
-    public var interval = 900.0
-    /// Seconds after which a full storage is tried again without the user.
-    public var fullStorageRetry = 3600.0
-    /// Seconds without progress of any chunk in the same direction after which one is given up and transferred again. More
-    /// than the 60 seconds after which CloudKit itself should report a dead connection, so that its reason comes first.
-    public var stallLimit = 120.0
-    /// Seconds without an answer after which any other request is given up and repeated.
-    public var answerLimit = 300.0
-    /// Bytes that downloads leave free on this device.
-    public var freeSpaceReserve: Int64 = 100_000_000
-    /// Seconds between the questions about what other devices are uploading, and how many requests of `maxBatchRecords`
-    /// chunks one question may take.
-    public var elsewhereInterval = 20.0
-    public var elsewhereRequests = 3
-    /// Seconds without a new chunk after which such an upload is shown as standing. An iPhone hands over 64 MB at once and
-    /// their records may appear together, which takes three minutes at 3 Mbit/s.
-    public var elsewherePatience = 180.0
-
-    public init() {}
-}
-
-/// Keeps the vault and iCloud in step: fetches, applies and sends changes in one cycle at a time, and transfers content
-/// next to it. Works also while the vault is locked, as far as it can without the key.
+/// Keeps the vault and iCloud in step. One cycle at a time fetches, applies and sends the catalog, and nothing else may
+/// hold it. What follows it, such as thumbnails and checks, and the transfers of content run next to it. Works also while
+/// the vault is locked, as far as it can without the key.
 ///
 /// The first cycle binds the vault to the account and creates the zones, so make the engine only for a vault the user
 /// wants to synchronize.
@@ -65,12 +27,33 @@ public actor SyncEngine {
     /// Of the files being uploaded whose entries iCloud has, so that they can be completed also after the vault locks.
     /// Only in memory.
     private(set) var recordNames: [FileID: String] = [:]
+    /// The `content` of new entries by the name of the record, which says only whether it is a file or a folder, so that
+    /// they can be sent also after the vault locks. Only in memory and only until they are sent.
+    private(set) var newContents: [String: Int] = [:]
 
     private(set) var cycle: Task<Void, Never>?
-    var needsCycle = false
+    private(set) var needsCycle = false
+    /// What follows the catalog: thumbnails, finished files, removed content and checks.
+    private(set) var rest: Task<Void, Never>?
+    private(set) var needsRest = false
+    /// The running or the next cycle is to be followed by it.
+    private var wantsRest = false
+    var turn = CatalogTurn()
+    private var phases: (catalog: SyncState.Phase?, rest: SyncState.Phase?) = (nil, nil)
+    /// Records whose confirmed version has changed since the last question of `checkConfirmations`.
+    var touched: Set<String> = []
     /// The vault no longer belongs to iCloud, so no cycle may start.
     var hasLeft = false
     private var timer: Task<Void, Never>?
+    private(set) var changeTimer: Task<Void, Never>?
+    /// The user can see the app.
+    var isVisible = false
+    var catalogWatch: Task<Void, Never>?
+    var failedQuestions = 0
+    var questionsWaitUntil: Date?
+    var subscribing: Task<Void, Never>?
+    /// A fetch began before the running subscription ended.
+    var isSubscribedLate = false
     var uploads: Task<Void, Never>?
     var needsUploads = false
     var hasConfirmedChunk = false
@@ -104,13 +87,20 @@ public actor SyncEngine {
     var mayTransfer = false
     var isSubscribed = false
 
-    /// Of the confirmations in the store when this cycle began.
-    var suspensions = 0
-    /// Records the server refused in this cycle.
-    private(set) var refused: Set<String> = []
+    /// Of the confirmations in the store when this part of the sync began, so that no late answer counts.
+    var suspensions: Int {
+        if case .rest(let suspensions) = SyncLane.current { suspensions } else { cycleSuspensions }
+    }
+    var cycleSuspensions = 0
+    /// Records the server refused in this cycle, or in what follows it.
+    var refused: Set<String> {
+        if case .rest = SyncLane.current { refusedInRest } else { refusedInCycle }
+    }
+    private var (refusedInCycle, refusedInRest): (Set<String>, Set<String>) = ([], [])
     /// Smaller batches the server asked for.
     var batchLimits: [CloudZone: Int] = [:]
     private var fullSince: Date?
+    private var mayUpload = false
     /// The user or the app asked for the cycle, so a full storage is tried too.
     var triesFullStorage = false
     /// A full storage is tried with one record.
@@ -144,6 +134,7 @@ public actor SyncEngine {
         self.vault = vault
         self.onChange = onChange
         if vault == nil { endRequestsOfClosedVault() }
+        watchCatalog()
     }
 
     /// To be called when `vault` closes. Another vault attached meanwhile stays.
@@ -157,22 +148,39 @@ public actor SyncEngine {
         triesFullStorage = true
         startCycle()
         await cycle?.value
+        await rest?.value
     }
 
     /// To be called after each change of the vault.
-    public func vaultChanged() { schedule(after: configuration.changeDelay) }
+    public func vaultChanged() async {
+        if changeTimer == nil {
+            changeTimer = Task { [weak self, sleep, configuration] in
+                guard (try? await sleep(configuration.changeDelay)) != nil, !Task.isCancelled else { return }
+                await self?.startCycle()
+            }
+        }
+        // The vault may be locked before the cycle begins.
+        await rememberNewContents()
+    }
+
+    private func rememberNewContents() async {
+        guard let vault, let new = try? await store.newEntries().subtracting(newContents.keys), !new.isEmpty,
+            let contents = try? await vault.initialContent(ofRecords: new)
+        else { return }
+        newContents.merge(contents) { $1 }
+    }
 
     /// Waits until nothing runs; what failed or cannot be sent now does not count.
     public func waitUntilIdle() async {
-        while let task = cycle ?? uploads ?? downloads { await task.value }
+        while let task = cycle ?? rest ?? subscribing ?? uploads ?? downloads { await task.value }
     }
 
     /// Ends all requests. What was not confirmed is sent again later, also by another engine.
     public func stop() async {
-        timer?.cancel()
-        timer = nil
-        (needsCycle, needsUploads, mayTransfer) = (false, false, false)
-        for task in [cycle, uploads] { task?.cancel() }
+        for task in [timer, changeTimer, catalogWatch] { task?.cancel() }
+        (timer, changeTimer, catalogWatch) = (nil, nil, nil)
+        (needsCycle, needsRest, wantsRest, needsUploads, mayTransfer) = (false, false, false, false, false)
+        for task in [cycle, rest, subscribing, uploads] { task?.cancel() }
         cancelDownloads(because: CancellationError())
         await stopWatchingElsewhere()
         await waitUntilIdle()
@@ -183,10 +191,10 @@ public actor SyncEngine {
     /// Without waiting for it, and without trying a full storage before its time.
     public func startCycle() {
         guard !hasLeft else { return }
-        timer?.cancel()
-        timer = nil
-        needsCycle = true
-        if cycle == nil { cycle = Task { await runCycles() } }
+        for task in [timer, changeTimer] { task?.cancel() }
+        (timer, changeTimer) = (nil, nil)
+        (needsCycle, wantsRest) = (true, true)
+        if cycle == nil { cycle = Task { await SyncLane.run(.catalog) { await runCycles() } } }
     }
 
     private func schedule(after seconds: Double) {
@@ -201,27 +209,65 @@ public actor SyncEngine {
         while needsCycle, !Task.isCancelled {
             needsCycle = false
             await publishNotice()
-            do { try await runCycle() } catch { await report(error) }
-            await publishNotice()
-            await endDeletedUploads()
-            await showFilesForWiFi()
-            let waiting = try? await store.waiting()
-            let hasFilesToFinish = await hasFilesToFinish()
-            publisher.update {
-                ($0.phase, $0.hasFilesToFinish) = (.idle, hasFilesToFinish)
-                if let waiting { ($0.waitingChanges, $0.waitingBytes) = waiting }
-            }
+            do {
+                if try await withCatalog({ try await runCycle() }), wantsRest { startRest() }
+            } catch { await report(error) }
+            phases.catalog = nil
+            await publishProgress()
         }
         cycle = nil
         if needsCycle {
             // Asked for after this one was cancelled.
             startCycle()
-        } else if !Task.isCancelled, timer == nil {
-            // A timer set during the cycle belongs to a change it may have missed.
-            schedule(after: configuration.interval)
+        } else if !Task.isCancelled {
+            if timer == nil { schedule(after: configuration.interval) }
         }
         // It may have brought files that another device is uploading. Not after `stop`, which has just ended the questions.
-        if !Task.isCancelled { watchElsewhere() }
+        if !Task.isCancelled {
+            watchElsewhere()
+            watchCatalog()
+        }
+    }
+
+    private func startRest() {
+        (wantsRest, needsRest) = (false, true)
+        if rest == nil { rest = Task { await runRests() } }
+    }
+
+    private func runRests() async {
+        while needsRest, !Task.isCancelled {
+            needsRest = false
+            (refusedInRest, phases.rest) = ([], .fetching)
+            await SyncLane.run(.rest(suspensions: cycleSuspensions)) {
+                do { try await runRest() } catch { await report(error) }
+            }
+            phases.rest = nil
+            await publishProgress()
+        }
+        phases.rest = nil
+        rest = nil
+        // Asked for after this one was cancelled.
+        if needsRest { startRest() }
+    }
+
+    /// After a cycle or what follows it.
+    private func publishProgress() async {
+        await publishNotice()
+        await endDeletedUploads()
+        await showFilesForWiFi()
+        let waiting = try? await store.waiting()
+        let hasFilesToFinish = await hasFilesToFinish()
+        publisher.update {
+            ($0.phase, $0.hasFilesToFinish) = (phase, hasFilesToFinish)
+            if let waiting { ($0.waitingChanges, $0.waitingBytes) = waiting }
+        }
+    }
+
+    private var phase: SyncState.Phase { phases.catalog ?? phases.rest ?? (needsRest ? .fetching : .idle) }
+
+    private func show(_ new: SyncState.Phase) {
+        if case .rest = SyncLane.current { phases.rest = new } else { phases.catalog = new }
+        publisher.update { $0.phase = phase }
     }
 
     private func hasFilesToFinish() async -> Bool {
@@ -237,46 +283,76 @@ public actor SyncEngine {
         publisher.end(Array(shown.subtracting(left)))
     }
 
-    private func runCycle() async throws {
-        refused = []
-        suspensions = try await store.suspensions
-        publisher.update { ($0.phase, $0.failure) = (.fetching, nil) }
+    /// The catalog. Returns whether the account and the zones are those of the vault and everything was fetched.
+    private func runCycle() async throws -> Bool {
+        refusedInCycle = []
+        cycleSuspensions = try await store.suspensions
+        publisher.update { $0.failure = nil }
+        show(.fetching)
         // Otherwise it has stopped the transfers too.
-        guard try await checkAccount(), try await checkZones() else { return }
+        guard try await checkAccount(), try await checkZones() else { return false }
         publisher.setStop(nil)
-        // Before the fetch, so that no change falls between them. Without it changes come with the regular cycle.
-        if !isSubscribed { isSubscribed = (try? await cloud.subscribe()) != nil }
-        try await fetchCatalog()
-        publisher.update { $0.phase = .applying }
-        try await applyInbox()
-        try await expireTrash()
+        await subscribeIfNeeded()
+        var failure: (any Error)?
+        do {
+            try await fetchCatalog()
+            show(.applying)
+            try await applyInbox()
+            try await expireTrash()
+            publisher.update { $0.loadedItems = nil }
+        } catch  where Self.leavesSending(error) {
+            // The other devices need the changes made here all the same. A conflict waits in the inbox.
+            failure = error
+        }
         try Task.checkCancellation()
-        startDownloads()
-        publisher.update { ($0.phase, $0.loadedItems) = (.fetching, nil) }
-        try await fetchThumbnails()
 
-        publisher.update { $0.phase = .sending }
+        show(.sending)
         let isRetryDue = fullSince.map { now().timeIntervalSince($0) >= configuration.fullStorageRetry } ?? true
-        var mayUpload = triesFullStorage || isRetryDue
+        mayUpload = triesFullStorage || isRetryDue
         triesFullStorage = false
         isProbing = isStorageFull
         do {
             // A change made on another device matters also when nothing can be saved.
             try await exchangeHeaderIfNeeded(saves: mayUpload)
-            if mayUpload {
-                try await sendEntries()
-                try await sendThumbnails()
-                try await completeContents()
-            }
+            if mayUpload { try await sendEntries() }
         } catch CloudError.storageFull {
             setStorageFull(true)
             mayUpload = false
         }
+        // Without the fetch a newer restore might not be known.
+        if let failure { throw failure }
         try await sendDeletions()
+        try await checkNotSuspended()
+        return true
+    }
+
+    private static func leavesSending(_ error: any Error) -> Bool {
+        if let error = error as? CloudError { return !error.stopsSync }
+        return !(error is CancellationError)
+    }
+
+    /// What follows the catalog. However long it takes, the next cycles do not wait for it.
+    private func runRest() async throws {
+        try await checkNotSuspended()
+        try Task.checkCancellation()
+        startDownloads()
+        show(.fetching)
+        try await fetchThumbnails()
+
+        show(.sending)
+        if mayUpload {
+            do {
+                try await sendThumbnails()
+                try await completeContents()
+            } catch CloudError.storageFull {
+                setStorageFull(true)
+                mayUpload = false
+            }
+        }
         if try await removeDeletedContent(), !Task.isCancelled {
             // The other devices learn about it from the entries, and there may be space again.
-            needsCycle = true
             triesFullStorage = isStorageFull
+            startCycle()
         }
         try await deleteThumbnails()
         try await checkNotSuspended()
@@ -293,6 +369,14 @@ public actor SyncEngine {
             startUploads(sends: false)
         }
         if !isCheckDue { _ = try await checkConfirmations(ifSuspensionsAre: suspensions) }
+    }
+
+    /// Before the confirmations are suspended. Its late answers would be refused anyway. Not by itself, because it still
+    /// has to report why.
+    func cancelRest() {
+        if case .rest = SyncLane.current { return needsRest = false }
+        needsRest = false
+        rest?.cancel()
     }
 
     func forgetRecordNames() { recordNames = [:] }
@@ -321,6 +405,7 @@ public actor SyncEngine {
     /// The confirmations may not hold now, so nothing may be released from this device.
     func stopSync(_ reason: SyncState.Pause) async {
         mayTransfer = false
+        cancelRest()
         cancelUploads()
         cancelDownloads(because: reason.requestError)
         await cancelHandovers()
@@ -333,76 +418,6 @@ public actor SyncEngine {
     func setStorageFull(_ isFull: Bool) {
         fullSince = isFull ? now() : nil
         publisher.setStorageFull(isFull)
-    }
-}
-
-// MARK: - Receiving
-
-extension SyncEngine {
-    /// The first pages of a joined vault are applied at once, so that it can be used before the last one arrives.
-    private func fetchCatalog() async throws {
-        let loaded = try await store.joinedItemCount()
-        publisher.update { $0.loadedItems = loaded }
-        let afterPage = {
-            guard loaded != nil else { return }
-            try await self.applyInbox()
-            let loaded = try await self.store.joinedItemCount()
-            self.publisher.update { $0.loadedItems = loaded }
-        }
-        try await fetch(.catalog, afterPage: afterPage) { records in
-            var header: Data?
-            var entries: [ReceivedEntry] = []
-            for record in records {
-                if record.name == SyncStore.headerName {
-                    header = record.sealed
-                } else if let entry = ReceivedEntry(record) {
-                    entries.append(entry)
-                }
-            }
-            return .catalog(entries: entries, header: header)
-        }
-        if loaded != nil { try await store.finishFetchingJoinedVault() }
-    }
-
-    private func fetchThumbnails() async throws {
-        try await fetch(.thumbnails) { records in
-            .thumbnails(
-                records.reduce(into: [:]) { thumbnails, record in
-                    if let id = FileID(hex: record.name) { thumbnails[id] = record.sealed }
-                })
-        }
-    }
-
-    /// Records deleted in iCloud are ignored, because a deletion is a record of our own.
-    private func fetch(
-        _ zone: CloudZone, afterPage: () async throws -> Void = {},
-        _ changes: ([CloudRecord]) throws -> ReceivedPage.Changes
-    ) async throws {
-        let cloud = cloud
-        var token = try await store.token(of: zone)
-        while true {
-            do {
-                let page = try await request { [token] in try await cloud.changes(in: zone, since: token) }
-                try await store.receive(ReceivedPage(changes: try changes(page.records), token: page.token))
-                if zone == .thumbnails, !page.records.isEmpty { publisher.update { $0.thumbnailVersion += 1 } }
-                try await afterPage()
-                guard page.hasMore else { return }
-                token = page.token
-            } catch CloudError.tokenExpired where token != nil {
-                token = nil
-            }
-        }
-    }
-
-    func applyInbox() async throws {
-        guard let vault else { return }
-        do {
-            let changes = try await vault.applyInbox()
-            if !changes.isEmpty { onChange(changes) }
-        } catch StorageError.closed {
-            // Locked meanwhile; the inbox waits.
-            if self.vault === vault { self.vault = nil }
-        }
     }
 }
 
@@ -430,15 +445,18 @@ extension SyncEngine {
         // Refused ones, and all after the zone was lost.
         let new = try await store.newEntries()
         recordNames = recordNames.filter { !new.contains($0.value) }
+        newContents = newContents.filter { new.contains($0.key) }
     }
 
-    /// Without new entries while the vault is locked, because only the key tells a file from a folder.
+    /// Only the key tells a file from a folder, so after a lock without new entries that are not in `newContents`.
     private func withContent(_ records: [OutgoingRecord]) async -> [OutgoingRecord] {
-        let new = Set(records.filter { $0.content == nil }.map(\.name))
-        let contents = new.isEmpty ? nil : try? await vault?.initialContent(ofRecords: new)
+        let new = Set(records.filter { $0.content == nil && newContents[$0.name] == nil }.map(\.name))
+        if !new.isEmpty, let contents = try? await vault?.initialContent(ofRecords: new) {
+            newContents.merge(contents) { $1 }
+        }
         return records.compactMap { record in
             var record = record
-            record.content = record.content ?? contents?[record.name]
+            record.content = record.content ?? newContents[record.name]
             return record.content == nil ? nil : record
         }
     }
@@ -448,6 +466,7 @@ extension SyncEngine {
         try await store.willSend(records)
         let answer = try await save(records, in: .catalog)
         var confirmed = answer.saved
+        touched.formUnion(records.map(\.name))
         for record in records {
             guard let conflict = answer.conflicts[record.name], let entry = ReceivedEntry(conflict) else { continue }
             if entry.sealed == record.sealed, entry.content == record.content {
@@ -455,7 +474,7 @@ extension SyncEngine {
                 confirmed[record.name] = entry.systemFields
             } else {
                 try await store.receiveConflict(entry)
-                if vault != nil, !Task.isCancelled { needsCycle = true }
+                if vault != nil, !Task.isCancelled { startCycle() }
             }
         }
         return confirmed
@@ -540,51 +559,13 @@ extension SyncEngine {
         if saved.isEmpty, conflicts.isEmpty, wrong.isEmpty {
             for record in records { wrong[record.name] = .refusedWithBatch }
         }
-        refused.formUnion(wrong.keys)
+        if case .rest = SyncLane.current {
+            refusedInRest.formUnion(wrong.keys)
+        } else {
+            refusedInCycle.formUnion(wrong.keys)
+        }
         if let error = wrong.values.first { publisher.update { $0.failure = .cloud(code: error.code) } }
         if !saved.isEmpty { isProbing = false }
         return (saved, conflicts)
-    }
-}
-
-extension ReceivedEntry {
-    /// `nil` for a record that did not come from the server.
-    init?(_ record: CloudRecord) {
-        guard let systemFields = record.systemFields else { return nil }
-        self.init(name: record.name, sealed: record.sealed, content: record.content ?? 0, systemFields: systemFields)
-    }
-}
-
-extension CloudError {
-    /// Nothing more can be sent, whatever it is.
-    var stopsSync: Bool {
-        switch self {
-        case .storageFull, .notSignedIn, .zoneMissing, .zoneDeletedByUser: true
-        default: false
-        }
-    }
-
-    fileprivate var asksToWait: Bool {
-        switch self {
-        case .offline, .stalled, .throttled: true
-        default: false
-        }
-    }
-
-    /// The code of `CKError`, for the message.
-    public var code: Int {
-        switch self {
-        case .offline, .stalled: 4
-        case .throttled: 7
-        case .storageFull: 25
-        case .tooLarge: 27
-        case .notSignedIn: 9
-        case .tokenExpired: 21
-        case .zoneMissing: 26
-        case .zoneDeletedByUser: 28
-        case .conflict: 14
-        case .notFound: 11
-        case .other(let code): code
-        }
     }
 }

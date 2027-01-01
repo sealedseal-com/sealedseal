@@ -7,6 +7,12 @@ public protocol SyncTarget: Sendable {
     /// Requests that wait for a connection are repeated at once, and a cycle starts.
     func networkReturned() async
 
+    /// Whether the user can see the app.
+    func setVisible(_ isVisible: Bool) async
+
+    /// Sends the changes of the catalog at once and waits for it, for a user who is leaving the app.
+    func sendChanges() async
+
     /// To be called with every change, before `networkReturned`.
     func networkChanged(to network: NetworkKind) async
 

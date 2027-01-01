@@ -117,7 +117,7 @@ import Testing
             let isNext =
                 isCompletion
                 ? call.operation == .zoneIDs && hasLooked
-                : call.operation == .changes && call.zone == .thumbnails
+                : call.operation == .changes && call.zone == .catalog
             if isNext { mac.cloud.signIn(to: "other") }
         }
         await mac.sync()
@@ -148,7 +148,7 @@ import Testing
         let mac = try await Device("Mac", vaults, cloud)
         try await cloud.device(account: "other").createZones(Set(CloudZone.allCases))
         await cloud.setAfterCall { call in
-            if call.operation == .changes, call.zone == .thumbnails { mac.cloud.signIn(to: "other") }
+            if call.operation == .changes, call.zone == .catalog { mac.cloud.signIn(to: "other") }
         }
         await mac.sync()
         await cloud.setAfterCall(nil)

@@ -27,10 +27,6 @@ struct ElsewhereState {
     /// Stops the icons in time, because the next question may be far away.
     fileprivate var motionEnd: Task<Void, Never>?
     fileprivate var failures = 0
-    /// Files with all chunks in iCloud whose entry has not come, how many times it was looked for, and the next round for it.
-    fileprivate var whole: Set<FileID> = []
-    fileprivate var looks = 0
-    fileprivate var nextLook = 0
 }
 
 /// Shows how far other devices are with their uploads (#245): asks iCloud from time to time which chunks it has, without
@@ -78,7 +74,7 @@ extension SyncEngine {
     /// One round. Returns the seconds to the next one, `nil` when there is nothing to ask about.
     private func askElsewhere() async -> Double? {
         showElsewhere()
-        // The catalog and the thumbnails go first.
+        // The catalog goes first. It also says when the file is whole.
         await cycle?.value
         guard !Task.isCancelled else { return nil }
         guard mayAskElsewhere, let vault else { return endWatchingElsewhere() }
@@ -104,7 +100,6 @@ extension SyncEngine {
             }
             elsewhere.failures = 0
             showElsewhere()
-            lookForEntries(of: files)
             return interval
         } catch {
             return wait(after: error)
@@ -216,19 +211,6 @@ extension SyncEngine {
         guard !Task.isCancelled else { return }
         elsewhere.motionEnd = nil
         showElsewhere()
-    }
-
-    /// The last chunk is there, so the entry should follow soon. A notification about it may be late or never come. The
-    /// other device may also have been closed before it sent the entry, so each further look waits twice as long.
-    private func lookForEntries(of files: [UploadElsewhere]) {
-        let whole = Set(files.filter { $0.isShown && elsewhere.found[$0.id]?.count == $0.chunkCount }.map(\.id))
-        if !whole.isSubset(of: elsewhere.whole) { (elsewhere.looks, elsewhere.nextLook) = (0, elsewhere.round) }
-        elsewhere.whole = whole
-        guard !whole.isEmpty, elsewhere.round >= elsewhere.nextLook else { return }
-        let longest = Int(configuration.interval / configuration.elsewhereInterval)
-        elsewhere.nextLook = elsewhere.round + min(1 << min(elsewhere.looks, 16), longest)
-        elsewhere.looks += 1
-        startCycle()
     }
 
     private func wait(after error: any Error) -> Double {

@@ -49,11 +49,12 @@ extension SyncEngine {
     private func adopt(_ found: [CloudZone: Data], insteadOf lost: [CloudZone]) async throws -> Bool {
         let cloud = cloud
         mayTransfer = false
+        cancelRest()
         cancelUploads()
         cancelDownloads(because: CloudError.zoneMissing)
         await cancelHandovers()
         // What they still confirm belongs to the old zones.
-        while let task = uploads ?? downloads { await task.value }
+        while let task = rest ?? uploads ?? downloads { await task.value }
         try await store.suspendConfirmations()
         for zone in lost { try await store.zoneLost(zone) }
         let record = try await request { try await cloud.record(SyncStore.headerName, in: .catalog) }
@@ -62,7 +63,7 @@ extension SyncEngine {
             return false
         }
         try await store.adoptZones(found)
-        suspensions = try await store.suspensions
+        cycleSuspensions = try await store.suspensions
         return true
     }
 }

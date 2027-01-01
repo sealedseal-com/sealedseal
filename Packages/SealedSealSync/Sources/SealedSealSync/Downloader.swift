@@ -140,7 +140,7 @@ extension SyncEngine {
     private func resumeDownloads() {
         needsDownloads = true
         downloadState.signal?.yield()
-        if downloads == nil { downloads = Task { await runDownloads() } }
+        if downloads == nil { downloads = Task { await SyncLane.run(nil) { await runDownloads() } } }
     }
 
     func cancelDownloads(because error: any Error) {

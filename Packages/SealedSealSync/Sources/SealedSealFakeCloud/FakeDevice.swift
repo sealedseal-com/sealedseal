@@ -10,6 +10,8 @@ public final class FakeDevice: CloudDatabase {
         var isOffline = false
         var isClosed = false
         var subscriptions = 0
+        var holdsSubscribing = false
+        var isSubscribing = false
     }
 
     private let cloud: FakeCloud
@@ -41,7 +43,14 @@ public final class FakeDevice: CloudDatabase {
     /// Successful calls of `subscribe`, which are not among the calls of the cloud.
     public var subscriptions: Int { state.withLock { $0.subscriptions } }
 
+    /// `subscribe` gets no answer.
+    public func holdSubscribing(_ isHeld: Bool) { state.withLock { $0.holdsSubscribing = isHeld } }
+    public var isSubscribing: Bool { state.withLock { $0.isSubscribing } }
+
     public func subscribe() async throws {
+        state.withLock { $0.isSubscribing = true }
+        defer { state.withLock { $0.isSubscribing = false } }
+        while state.withLock({ $0.holdsSubscribing }) { try await Task.sleep(for: .milliseconds(1)) }
         try state.withLock {
             if $0.isOffline { throw CloudError.offline }
             $0.subscriptions += 1

@@ -12,24 +12,39 @@ extension SyncEngine {
         while true {
             let ids = try await store.contentsToComplete().filter { !skipped.contains($0) }.shuffled()
             if ids.isEmpty { return }
-            var records: [OutgoingRecord] = []
-            var contents: [String: FileID] = [:]
-            for id in ids.prefix(limit(in: .catalog)) {
-                guard let name = recordNames[id], !refused.contains(name),
-                    let record = try await store.completedEntry(name, of: id)
-                else {
-                    skipped.insert(id)
-                    continue
-                }
-                records.append(record)
-                contents[name] = id
+            let asked = ids.prefix(limit(in: .catalog)).filter {
+                recordNames[$0].map { !refused.contains($0) } ?? false
             }
-            let found = records.isEmpty ? [] : try await filesFoundInCloud(Array(contents.values))
-            skipped.formUnion(contents.values.filter { !found.contains($0) })
-            contents = contents.filter { found.contains($0.value) }
-            records.removeAll { contents[$0.name] == nil }
-            if !records.isEmpty { try await send(records, completing: contents) }
+            skipped.formUnion(ids.prefix(limit(in: .catalog)).filter { !asked.contains($0) })
+            let found = asked.isEmpty ? [] : try await filesFoundInCloud(Array(asked))
+            skipped.formUnion(asked.filter { !found.contains($0) })
+            if found.isEmpty { continue }
+            // The question may take long and a change must not wait for it, so the entries are read only now.
+            let left = try await withCatalog { try await complete(asked.filter(found.contains)) }
+            skipped.formUnion(left)
         }
+    }
+
+    /// Returns the files whose entries cannot be sent now.
+    private func complete(_ ids: [FileID]) async throws -> [FileID] {
+        var records: [OutgoingRecord] = []
+        var contents: [String: FileID] = [:]
+        var left: [FileID] = []
+        for id in ids {
+            do {
+                if let name = recordNames[id], let record = try await store.completedEntry(name, of: id) {
+                    records.append(record)
+                    contents[name] = id
+                } else {
+                    left.append(id)
+                }
+            } catch StorageError.itemNotFound, StorageError.chunksNotConfirmed {
+                // Deleted or changed since iCloud was asked.
+                left.append(id)
+            }
+        }
+        if !records.isEmpty { try await send(records, completing: contents) }
+        return left
     }
 
     /// Those of the files, whose chunks are all confirmed, that iCloud has whole. What it does not have waits to be sent

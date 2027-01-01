@@ -30,13 +30,12 @@ struct SyncEngineTests {
         let calls = await cloud.calls
         #expect(
             calls.map(\.operation) == [
-                .accountID, .zoneIDs, .createZones, .zoneIDs, .record, .changes, .changes, .record, .save, .accountID,
-                .save,
-                .accountID,
+                .accountID, .zoneIDs, .createZones, .zoneIDs, .record, .changes, .record, .save, .accountID, .save,
+                .accountID, .changes,
             ])
-        // The catalog is first, and in it the header, without which no device could join.
-        #expect(calls.compactMap(\.zone) == [.catalog, .catalog, .thumbnails, .catalog, .catalog, .catalog])
-        #expect(calls[8].names == [SyncStore.headerName])
+        // Nothing holds the catalog, and in it is first the header, without which no device could join.
+        #expect(calls.compactMap(\.zone) == [.catalog, .catalog, .catalog, .catalog, .catalog, .thumbnails])
+        #expect(calls[7].names == [SyncStore.headerName])
         #expect(try await mac.state == SyncState())
     }
 
@@ -304,7 +303,7 @@ struct SyncEngineTests {
             store: store, cloud: await cloud.device(),
             sleep: { seconds in
                 if seconds != Watchdog.step { waits.withLock { $0.append(seconds) } }
-                if seconds == 2 { for await _ in gate.stream { return } }
+                if seconds == 1 { for await _ in gate.stream { return } }
                 try await Task.sleep(for: .seconds(seconds))
             })
         await engine.attach(vault)
@@ -315,7 +314,7 @@ struct SyncEngineTests {
         while let state = await states.next(), state.phase == .idle {}
         await engine.waitUntilIdle()
         #expect(await cloud.contents().count == 1)
-        while waits.withLock({ $0 }) != [2, 900] { await Task.yield() }
+        while waits.withLock({ $0 }) != [1, 900] { await Task.yield() }
         await engine.stop()
     }
 }
