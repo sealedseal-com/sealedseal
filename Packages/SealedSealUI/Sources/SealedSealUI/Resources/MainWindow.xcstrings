@@ -1163,6 +1163,248 @@
         }
       }
     },
+    "Checking the originals…" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontrolují se originály…"
+          }
+        }
+      }
+    },
+    "Delete from Photos" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Smazat z Fotek"
+          }
+        }
+      }
+    },
+    "Keep in Photos" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ponechat ve Fotkách"
+          }
+        }
+      }
+    },
+    "Delete the originals from Photos? Each one is first compared with the vault." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Smazat originály z Fotek? Každý se nejdřív porovná s trezorem."
+          }
+        }
+      }
+    },
+    "Deleted photos stay in Recently Deleted for a time. With iCloud Photos they disappear from your other devices too." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Smazané fotky zůstanou ve Fotkách nějakou dobu v albu Nedávno smazané. S Fotkami na iCloudu zmizí i z ostatních zařízení."
+          }
+        }
+      }
+    },
+    "These originals stay in Photos:" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tyto originály zůstávají ve Fotkách:"
+          }
+        }
+      }
+    },
+    "It could not be found in Photos for certain." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ve Fotkách se nedá s jistotou najít."
+          }
+        }
+      }
+    },
+    "The video of this Live Photo is not in the vault." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Video této Live Photo není v trezoru."
+          }
+        }
+      }
+    },
+    "It was edited and not all its versions are in the vault." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je upravená a v trezoru nejsou všechny její verze."
+          }
+        }
+      }
+    },
+    "It is a pair of RAW and JPEG and only one of them is in the vault." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je to dvojice RAW a JPEG a v trezoru je jen jedna část."
+          }
+        }
+      }
+    },
+    "It belongs to a burst and the rest of it is not in the vault." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Patří do sekvence a její zbytek není v trezoru."
+          }
+        }
+      }
+    },
+    "It has other parts that are not in the vault." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Má další části, které nejsou v trezoru."
+          }
+        }
+      }
+    },
+    "The original is not the same as the file in the vault." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Originál se liší od souboru v trezoru."
+          }
+        }
+      }
+    },
+    "It could not be compared with the file in the vault." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nepodařilo se ji porovnat se souborem v trezoru."
+          }
+        }
+      }
+    },
+    "Photos does not allow deleting it." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fotky ji nedovolují smazat."
+          }
+        }
+      }
+    },
+    "SealedSeal has no access to Photos, so nothing was deleted. Allow full access in Settings, or delete them in Photos." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nic se nesmazalo, protože SealedSeal nemá přístup k Fotkám. Povolte plný přístup v Nastavení, nebo originály smažte ve Fotkách."
+          }
+        }
+      }
+    },
+    "SealedSeal has limited access to Photos, so nothing was deleted. Allow full access in Settings, or delete them in Photos." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nic se nesmazalo, protože SealedSeal má k Fotkám jen omezený přístup. Povolte plný přístup v Nastavení, nebo originály smažte ve Fotkách."
+          }
+        }
+      }
+    },
+    "Nothing was deleted from Photos." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Z Fotek se nic nesmazalo."
+          }
+        }
+      }
+    },
+    "Photos could not delete the originals. Delete them in Photos." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fotkám se nepodařilo originály smazat. Smažte je ve Fotkách."
+          }
+        }
+      }
+    },
+    "%lld originals were deleted from Photos." : {
+      "localizations" : {
+        "cs" : {
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Z Fotek se smazaly %lld originály."
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Z Fotek se smazalo %lld originálu."
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Z Fotek se smazal %lld originál."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Z Fotek se smazalo %lld originálů."
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld original was deleted from Photos."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld originals were deleted from Photos."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Photos…" : {
       "localizations" : {
         "cs" : {

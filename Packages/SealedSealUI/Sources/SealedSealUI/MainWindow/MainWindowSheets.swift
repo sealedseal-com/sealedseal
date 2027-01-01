@@ -31,8 +31,10 @@ struct ImportOutcomeView: View {
                 .frame(maxHeight: 120)
                 .fixedSize(horizontal: false, vertical: true)
             }
-            // iPhone and iPad have no Trash, so the originals stay without a question.
-            if !outcome.hasOriginalsToTrash || isTouch {
+            // iPhone and iPad have no Trash, so the originals of files stay without a question.
+            if !outcome.photos.isEmpty {
+                PhotoOriginalsView(model: model, outcome: outcome)
+            } else if !outcome.hasOriginalsToTrash || isTouch {
                 Button(.common("OK")) { model.keepOriginals() }
                     .buttonStyle(.themePrimary)
                     .keyboardShortcut(.defaultAction)
@@ -82,6 +84,15 @@ struct ImportOutcomeView: View {
     }
 
     private func row(_ name: String, _ message: LocalizedStringResource) -> some View {
+        ImportResultRow(name: name, message: message)
+    }
+}
+
+struct ImportResultRow: View {
+    let name: String
+    let message: LocalizedStringResource
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(verbatim: name).lineLimit(1).truncationMode(.middle)
             Text(message)

@@ -67,16 +67,16 @@ public struct ImportFailure: Identifiable, Equatable, Sendable {
     public let error: VaultError
 }
 
-/// What an import did. Only `originals` and the photos in `photoCount` are safely in the vault.
+/// What an import did. Only `originals` and `photos` are safely in the vault.
 public struct ImportOutcome: Sendable {
     public internal(set) var originals: [ImportedOriginal] = []
-    /// Photos and videos whose originals stay in Photos.
-    var photoCount = 0
+    var photos: [StoredPhoto] = []
+    var photoDeletion = PhotoDeletion.asking
     public internal(set) var failures: [ImportFailure] = []
     /// The chosen folders that were read. Empty where originals are never moved to the Trash.
     var folders: [ImportedFolder] = []
 
-    var importedCount: Int { originals.count + photoCount }
+    var importedCount: Int { originals.count + photos.count }
 }
 
 struct ImportJob {
@@ -120,7 +120,7 @@ extension VaultBrowser {
         await importNodes(await OutsideFolder.nodes(for: sources), into: parent)
     }
 
-    /// Imports photos and videos in the same way. The originals stay in Photos.
+    /// Imports photos and videos in the same way.
     func importPhotos(_ photos: [any PhotoToImport], into parent: FileID?) async {
         await run(photos.map { ImportJob(source: .photo($0), parent: parent) })
     }
@@ -163,11 +163,12 @@ extension VaultBrowser {
         }
         if outcome.importedCount > 0 || !outcome.failures.isEmpty || !outcome.folders.isEmpty {
             // The user may not have decided about an earlier import yet.
-            let earlier = importOutcome ?? ImportOutcome()
-            importOutcome = ImportOutcome(
-                originals: earlier.originals + outcome.originals,
-                photoCount: earlier.photoCount + outcome.photoCount, failures: earlier.failures + outcome.failures,
-                folders: earlier.folders + outcome.folders)
+            var all = importOutcome ?? ImportOutcome()
+            all.originals += outcome.originals
+            all.photos += outcome.photos
+            all.failures += outcome.failures
+            all.folders += outcome.folders
+            importOutcome = all
         }
         await reload()
     }
@@ -201,6 +202,7 @@ extension VaultBrowser {
 
     /// Ends the question after an import; the originals stay where they are.
     public func keepOriginals() {
+        photoCheck?.cancel()
         importOutcome = nil
     }
 
@@ -311,13 +313,13 @@ extension VaultBrowser {
 
     private func importFile(_ node: ImportNode, of job: ImportJob, outcome: inout ImportOutcome) async {
         let original = ImportedOriginal(url: node.url, in: job.folder)
-        let isStored = await store(named: node.path, outcome: &outcome) { [service] progress in
+        let entry = await store(named: node.path, outcome: &outcome) { [service] progress in
             try await service.importFile(at: node.url, into: job.parent) { step in
                 if case .encrypting = step { original.rememberState() }
                 progress(step)
             }
         }
-        guard isStored else { return }
+        guard entry != nil else { return }
         outcome.originals.append(original)
         if let index = outcome.index(of: job.folder) { outcome.folders[index].storedFiles.append(original) }
     }
@@ -330,19 +332,22 @@ extension VaultBrowser {
         }
         importProgress?.fileName = photo.name
         isCurrentFileCancelled = false
-        let isStored = await store(named: photo.name, outcome: &outcome) { [service] progress in
+        let entry = await store(named: photo.name, outcome: &outcome) { [service] progress in
             try await photo.store(in: service, folder: parent, progress: progress)
         }
-        if isStored { outcome.photoCount += 1 }
+        guard let entry else { return }
+        outcome.photos.append(
+            StoredPhoto(
+                id: entry.id, name: entry.name, identifier: photo.identifier, isLivePhoto: photo.isLivePhoto))
     }
 
     private typealias Storing =
         @Sendable (_ progress: @escaping @Sendable (ImportStep) -> Void) async throws -> CatalogEntry
 
-    /// Runs the import of one file and adds a failure to `outcome`. Returns whether the file is safely in the vault.
+    /// Runs the import of one file and adds a failure to `outcome`. Returns the file once it is safely in the vault.
     private func store(
         named name: String, outcome: inout ImportOutcome, with storing: @escaping Storing
-    ) async -> Bool {
+    ) async -> CatalogEntry? {
         let number = importProgress?.finishedFiles
         filesInUse.enter()
         // Not on the main actor, whose thread may be waiting for the end; see `BackgroundImport`.
@@ -355,11 +360,11 @@ extension VaultBrowser {
         cancelCurrentImport = { task.cancel() }
         defer { cancelCurrentImport = nil }
         do {
-            _ = try await task.value
+            let entry = try await task.value
             // Also a file without any bytes.
             if !isLocked { onImportProgress() }
             contentDidMove()
-            return true
+            return entry
         } catch is CancellationError {
             // The user knows about a file they have cancelled.
             if !isCurrentFileCancelled {
@@ -374,7 +379,7 @@ extension VaultBrowser {
         } catch {
             outcome.failures.append(ImportFailure(fileName: name, error: VaultError(error)))
         }
-        return false
+        return nil
     }
 
     /// Reports come from any thread and may arrive late or out of order.
