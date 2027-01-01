@@ -210,6 +210,46 @@ import Testing
         #expect(try vault.snapshot() == before)
     }
 
+    // MARK: Chosen by the user
+
+    @Test func chosenThumbnailReplacesTheOriginalForGood() async throws {
+        let store = try vault.create(thumbnails: FakeRenderer { Data("thumbnail".utf8) })
+        let video = try await store.importFile(at: vault.makeSource("a.mov", length: 10))
+        let source = try #require(
+            CGImageSourceCreateWithData(TestMedia.photo(width: 2000, height: 1000) as CFData, nil))
+        let frame = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        try await store.setThumbnail(frame, of: video.id)
+        let chosen = try #require(try await store.thumbnail(of: video.id))
+        let picture = try Picture(chosen)
+        #expect(picture.type == "public.jpeg")
+        #expect(picture.size == [512, 256])
+        #expect(picture.color(0.25, 0.5) == .red)
+        #expect(picture.color(0.75, 0.5) == .blue)
+        // The entry does not change.
+        #expect(try await store.item(video.id) == video)
+        await store.close()
+        #expect(try await vault.open().thumbnail(of: video.id) == chosen)
+        #expect(
+            try vault.query("SELECT operation, choice FROM outbox WHERE kind = 'thumbnail'")
+                == [[.text("save"), .int(1)]])
+    }
+
+    @Test func onlyVideoOutsideTheTrashGetsAnotherThumbnail() async throws {
+        let store = try vault.create(thumbnails: FakeRenderer { Data("thumbnail".utf8) })
+        let source = try #require(CGImageSourceCreateWithData(TestMedia.photo(width: 20, height: 10) as CFData, nil))
+        let frame = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        let photo = try await store.importFile(at: vault.makeSource("a.jpg", length: 10))
+        let folder = try await store.createFolder(named: "a", in: nil)
+        let video = try await store.importFile(at: vault.makeSource("a.mov", length: 10), into: folder.id)
+        try await store.moveToTrash(folder.id)
+        for id in [photo.id, folder.id, video.id, FileID()] {
+            await #expect(throws: StorageError.itemNotFound) { try await store.setThumbnail(frame, of: id) }
+        }
+        for id in [photo.id, video.id] { #expect(try await store.thumbnail(of: id) == Data("thumbnail".utf8)) }
+        await store.close()
+        await #expect(throws: StorageError.closed) { try await store.setThumbnail(frame, of: video.id) }
+    }
+
     #if os(macOS)
     /// The only exception is the first video a process renders: on macOS 26 the system then stores its compiled programs
     /// for the graphics chip. They are the same to the byte for different videos. Here it is an unrelated black video, so

@@ -36,6 +36,10 @@ struct SystemThumbnailRenderer: ThumbnailRendering {
         }
     }
 
+    /// Of a picture that is upright already.
+    @concurrent
+    static func thumbnail(of image: CGImage) async -> Data? { autoreleasepool { jpeg(image) } }
+
     private static func photo(_ source: URL) -> CGImage? {
         guard
             let image = CGImageSourceCreateWithURL(

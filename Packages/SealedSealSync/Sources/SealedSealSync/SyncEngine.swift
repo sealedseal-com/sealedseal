@@ -528,19 +528,32 @@ extension SyncEngine {
         try? await vault?.enforceCacheLimit()
     }
 
+    /// Each is sent as a new record first. When iCloud has another one, the store decides which of them stays.
     private func sendThumbnails() async throws {
         var position: Int64 = 0
+        /// The versions in iCloud that are to be replaced.
+        var bases: [String: Data] = [:]
         while true {
             let waiting = try await store.nextThumbnails(
                 after: position, limit: limit(in: .thumbnails), maxBytes: configuration.maxBatchBytes)
             guard let last = waiting.last else { return }
-            let records = waiting.filter { !refused.contains($0.name) }
+            var records = waiting.filter { !refused.contains($0.name) }
             if records.isEmpty {
                 position = last.sequence
-            } else {
-                let saved = try await save(records, in: .thumbnails).saved
-                try await store.confirm(records, systemFields: saved, ifSuspensionsAre: suspensions)
+                continue
             }
+            for index in records.indices { records[index].systemFields = bases[records[index].name] }
+            let first = try await store.willSendThumbnails(records)
+            let (saved, conflicts) = try await save(records, in: .thumbnails)
+            try await store.confirm(records, systemFields: saved, ifSuspensionsAre: suspensions)
+            guard !conflicts.isEmpty else { continue }
+            let received = conflicts.values.reduce(into: [FileID: Data]()) { received, record in
+                if let id = FileID(hex: record.name) { received[id] = record.sealed }
+            }
+            let (kept, hasReplaced) = try await store.resolveThumbnails(
+                received, insteadOf: records, first: first, ifSuspensionsAre: suspensions)
+            for id in kept { bases[id.hex] = conflicts[id.hex]?.systemFields }
+            if hasReplaced { publisher.update { $0.replacedThumbnailVersion += 1 } }
         }
     }
 
@@ -552,12 +565,10 @@ extension SyncEngine {
         let batch = records.map {
             CloudRecord(name: $0.name, sealed: $0.sealed, content: $0.content, systemFields: $0.systemFields)
         }
-        // Thumbnails never change, so they need no versions.
-        let policy = zone == .catalog ? SavePolicy.ifServerRecordUnchanged : .allKeys
         var results: [String: Result<Data, CloudError>] = [:]
         do {
             results = try await request {
-                let results = try await cloud.save(batch, in: zone, policy: policy)
+                let results = try await cloud.save(batch, in: zone, policy: .ifServerRecordUnchanged)
                 // Waiting or a decision may be asked for with a single record too.
                 for case .failure(let error) in results.values where error.stopsSync || error.asksToWait { throw error }
                 return results

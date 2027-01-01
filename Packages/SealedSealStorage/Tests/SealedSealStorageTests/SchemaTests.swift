@@ -21,13 +21,14 @@ import Testing
     @Test func migrationCreatesAllTables() throws {
         try Schema.migrate(database)
         let expected = [
-            "chunks", "contents", "downloads", "entries", "inbox", "meta", "modes", "outbox", "sent", "thumbnails",
+            "chunks", "contents", "downloads", "entries", "inbox", "meta", "modes", "old_thumbnails", "outbox", "sent",
+            "thumbnails",
         ]
         #expect(try tableNames() == expected.map { [.text($0)] })
-        #expect(try database.value("PRAGMA user_version") == .int(5))
+        #expect(try database.value("PRAGMA user_version") == .int(Int64(Schema.version)))
         let strict = try database.value(
             "SELECT count(*) FROM pragma_table_list WHERE strict = 1 AND schema = 'main'")
-        #expect(strict == .int(10))
+        #expect(strict == .int(11))
     }
 
     @Test func migrationIsRepeatable() throws {
@@ -38,9 +39,9 @@ import Testing
     }
 
     @Test func newerDatabaseIsRefused() throws {
-        try database.run("PRAGMA user_version = 6")
-        #expect(throws: StorageError.newerDatabase(version: 6)) { try Schema.migrate(database) }
-        #expect(try database.value("PRAGMA user_version") == .int(6))
+        try database.run("PRAGMA user_version = 7")
+        #expect(throws: StorageError.newerDatabase(version: 7)) { try Schema.migrate(database) }
+        #expect(try database.value("PRAGMA user_version") == .int(7))
         #expect(try tableNames().isEmpty)
     }
 
@@ -206,7 +207,7 @@ import Testing
 
         try database.run("DROP TABLE downloads")
         try Schema.migrate(database)
-        #expect(try database.value("PRAGMA user_version") == .int(5))
+        #expect(try database.value("PRAGMA user_version") == .int(Int64(Schema.version)))
     }
 
     /// A database of version 2 with state of the sync in it.
@@ -222,7 +223,7 @@ import Testing
         let before = try dump(tables)
 
         try Schema.migrate(database)
-        #expect(try database.value("PRAGMA user_version") == .int(5))
+        #expect(try database.value("PRAGMA user_version") == .int(Int64(Schema.version)))
         #expect(try dump(tables) == before)
         // Only content to upload leaves the outbox, not its deletion.
         #expect(
@@ -235,7 +236,7 @@ import Testing
 
     /// The fixture was written by the app before version 2, with chunks of 1024 bytes and the password of `TestVault`.
     /// If the sealed formats change before they are frozen, it has to be replaced.
-    @Test(arguments: [false, true], [1, 2, 3, 4])
+    @Test(arguments: [false, true], [1, 2, 3, 4, 5])
     func oldVaultOpensWithNothingLost(syncOpensFirst: Bool, version: Int) async throws {
         let fixture = try #require(Bundle.module.url(forResource: "Fixtures/vault-schema-1", withExtension: nil))
         let root = directory.url.appending(path: "Vault")
