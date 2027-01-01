@@ -111,7 +111,7 @@ extension SyncEngine {
 
 extension CloudError {
     /// Nothing was saved. After any other error it may have been.
-    fileprivate var isRefusal: Bool {
+    var isRefusal: Bool {
         switch self {
         case .storageFull, .tooLarge, .notSignedIn, .accountUnavailable, .zoneMissing, .zoneDeletedByUser: true
         default: isAboutVersion

@@ -26,7 +26,7 @@ extension VaultStore {
         let sealed = try ThumbnailCipher(vaultKey: try vaultKey()).seal(image, for: id)
         let database = try openDatabase()
         try database.transaction {
-            try OldThumbnails.addCurrent(of: id, in: database)
+            try OldThumbnails.addCurrent(of: id, orNone: true, in: database)
             try OldThumbnails.replace(with: sealed, of: id, in: database)
             try enqueue(.thumbnail, key: id.hex, .save, in: database)
             try database.run(
@@ -53,9 +53,12 @@ enum OldThumbnails {
             [.text(id.hex), nonce(of: sealed)])
     }
 
-    static func addCurrent(of id: FileID, in database: Database) throws {
+    /// With `orNone` an empty nonce stands for no thumbnail, so that `forget` knows about the change.
+    static func addCurrent(of id: FileID, orNone: Bool = false, in database: Database) throws {
         let rows = try database.rows("SELECT sealed FROM thumbnails WHERE file_id = ?", [.text(id.hex)])
-        if let current = SyncStore.data(rows.first?.first) { try add(current, of: id, in: database) }
+        if let current = SyncStore.data(rows.first?.first) ?? (orNone ? Data() : nil) {
+            try add(current, of: id, in: database)
+        }
     }
 
     static func contain(_ sealed: Data, of id: FileID, in database: Database) throws -> Bool {
@@ -101,22 +104,26 @@ extension SyncStore {
         }
     }
 
-    /// Decides about thumbnails that iCloud has instead of the sent `records`, none of which was stored. `first` is what
-    /// `willSendThumbnails` returned for them. Throws as `confirm`.
-    ///
-    /// Returns the files whose own thumbnail is still to be saved, over the version in iCloud, and whether another one was
-    /// taken from there.
-    public func resolveThumbnails(
-        _ received: [FileID: Data], insteadOf records: [OutgoingRecord], first: Set<String>,
-        ifSuspensionsAre expected: Int? = nil
-    ) throws -> (kept: Set<FileID>, hasReplaced: Bool) {
+    /// To be called when iCloud certainly stored none of them. `first` is what `willSendThumbnails` returned.
+    public func thumbnailsWereNotStored(_ records: [OutgoingRecord], first: Set<String>) throws {
         try database.transaction {
-            try Suspensions.check(expected, in: database)
             for record in records where first.contains(record.name) {
                 try database.run(
                     "UPDATE outbox SET choice = ? WHERE sequence = ?",
                     [.int(ThumbnailChoice.waiting.rawValue), .int(record.sequence)])
             }
+        }
+    }
+
+    /// Decides about thumbnails that iCloud has instead of those that were sent. Throws as `confirm`.
+    ///
+    /// Returns the files whose own thumbnail is still to be saved, over the version in iCloud, and whether another one was
+    /// taken from there.
+    public func resolveThumbnails(
+        _ received: [FileID: Data], ifSuspensionsAre expected: Int? = nil
+    ) throws -> (kept: Set<FileID>, hasReplaced: Bool) {
+        try database.transaction {
+            try Suspensions.check(expected, in: database)
             var result: (kept: Set<FileID>, hasReplaced: Bool) = ([], false)
             for (id, sealed) in received {
                 switch try takeThumbnail(sealed, of: id) {

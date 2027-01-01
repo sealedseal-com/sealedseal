@@ -59,7 +59,7 @@ Each is sent as a new record first. When iCloud already has one, it returns it i
 | --- | --- | --- |
 | the same bytes | confirmed | confirmed |
 | one this device knows to be replaced, by its nonce | ours is saved over exactly that version | the same |
-| another one | it is taken and ours is dropped | ours is saved over exactly that version, unless an earlier request with ours may have been stored; then the one in iCloud is taken |
+| another one | it is taken and ours is dropped | ours is saved over exactly that version, unless an earlier request with ours, also one repeated by itself, may have been stored; then the one in iCloud is taken |
 
 What arrives while nothing waits replaces the local one. So the last save in iCloud wins, all devices end with the same thumbnail, and none sends again what was confirmed. A choice made offline or before the app ended waits in the `outbox` and is sent later, also while the vault is locked.
 

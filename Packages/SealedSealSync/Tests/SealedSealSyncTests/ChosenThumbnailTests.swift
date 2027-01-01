@@ -137,6 +137,80 @@ import Testing
         try await expect(expected, of: video, on: [reopened, phone])
     }
 
+    /// Runs `action` once, right before the save of thumbnails with this number, counted from now.
+    private func beforeSave(_ number: Int, _ action: @escaping @Sendable (FakeCloud.Call) async -> Void) async {
+        let left = Mutex(number)
+        await cloud.setBeforeCall { call in
+            guard call.operation == .save, call.zone == .thumbnails else { return }
+            let isNow = left.withLock { left in
+                left -= 1
+                return left == 0
+            }
+            if isNow { await action(call) }
+        }
+    }
+
+    /// iCloud stored the choice, the answer was lost, and the same request is repeated by itself.
+    @Test func repeatedRequestDoesNotReplaceALaterChoice() async throws {
+        let devices = try await makeDevices()
+        let (mac, phone, video) = (devices.mac, devices.phone, devices.video)
+        let first = try await choose(0.2, of: video, on: mac)
+        let later = Mutex<Data?>(nil)
+        // The first save only learns what iCloud has.
+        await beforeSave(2) { [cloud] call in
+            await cloud.fail(.afterStoring(.offline), at: call.number)
+            await beforeSave(1) { _ in
+                await phone.sync()
+                #expect((try? await phone.vault.thumbnail(of: video)) == first)
+                let chosen = try? await choose(0.4, of: video, on: phone)
+                later.withLock { $0 = chosen }
+                await phone.sync()
+            }
+        }
+        await mac.sync()
+        try await expect(try #require(later.withLock { $0 }), of: video, on: [mac, phone])
+    }
+
+    /// iCloud certainly stored nothing of the first request, so the choice stays one.
+    @Test(arguments: [CloudError.tooLarge, .storageFull, .throttled(after: nil)])
+    func refusedRequestKeepsTheChoice(error: CloudError) async throws {
+        let devices = try await makeDevices()
+        let (mac, phone, video) = (devices.mac, devices.phone, devices.video)
+        let other = try await mac.importFile("b.mov", chunks: 1, vaults)
+        await mac.sync()
+        _ = try await choose(0.2, of: video, on: phone)
+        let last = try await choose(0.4, of: video, on: mac)
+        _ = try await choose(0.6, of: other.id, on: mac)
+        await beforeSave(1) { [cloud] call in
+            await cloud.fail(.before(error), at: call.number)
+            await phone.sync()
+        }
+        await mac.sync()
+        try await expect(last, of: video, on: [mac, phone])
+    }
+
+    /// The device that chose had no thumbnail before, so nothing was replaced.
+    @Test func firstThumbnailOfDeletedFileLeavesNothing() async throws {
+        let mac = try await Device("Mac", vaults, cloud)
+        let phone = try await Device("Phone", vaults, cloud)
+        await cloud.setFailure(.other(code: 1)) { $0.operation == .save && $0.zone == .thumbnails }
+        let video = try await phone.importFile("a.mov", chunks: 1, vaults)
+        await phone.sync()
+        await mac.sync()
+        #expect(try await mac.vault.thumbnail(of: video.id) == nil)
+        _ = try await choose(0.2, of: video.id, on: mac)
+        await mac.engine.attach(nil)
+        try await phone.vault.moveToTrash(video.id)
+        try await phone.vault.deletePermanently(video.id)
+        await phone.sync()
+        await cloud.setFailure(.offline) { _ in false }
+        await mac.sync()
+        #expect(await cloud.records(in: .thumbnails).count == 1)
+        await mac.engine.attach(mac.vault)
+        await mac.sync()
+        #expect(await cloud.records(in: .thumbnails).isEmpty)
+    }
+
     private func vaultsQuery(_ sql: String) throws -> [[SQLValue]] {
         let url = vaults.directory.appending(path: "Mac/catalog.sqlite")
         let database = try Database(url: url, create: false)

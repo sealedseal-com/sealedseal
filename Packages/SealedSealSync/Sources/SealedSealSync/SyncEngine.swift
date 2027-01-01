@@ -530,7 +530,7 @@ extension SyncEngine {
 
     /// Saves one batch. What is in neither part of the answer is sent again, or is in `refused` until the next cycle.
     func save(
-        _ records: [OutgoingRecord], in zone: CloudZone
+        _ records: [OutgoingRecord], in zone: CloudZone, attempts: SaveAttempts = SaveAttempts()
     ) async throws -> (saved: [String: Data], conflicts: [String: CloudRecord]) {
         let cloud = cloud
         let batch = records.map {
@@ -539,7 +539,9 @@ extension SyncEngine {
         var results: [String: Result<Data, CloudError>] = [:]
         do {
             results = try await request {
-                let results = try await cloud.save(batch, in: zone, policy: .ifServerRecordUnchanged)
+                let results = try await attempts.send {
+                    try await cloud.save(batch, in: zone, policy: .ifServerRecordUnchanged)
+                }
                 // Waiting or a decision may be asked for with a single record too.
                 for case .failure(let error) in results.values where error.stopsSync || error.asksToWait { throw error }
                 return results
