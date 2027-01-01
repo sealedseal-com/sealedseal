@@ -1,7 +1,8 @@
 import SealedSealCore
 import SwiftUI
 
-/// The thumbnail of a file in a row or a tile. The icon of its type until it is loaded, and when there is none.
+/// The thumbnail of a file or the picture of a folder in a row or a tile. The icon of its type until it is loaded, and
+/// when there is none.
 struct ItemPicture: View {
     let model: VaultBrowser
     let entry: CatalogEntry
@@ -17,17 +18,21 @@ struct ItemPicture: View {
     /// The longer side of an icon in a tile. A thumbnail may be larger.
     private static let tileIconSide: CGFloat = 72
 
+    private var iconSide: CGFloat { size == .row ? Self.rowSide(isTouch: isTouch) : Self.tileIconSide }
+    /// A folder in the trash keeps its icon.
+    private var showsImage: Bool { entry.kind != .folder || model.location != .trash }
+
     var body: some View {
         // The container stays the same when the content changes, so it does not disappear and load again.
         ZStack {
-            if let image = image ?? model.thumbnails.cached(entry.id, size) {
+            if showsImage, let image = image ?? model.thumbnails.cached(entry.id, size) {
                 switch size {
+                case _ where entry.kind == .folder: FolderPictureView(image: image, side: iconSide)
                 case .row: row(image)
                 case .tile: tile(image)
                 }
             } else {
-                ItemIconView(
-                    icon: ItemIcon(entry), side: size == .row ? Self.rowSide(isTouch: isTouch) : Self.tileIconSide)
+                ItemIconView(icon: ItemIcon(entry), side: iconSide)
             }
         }
         // On iPhone and iPad a narrow icon starts at the same edge as everything above and under it.
@@ -39,7 +44,7 @@ struct ItemPicture: View {
         .accessibilityHidden(true)
         .task(id: [model.revision, model.thumbnailVersion, model.pictureVersion]) {
             let current = model.pictureVersion
-            guard image == nil || version != current else { return }
+            guard showsImage, image == nil || version != current else { return }
             let loaded = await model.thumbnail(of: entry, size)
             if !Task.isCancelled { (image, version) = (loaded, current) }
         }
@@ -63,7 +68,7 @@ struct ItemPicture: View {
 }
 
 /// Tells a video from a photo. Readable on any picture.
-private struct VideoMark: View {
+struct VideoMark: View {
     let size: CGFloat
 
     var body: some View {

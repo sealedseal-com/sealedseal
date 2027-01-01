@@ -297,6 +297,8 @@ import Testing
 
         try await store.setPicture(image(width: 200, height: 200), ofFolder: folder.id)
         let first = try #require(try await store.thumbnail(of: folder.id))
+        let other = try await store.createFolder(named: "b", in: nil)
+        #expect(try await store.foldersWithPicture(among: [folder.id, other.id, FileID()]) == [folder.id])
         try await store.setPicture(image(width: 100, height: 100), ofFolder: folder.id)
         let second = try #require(try await store.thumbnail(of: folder.id))
         #expect(first != second)
@@ -305,6 +307,7 @@ import Testing
 
         try await store.setPicture(nil, ofFolder: folder.id)
         #expect(try await store.thumbnail(of: folder.id) == nil)
+        #expect(try await store.foldersWithPicture(among: [folder.id, other.id]).isEmpty)
         await store.close()
         #expect(try await vault.open().thumbnail(of: folder.id) == nil)
         #expect(

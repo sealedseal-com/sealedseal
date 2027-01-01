@@ -44,6 +44,17 @@ extension VaultStore {
         try choose(picture, of: id)
     }
 
+    /// Those of the folders that have a picture. Nothing is decrypted: a removed one is known by its length.
+    public func foldersWithPicture(among ids: [FileID]) throws -> Set<FileID> {
+        let database = try openDatabase()
+        return try ids.reduce(into: []) { found, id in
+            let rows = try database.rows(
+                "SELECT 1 FROM thumbnails WHERE file_id = ? AND length(sealed) > ?",
+                [.text(id.hex), .int(Int64(ThumbnailCipher.overhead))])
+            if !rows.isEmpty { found.insert(id) }
+        }
+    }
+
     private func choose(_ image: Data, of id: FileID) throws {
         let sealed = try ThumbnailCipher(vaultKey: try vaultKey()).seal(image, for: id)
         let database = try openDatabase()

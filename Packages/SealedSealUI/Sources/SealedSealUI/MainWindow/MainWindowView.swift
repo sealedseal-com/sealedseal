@@ -118,6 +118,10 @@ struct MainWindowView: View {
                 MoveSheet(folders: model.moveDestinations(for: Set(ids))) { target in
                     finishPrompt { if let target { await model.move(ids, into: target.folder) } }
                 }
+            case .choosePicture(let folder):
+                PictureSheet(model: model, folder: folder.id) { source in
+                    finishPrompt { if let source { await model.setPicture(of: folder.id, from: source) } }
+                }
             case .deletePermanently, .emptyTrash, .export, nil: EmptyView()
             }
         }
@@ -237,7 +241,7 @@ struct MainWindowView: View {
             }
         case .export(let entry):
             Button(.mainWindow("Export…")) { Task { await export(entry) } }
-        case .newFolder, .rename, .move:
+        case .newFolder, .rename, .move, .choosePicture:
             EmptyView()
         }
         Button(.common("Cancel"), role: .cancel) {}
@@ -265,13 +269,15 @@ enum Prompt {
     case newFolder
     case rename(CatalogEntry)
     case move([FileID])
+    /// For a folder.
+    case choosePicture(CatalogEntry)
     case deletePermanently([FileID])
     case emptyTrash(TrashContents)
     case export(CatalogEntry)
 
     var isAlert: Bool {
         switch self {
-        case .newFolder, .rename, .move: false
+        case .newFolder, .rename, .move, .choosePicture: false
         case .deletePermanently, .emptyTrash, .export: true
         }
     }
@@ -285,6 +291,7 @@ enum Prompt {
         case .newFolder: .mainWindow("New Folder")
         case .rename: .mainWindow("Rename")
         case .move: .mainWindow("Move to")
+        case .choosePicture: .mainWindow("Choose a Picture")
         case .deletePermanently(let ids): .mainWindow("Delete \(ids.count) items permanently?")
         case .emptyTrash: .mainWindow("Empty the Trash?")
         case .export: .mainWindow("The file will leave the vault")
@@ -293,7 +300,7 @@ enum Prompt {
 
     var message: LocalizedStringResource? {
         switch self {
-        case .newFolder, .rename, .move: nil
+        case .newFolder, .rename, .move, .choosePicture: nil
         case .deletePermanently: .mainWindow("This cannot be undone.")
         case .emptyTrash(let contents): Self.message(count: contents.items.count, size: contents.size)
         case .export:

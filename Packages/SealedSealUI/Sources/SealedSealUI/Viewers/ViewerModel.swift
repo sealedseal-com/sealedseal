@@ -35,11 +35,13 @@ public final class ViewerModel {
     private(set) var modeChoice: ModeChoice?
     /// Why the content could not be removed from this device.
     var refusal: VaultError?
-    enum ThumbnailNotice { case saved, failed }
-    /// Shown for a short while after `useAsThumbnail()`.
+    enum ThumbnailNotice { case saved, failed, folderSaved, folderFailed }
+    /// Shown for a short while after `useAsThumbnail()` and `useAsFolderPicture()`.
     private(set) var thumbnailNotice: ThumbnailNotice?
     private var isMakingThumbnail = false
     private var isInTrash = false
+    /// The folder the file lies in, `nil` at the top level.
+    private var folder: FileID?
     @ObservationIgnored var noticeDuration = Duration.seconds(2)
     @ObservationIgnored private var noticeEnd: Task<Void, Never>?
 
@@ -71,7 +73,7 @@ public final class ViewerModel {
     ///   - onClose: The user leaves the viewer or its view disappears; the content is already released.
     ///   - onLocked: The vault turned out to be locked; the content is already released.
     ///   - onDeleted: The file is no longer in the vault; the content is already released.
-    ///   - onThumbnailChange: The file has another thumbnail.
+    ///   - onThumbnailChange: The file has another thumbnail, or its folder another picture.
     ///   - isSharing: Whether the picture or sound leaves the device right now; asked before a video starts.
     init(
         service: any VaultService, entry: CatalogEntry, folderItems: [CatalogEntry], folderName: String?,
@@ -105,6 +107,7 @@ public final class ViewerModel {
         let ready = prepared[entry.id]
         content = ready.map { .photo($0) } ?? .loading
         (status, modeChoice, refusal) = (nil, nil, nil)
+        folder = entry.parentID
         zoom = PhotoZoom()
         if ready?.isAtItsBest != true {
             guard await read(number) else { return }
@@ -156,7 +159,8 @@ public final class ViewerModel {
         guard isShowing(id) else { return }
         do {
             // Also with a folder above it.
-            let items = try await [service.item(id)] + service.path(to: id)
+            let path = try await service.path(to: id)
+            let items = try await [service.item(id)] + path
             let isInTrash = items.contains { $0.trashedAt != nil }
             var newStatus: ItemStatus?
             var folderName: String?
@@ -166,6 +170,7 @@ public final class ViewerModel {
             }
             guard isShowing(id) else { return }
             self.isInTrash = isInTrash
+            folder = path.last?.id
             status = newStatus
             modeChoice = newStatus.flatMap { ModeChoice([(entry.kind, $0)]) { _ in folderName } }
         } catch {
@@ -198,20 +203,49 @@ public final class ViewerModel {
 
     /// Makes the thumbnail of the video from the frame that is shown now.
     func useAsThumbnail() async {
-        guard canUseAsThumbnail, case .video(let video) = content else { return }
+        guard canUseAsThumbnail else { return }
+        let id = entry.id
+        await useShownPicture(.saved, .failed) { [service] in try await service.setThumbnail($0, of: id) }
+    }
+
+    /// Whether the file lies in a folder that could show it.
+    var offersFolderPicture: Bool {
+        switch content {
+        case .photo, .video: folder != nil
+        default: false
+        }
+    }
+
+    var canUseAsFolderPicture: Bool {
+        guard offersFolderPicture, !isMakingThumbnail, !isInTrash else { return false }
+        return if case .video(let video) = content { video.canTakeFrame } else { true }
+    }
+
+    /// Makes the picture of the folder from the photo, or from the frame of the video that is shown now.
+    func useAsFolderPicture() async {
+        guard canUseAsFolderPicture, let folder else { return }
+        await useShownPicture(.folderSaved, .folderFailed) { [service] in
+            try await service.setPicture($0, ofFolder: folder)
+        }
+    }
+
+    private func useShownPicture(
+        _ saved: ThumbnailNotice, _ failed: ThumbnailNotice, _ save: (CGImage) async throws -> Void
+    ) async {
         isMakingThumbnail = true
         defer { isMakingThumbnail = false }
         let id = entry.id
-        let frame = await video.shownFrame()
+        var picture = photo?.image
+        if case .video(let video) = content { picture = await video.shownFrame() }
         guard isShowing(id) else { return }
-        guard let frame else { return show(.failed) }
+        guard let picture else { return show(failed) }
         do {
-            try await service.setThumbnail(frame, of: id)
+            try await save(picture)
             onThumbnailChange()
-            if isShowing(id) { show(.saved) }
+            if isShowing(id) { show(saved) }
         } catch {
             await change { _ in throw error }
-            if isShowing(id), refusal == nil { show(.failed) }
+            if isShowing(id), refusal == nil { show(failed) }
         }
     }
 

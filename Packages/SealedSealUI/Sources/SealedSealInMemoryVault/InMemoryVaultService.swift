@@ -1,9 +1,7 @@
 import Foundation
-import ImageIO
 import SealedSealCore
 import SealedSealUI
 import Synchronization
-import UniformTypeIdentifiers
 
 /// A vault that lives only in memory, for tests and previews. It encrypts nothing and forgets everything on exit.
 /// It follows the rules of the storage plan, so that view models tested against it work with the real vault.
@@ -26,7 +24,7 @@ public actor InMemoryVaultService: VaultService {
     private var session = 0
     var entries: [FileID: CatalogEntry] = [:]
     private var contents: [FileID: Data] = [:]
-    private var thumbnails: [FileID: Data] = [:]
+    var thumbnails: [FileID: Data] = [:]
     private var damagedChunks: [FileID: Set<Int>] = [:]
     var states: [FileID: ItemState] = [:]
     /// How many first chunks of a file that is not whole are on the device.
@@ -294,22 +292,7 @@ public actor InMemoryVaultService: VaultService {
         return StorageUsage(vaultBytes: usage.vault, localBytes: usage.local)
     }
 
-    public func thumbnail(of id: FileID) throws -> Data? {
-        try checkUnlocked()
-        return thumbnails[id]
-    }
-
     // MARK: Changes
-
-    public func setThumbnail(_ frame: CGImage, of id: FileID) throws {
-        guard try item(id).kind == .video, !isInTrash(id) else { throw VaultError.itemNotFound }
-        let data = NSMutableData()
-        guard let target = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil)
-        else { throw VaultError.storage(code: 0) }
-        CGImageDestinationAddImage(target, frame, nil)
-        guard CGImageDestinationFinalize(target) else { throw VaultError.storage(code: 0) }
-        thumbnails[id] = data as Data
-    }
 
     public func takeOverSharedFiles() throws -> [SharedFileProblem] {
         try checkUnlocked()

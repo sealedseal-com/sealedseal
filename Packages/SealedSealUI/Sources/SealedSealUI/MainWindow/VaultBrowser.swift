@@ -68,13 +68,20 @@ public final class VaultBrowser {
     /// Grows with every finished load, so that rows know when to ask for their status again.
     public private(set) var revision = 0
     /// Changes when thumbnails have arrived, so that rows without one ask again.
-    var thumbnailVersion = 0
+    var thumbnailVersion = 0 {
+        didSet { if thumbnailVersion != oldValue { updateFoldersWithPicture() } }
+    }
     /// From `SyncState`.
     @ObservationIgnored var replacedThumbnailVersion = 0 {
         didSet { if replacedThumbnailVersion != oldValue { thumbnailsDidChange() } }
     }
     /// Changes when thumbnails were replaced, so that also rows with one ask again.
     private(set) var pictureVersion = 0
+    /// The folders with a picture the user chose.
+    var foldersWithPicture: Set<FileID> = []
+    /// The folders with a photo or a video to choose from, also deeper in them.
+    private(set) var foldersWithPictureSources: Set<FileID> = []
+    @ObservationIgnored var pictureQuery: Task<Void, Never>?
     public private(set) var selection: Set<FileID> = []
     /// Taps, on the Mac plain clicks, select and deselect items instead of opening them.
     public internal(set) var isSelecting = false
@@ -115,8 +122,10 @@ public final class VaultBrowser {
     @ObservationIgnored private let defaults: UserDefaults
     /// A folder sorted by name, which is what `order` needs, and the trash as the vault gives it.
     @ObservationIgnored private var loadedItems: [CatalogEntry] = [] { didSet { arrangeItems() } }
-    /// Everything outside of the trash, for the search.
-    @ObservationIgnored private(set) var tree: [PlacedEntry] = []
+    /// Everything outside of the trash, each folder before what is in it.
+    @ObservationIgnored private(set) var tree: [PlacedEntry] = [] {
+        didSet { foldersWithPictureSources = FolderPictures.foldersWithSources(in: tree) }
+    }
     @ObservationIgnored var indexing: Task<Void, Never>?
     /// The `revision` whose index is being made.
     @ObservationIgnored var indexedRevision: Int?
@@ -208,6 +217,7 @@ public final class VaultBrowser {
     func thumbnailsDidChange() {
         thumbnails.expire()
         pictureVersion += 1
+        updateFoldersWithPicture()
     }
 
     // MARK: Browsing
@@ -279,6 +289,7 @@ public final class VaultBrowser {
         do {
             let (newFolders, newTree) = try await loadFolders()
             let newLocation = remainingLocation(in: newFolders)
+            let newPictures = try await service.foldersWithPicture(among: newFolders.map(\.id))
             let trash = try await service.trash()
             let newItems =
                 switch newLocation {
@@ -293,6 +304,9 @@ public final class VaultBrowser {
             guard number == loadNumber else { return }
             folders = newFolders
             tree = newTree
+            // An older answer must not replace this one.
+            pictureQuery?.cancel()
+            foldersWithPicture = newPictures
             // The open folder is gone.
             if newLocation != location, !isShowingResults { endSelecting() }
             location = newLocation
@@ -462,6 +476,8 @@ public final class VaultBrowser {
         search = VaultSearch()
         loadedItems = []
         tree = []
+        pictureQuery?.cancel()
+        foldersWithPicture = []
         visibleItems = []
         scrollRequest = nil
         usage = nil
