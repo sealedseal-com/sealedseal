@@ -16,7 +16,8 @@ struct MainWindowView: View {
     @Environment(ShareOut.self) private var shareOut: ShareOut?
     @Environment(SyncModel.self) private var sync: SyncModel?
     @State private var prompt: Prompt?
-    @State private var isChoosingFiles = false
+    @State private var isImporting = false
+    @State private var importChoice = ImportChoice.files
     #if os(macOS)
     @State private var savePanel: NSSavePanel?
     #endif
@@ -33,9 +34,10 @@ struct MainWindowView: View {
                 if model.isSelecting {
                     SelectionHeaderView(model: model, onPrompt: show)
                 } else if isNarrow {
-                    NarrowHeaderView(model: model, layout: $layout, onPrompt: show, onSettings: onSettings)
+                    NarrowHeaderView(
+                        model: model, layout: $layout, onPrompt: show, onSettings: onSettings, onImport: chooseImport)
                 } else {
-                    HeaderView(model: model, layout: $layout, onPrompt: show) { isChoosingFiles = true }
+                    HeaderView(model: model, layout: $layout, onPrompt: show, onImport: chooseImport)
                 }
                 Theme.Colors.border.frame(height: 1)
                 ItemsView(model: model, layout: layout, onPrompt: show)
@@ -49,12 +51,20 @@ struct MainWindowView: View {
         .background(Theme.Colors.background)
         .task { await model.reload() }
         .fileImporter(
-            isPresented: $isChoosingFiles,
-            allowedContentTypes: [.item],
-            allowsMultipleSelection: true
+            isPresented: $isImporting,
+            allowedContentTypes: importChoice == .folder ? [.folder] : [.item],
+            allowsMultipleSelection: importChoice == .files
         ) { result in
             switch result {
-            case .success(let urls): Task { await model.importFiles(urls, into: currentFolder) }
+            case .success(let urls):
+                let isFolder = importChoice == .folder
+                Task {
+                    if isFolder {
+                        await model.importFolders(urls, into: currentFolder)
+                    } else {
+                        await model.importFiles(urls, into: currentFolder)
+                    }
+                }
             case .failure: model.problem = .vault(.sourceUnreadable)
             }
         }
@@ -144,6 +154,11 @@ struct MainWindowView: View {
 
     private func isShowing(_ condition: @escaping (Self) -> Bool) -> Binding<Bool> {
         Binding(get: { condition(self) }, set: { if !$0 { prompt = nil } })
+    }
+
+    private func chooseImport(_ choice: ImportChoice) {
+        importChoice = choice
+        isImporting = true
     }
 
     private func show(_ newPrompt: Prompt) { prompt = newPrompt }

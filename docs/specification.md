@@ -173,17 +173,21 @@ Everything is displayed from memory; no readable form is ever written to disk.
 ### Importing into the vault
 
 - iPhone and iPad: pick from Photos, pick from Files, and a "Save to vault" item in other apps' share sheet.
+- iPhone and iPad: Import is in the menu of the header, on a wide iPad a button, and offers Files… and Folder…, because the system picks either files or a folder.
+- iPhone and iPad: a folder is stored with everything in it, with the same structure and names, also empty folders. It is read whole before anything is stored. What cannot be imported is listed with its path in the folder; the rest is imported. After a cancellation the files and folders imported so far stay. Links inside the folder are not followed, and apps and documents that are folders in fact are refused. Hidden files are imported like any other.
 - Mac: drag and drop into the window, and a file picker.
-- After an import the app asks whether to delete the original. For Photos it reminds the user that the picture stays in Recently Deleted for 30 days.
+- After an import the Mac asks whether to delete the original. On iPhone and iPad an original from Files stays without a question. For Photos it reminds the user that the picture stays in Recently Deleted for 30 days.
 - The vault remembers the original date: when a photo or video was taken or a PDF made, otherwise when the file was last changed.
-- Every regular file can be imported, also with an unknown extension or none. Folders are refused with a clear message, and so are apps and documents that are folders in fact.
+- Every regular file can be imported, also with an unknown extension or none. On the Mac folders are refused with a clear message, and so are apps and documents that are folders in fact.
 - iPhone and iPad: when the app goes to the background with a lock delay, a running import continues for as long as the system allows, usually well under a minute. If that is not enough, the import stops by itself, no unfinished file stays in the vault, and after the return the app lists the files that were not imported.
 - When the vault locks during an import, for whatever reason, the import ends at once and no unfinished file stays in the vault.
 - When the vault locks before the user has confirmed the result of an import, whether the lock ended the import or it had finished or stopped by itself before, the app says after the unlock how many files were not imported. Only this number is kept in memory while the vault is locked, without names; several imports give one number. A result that the user has confirmed and files that the user has cancelled are not reported.
 
 #### From the share sheet on iPhone and iPad
 
-- SealedSeal is offered when at least one file is shared, whatever its type is, and not for links and pieces of text alone. What is not a file is refused in the sheet, each with a message. A text that another app registers with the same type as a TXT file cannot be told from one, so SealedSeal is offered for it.
+- SealedSeal is offered when at least one file is shared, whatever its type is, and not for links and pieces of text alone. What is not a file is refused in the sheet, each with a message that says to choose Import in SealedSeal and pick the files or the folder there. That includes a folder: the files that wait for the app have no place for a structure, so nothing of it is saved. A text that another app registers with the same type as a TXT file cannot be told from one, so SealedSeal is offered for it.
+- A caption or a link that comes with the files, or instead of a file, is not saved, and the sheet says so. A plain text that the other app gives without a file and without a name counts as such. When an item has both a text and the address of a file, the file is saved.
+- A file that comes without a name is called by its kind and the day, for example "Photo 2027-01-01.jpeg". A temporary name made by the system is never used.
 - Face ID or Touch ID is asked for at every use, also when the vault is open in the app. There is no password in the sheet; without biometrics, or without a vault, it says what to do in the app and saves nothing.
 - The files are encrypted in the sheet, one after another, with the progress of each. The sheet stays open until the last one is finished or cancelled. A file that is not finished leaves nothing behind.
 - The encrypted files wait outside of the vault, in a directory only the app and its extension can reach. The app adds them to the top level of the vault after the next unlock or return to the app, and at once when it is unlocked next to the other app on iPad. Only then are they synchronized.

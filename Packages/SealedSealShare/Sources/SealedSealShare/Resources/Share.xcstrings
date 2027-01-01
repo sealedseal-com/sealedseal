@@ -31,6 +31,16 @@
         }
       }
     },
+    "File" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soubor"
+          }
+        }
+      }
+    },
     "File %lld" : {
       "localizations" : {
         "cs" : {
@@ -81,22 +91,22 @@
         }
       }
     },
-    "Only files can be saved, not links, text or folders." : {
-      "localizations" : {
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Uložit lze jen soubory, ne odkazy, text nebo složky."
-          }
-        }
-      }
-    },
     "Open SealedSeal and unlock the vault first. Then share the files again." : {
       "localizations" : {
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nejdřív otevřete SealedSeal a odemkněte trezor. Potom soubory nasdílejte znovu."
+          }
+        }
+      }
+    },
+    "Photo" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fotka"
           }
         }
       }
@@ -221,6 +231,16 @@
         }
       }
     },
+    "This app did not share the files themselves. In SealedSeal choose Import and pick the files or the folder there." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tato aplikace nesdílela samotné soubory. V SealedSealu zvolte Vložit a soubory nebo složku vyberte tam."
+          }
+        }
+      }
+    },
     "Try Again" : {
       "localizations" : {
         "cs" : {
@@ -237,6 +257,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "V nastavení SealedSealu zapněte Face ID nebo Touch ID. Potom soubory nasdílejte znovu."
+          }
+        }
+      }
+    },
+    "Video" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Video"
           }
         }
       }

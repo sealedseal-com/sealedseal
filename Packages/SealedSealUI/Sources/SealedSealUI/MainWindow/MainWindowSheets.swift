@@ -5,6 +5,7 @@ import SwiftUI
 struct ImportOutcomeView: View {
     let model: VaultBrowser
     let outcome: ImportOutcome
+    @Environment(\.isTouch) private var isTouch
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -20,7 +21,8 @@ struct ImportOutcomeView: View {
                 .frame(maxHeight: 220)
                 .fixedSize(horizontal: false, vertical: true)
             }
-            if outcome.originals.isEmpty {
+            // iPhone and iPad have no Trash, so the originals stay without a question.
+            if outcome.originals.isEmpty || isTouch {
                 Button(.common("OK")) { model.keepOriginals() }
                     .buttonStyle(.themePrimary)
                     .keyboardShortcut(.defaultAction)
