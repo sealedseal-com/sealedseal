@@ -145,13 +145,14 @@ public protocol VaultService: Sendable {
     func move(_ id: FileID, into parent: FileID?) async throws -> CatalogEntry
     /// Returns only when the file is stored durably, so the original may be deleted afterwards.
     /// On any error nothing is left in the vault. A name already used in the folder gets a number.
+    /// `name` replaces the name of `source`; its extension decides the type.
     ///
     /// The caller holds the access to a security-scoped `source` for the whole call.
     /// A `source` that is only in the cloud is downloaded first by the service it belongs to.
     /// `progress` is called on any thread. It gets `.encrypting(0)` once the file is on the device; a successful import
     /// stored the file exactly as it is during this call.
     func importFile(
-        at source: URL, into parent: FileID?, progress: @escaping @Sendable (ImportStep) -> Void
+        at source: URL, named name: String?, into parent: FileID?, progress: @escaping @Sendable (ImportStep) -> Void
     ) async throws -> CatalogEntry
     /// Takes files that the share extension has left for this vault into its top level. It happens by itself after each
     /// unlock; call it also when the app becomes active with the vault open. Waits for one that already runs. When it
@@ -204,6 +205,12 @@ extension VaultService {
     public func uploadOverCellular(_ ids: [FileID]) async throws {}
 
     public func setShownItems(_ ids: Set<FileID>) async {}
+
+    public func importFile(
+        at source: URL, into parent: FileID?, progress: @escaping @Sendable (ImportStep) -> Void
+    ) async throws -> CatalogEntry {
+        try await importFile(at: source, named: nil, into: parent, progress: progress)
+    }
 
     public func export(_ id: FileID, to target: URL) async throws { try await export(id, to: target) { _ in } }
 }

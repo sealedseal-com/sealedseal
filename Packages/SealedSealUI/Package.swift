@@ -15,7 +15,9 @@ let package = Package(
     targets: [
         .target(
             name: "SealedSealUI",
-            dependencies: ["SealedSealCore"],
+            dependencies: [
+                "SealedSealCore", .product(name: "SealedSealDelivery", package: "SealedSealCore"),
+            ],
             resources: [.process("Resources")]
         ),
         // A vault that exists only in memory, for tests and previews. It encrypts nothing.
@@ -25,7 +27,10 @@ let package = Package(
         ),
         .testTarget(
             name: "SealedSealUITests",
-            dependencies: ["SealedSealUI", "SealedSealInMemoryVault", "SealedSealCore"]
+            dependencies: [
+                "SealedSealUI", "SealedSealInMemoryVault", "SealedSealCore",
+                .product(name: "SealedSealDelivery", package: "SealedSealCore"),
+            ]
         ),
     ]
 )
