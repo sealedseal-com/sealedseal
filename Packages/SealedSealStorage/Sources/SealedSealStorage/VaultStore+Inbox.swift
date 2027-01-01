@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 import SealedSealCore
 
 /// What the changes from other devices did to the catalog.
@@ -9,7 +10,7 @@ public struct CatalogChanges: Sendable, Equatable {
 
     public var isEmpty: Bool { changed.isEmpty && added.isEmpty && deleted.isEmpty }
 
-    fileprivate mutating func recordUpdate(of id: FileID, isNew: Bool) {
+    mutating func recordUpdate(of id: FileID, isNew: Bool) {
         if isNew {
             added.insert(id)
         } else if !added.contains(id) {
@@ -61,7 +62,8 @@ extension VaultStore {
     /// Merges the entries received from iCloud into the catalog and queues what the merge changed.
     ///
     /// A record that cannot be opened stays in the inbox. The entry on this device then stays as it is and is not sent
-    /// over that record. A newer version of the app, or a newer record, resolves it.
+    /// over that record. A newer version of the app, or a newer record, resolves it. The same goes for a record that the
+    /// database refuses; the others are applied.
     ///
     /// Works in batches, each in one transaction. After an error the finished ones stay applied, and the next successful
     /// call reports also their changes.
@@ -77,33 +79,64 @@ extension VaultStore {
         let cipher = CatalogCipher(vaultKey: try vaultKey())
         var last: Int64 = 0
         while true {
-            var state = InboxState(index: index, unreadableRecords: unreadableRecords, changes: unreportedChanges)
-            let count = try database.transaction { () -> Int in
-                let rows = try database.rows(
-                    "SELECT rowid, record_name FROM inbox WHERE rowid > ? ORDER BY rowid LIMIT ?",
-                    [.int(last), .int(Int64(Self.inboxBatchSize))])
-                for row in rows {
-                    guard case .int(let id) = row[0], case .text(let name) = row[1] else { continue }
-                    last = id
-                    try apply(name, to: &state, in: database, cipher: cipher)
-                }
-                return rows.count
+            let rows = try database.rows(
+                "SELECT rowid, record_name FROM inbox WHERE rowid > ? ORDER BY rowid LIMIT ?",
+                [.int(last), .int(Int64(Self.inboxBatchSize))])
+            var names: [String] = []
+            for row in rows {
+                guard case .int(let id) = row[0], case .text(let name) = row[1] else { continue }
+                last = id
+                names.append(name)
             }
-            // What cannot be removed now is removed when the vault is opened again.
-            for id in state.deletedFiles { try? chunks.remove(id) }
-            (index, unreadableRecords, unreportedChanges) = (state.index, state.unreadableRecords, state.changes)
-            guard count == Self.inboxBatchSize else { break }
+            try merge(names[...], in: database, cipher: cipher)
+            guard rows.count == Self.inboxBatchSize else { break }
         }
         if index.hidesOrphans, try Self.joiningState(in: database) == .fetched {
             try database.transaction { try Self.finishJoining(in: database) }
             index.hidesOrphans = false
-            for id in index.orphans { unreportedChanges.recordUpdate(of: id, isNew: true) }
+            try waitForFolders(in: database)
+            for id in index.orphans.subtracting(index.waitingForFolder) {
+                unreportedChanges.recordUpdate(of: id, isNew: true)
+            }
+        } else {
+            try waitForFolders(in: database)
         }
         // Not only after a reported change: a record may say just that the content is complete in iCloud now. What a failed
         // call has applied is covered by the next one, which finds the rest of the inbox.
         if last > 0 { refreshDownloads() }
         defer { unreportedChanges = CatalogChanges() }
         return unreportedChanges
+    }
+
+    /// In one transaction. When the database refuses a record, the batch is halved until only that one is left out.
+    private func merge(_ names: ArraySlice<String>, in database: Database, cipher: CatalogCipher) throws {
+        guard let first = names.first else { return }
+        var state = InboxState(index: index, unreadableRecords: unreadableRecords, changes: unreportedChanges)
+        do {
+            try database.transaction {
+                for name in names { try apply(name, to: &state, in: database, cipher: cipher) }
+            }
+        } catch  where Self.concernsOneRecord(error) {
+            guard names.count > 1 else {
+                unreadableRecords.insert(first)
+                return
+            }
+            let middle = names.startIndex + names.count / 2
+            try merge(names[..<middle], in: database, cipher: cipher)
+            return try merge(names[middle...], in: database, cipher: cipher)
+        }
+        // What cannot be removed now is removed when the vault is opened again.
+        for id in state.deletedFiles { try? chunks.remove(id) }
+        (index, unreadableRecords, unreportedChanges) = (state.index, state.unreadableRecords, state.changes)
+    }
+
+    /// Otherwise the whole storage is in trouble, such as a full disk, and the next call tries everything again.
+    private static func concernsOneRecord(_ error: any Error) -> Bool {
+        switch error {
+        case StorageError.database(let code): [SQLITE_CONSTRAINT, SQLITE_MISMATCH, SQLITE_TOOBIG].contains(code & 0xff)
+        case is StorageError: false
+        default: error is CoreError
+        }
     }
 
     private func apply(
@@ -162,7 +195,7 @@ extension VaultStore {
         let known = state.index[entry.id]
         if entry.deletedAt != nil {
             if try Self.finishDeletion(entry, isOwn: false, in: database) { state.deletedFiles.append(entry.id) }
-            guard known != nil else { return }
+            guard known != nil else { return state.index.recordDeletion(of: entry.id) }
             state.index.remove(entry.id)
             state.changes.recordDeletion(of: entry.id)
         } else if known == nil || sealed != record.localSealed {
