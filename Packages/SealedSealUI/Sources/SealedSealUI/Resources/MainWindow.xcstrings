@@ -549,12 +549,32 @@
         }
       }
     },
-    "Drop files here or choose Import. You can add photos, videos, PDF and text files." : {
+    "Drop files or folders here or choose Import. You can add photos, videos, PDF and text files." : {
       "localizations" : {
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Přetáhněte sem soubory nebo zvolte Vložit. Přidat můžete fotky, videa, PDF a textové soubory."
+            "value" : "Přetáhněte sem soubory nebo složky, nebo zvolte Vložit. Přidat můžete fotky, videa, PDF a textové soubory."
+          }
+        }
+      }
+    },
+    "Not everything in it was imported." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nevložilo se z ní všechno."
+          }
+        }
+      }
+    },
+    "These folders stay where they are:" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tyto složky zůstanou na svém místě:"
           }
         }
       }
@@ -655,6 +675,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Jen v iCloudu"
+          }
+        }
+      }
+    },
+    "It changed during the import or could not be read again." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Během vkládání se změnila nebo ji nešlo znovu přečíst."
           }
         }
       }

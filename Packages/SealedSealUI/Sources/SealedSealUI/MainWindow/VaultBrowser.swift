@@ -116,6 +116,15 @@ public final class VaultBrowser {
     @ObservationIgnored var cancelCurrentImport: (() -> Void)?
     /// Tests replace it.
     @ObservationIgnored var listFolder: OutsideFolder.List = OutsideFolder.list
+    /// Only the Mac has a Trash the user can empty. Elsewhere the imported folders are not even read again. Tests replace
+    /// it.
+    @ObservationIgnored var offersTrash: Bool = {
+        #if os(macOS)
+        true
+        #else
+        false
+        #endif
+    }()
     /// The user has cancelled the current file, so it is not reported.
     @ObservationIgnored var isCurrentFileCancelled = false
     /// The vault was locked or the app ran out of time in the background, so the rest of the running import is only
