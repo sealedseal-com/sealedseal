@@ -26,6 +26,9 @@ actor HookedVault: VaultService {
         beforeImport = action
     }
 
+    /// The next import has the number 1 again.
+    func restartCounting() { importCount = 0 }
+
     /// Called when the answer is known and before it is returned.
     func setDuringUsage(_ action: @escaping @Sendable () async -> Void) { duringUsage = action }
 

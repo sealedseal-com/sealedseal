@@ -21,8 +21,18 @@ struct ImportOutcomeView: View {
                 .frame(maxHeight: 220)
                 .fixedSize(horizontal: false, vertical: true)
             }
+            let keptFolders = outcome.folders.filter { $0.state != .complete }
+            if !keptFolders.isEmpty {
+                Text(.mainWindow("These folders stay where they are:")).font(Theme.Fonts.bodyEmphasized)
+                ViewThatFits(in: .vertical) {
+                    rows(of: keptFolders)
+                    ScrollView { rows(of: keptFolders) }
+                }
+                .frame(maxHeight: 120)
+                .fixedSize(horizontal: false, vertical: true)
+            }
             // iPhone and iPad have no Trash, so the originals stay without a question.
-            if outcome.originals.isEmpty || isTouch {
+            if !outcome.hasOriginalsToTrash || isTouch {
                 Button(.common("OK")) { model.keepOriginals() }
                     .buttonStyle(.themePrimary)
                     .keyboardShortcut(.defaultAction)
@@ -49,17 +59,36 @@ struct ImportOutcomeView: View {
 
     private var failures: some View {
         LazyVStack(alignment: .leading, spacing: 10) {
-            ForEach(outcome.failures) { failure in
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: failure.fileName).lineLimit(1).truncationMode(.middle)
-                    Text(failure.error.message)
-                        .foregroundStyle(Theme.Colors.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .accessibilityElement(children: .combine)
+            ForEach(outcome.failures) { row($0.fileName, $0.error.message) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func rows(of folders: [ImportedFolder]) -> some View {
+        LazyVStack(alignment: .leading, spacing: 10) {
+            ForEach(Array(folders.enumerated()), id: \.offset) { _, folder in
+                row(folder.original.url.lastPathComponent, reason(for: folder.state))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func reason(for state: ImportedFolder.State) -> LocalizedStringResource {
+        switch state {
+        case .changed: .mainWindow("It changed during the import or could not be read again.")
+        case .cancelled: .mainWindow("You cancelled before it was checked for changes.")
+        case .unchecked, .complete, .incomplete: .mainWindow("Not everything in it was imported.")
+        }
+    }
+
+    private func row(_ name: String, _ message: LocalizedStringResource) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(verbatim: name).lineLimit(1).truncationMode(.middle)
+            Text(message)
+                .foregroundStyle(Theme.Colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 

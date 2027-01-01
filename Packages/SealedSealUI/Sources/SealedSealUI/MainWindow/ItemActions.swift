@@ -175,7 +175,7 @@ enum VaultItemsDrag {
 }
 
 extension View {
-    /// Files from outside are imported into the folder, items of the vault are moved into it.
+    /// Files and folders from outside are imported into the folder, items of the vault are moved into it.
     func dropsIntoFolder(_ folder: FileID?, of model: VaultBrowser, isEnabled: Bool = true) -> some View {
         modifier(FolderDrop(model: model, folder: folder, isEnabled: isEnabled))
     }
@@ -225,7 +225,7 @@ extension VaultBrowser {
             for provider in items { ids += await VaultItemsDrag.ids(from: provider) }
             await move(ids, into: folder)
             if urls.count < files.count { problem = .vault(.sourceUnreadable) }
-            await importFiles(urls, into: folder)
+            await importItems(urls, into: folder)
         }
         return true
     }

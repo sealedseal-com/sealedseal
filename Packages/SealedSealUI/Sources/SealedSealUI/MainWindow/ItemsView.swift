@@ -74,7 +74,9 @@ struct ItemsView: View {
             ) {
                 if !isTouch {
                     Text(
-                        .mainWindow("Drop files here or choose Import. You can add photos, videos, PDF and text files.")
+                        .mainWindow(
+                            "Drop files or folders here or choose Import. You can add photos, videos, PDF and text files."
+                        )
                     )
                     .foregroundStyle(Theme.Colors.textSecondary)
                     .multilineTextAlignment(.center)

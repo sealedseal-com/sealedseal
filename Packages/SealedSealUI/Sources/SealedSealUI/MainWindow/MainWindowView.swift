@@ -16,10 +16,12 @@ struct MainWindowView: View {
     @Environment(ShareOut.self) private var shareOut: ShareOut?
     @Environment(SyncModel.self) private var sync: SyncModel?
     @State private var prompt: Prompt?
+    #if os(macOS)
+    /// The open panel for an export or an import.
+    @State private var panel: NSSavePanel?
+    #else
     @State private var isImporting = false
     @State private var importChoice = ImportChoice.files
-    #if os(macOS)
-    @State private var savePanel: NSSavePanel?
     #endif
 
     var body: some View {
@@ -50,6 +52,7 @@ struct MainWindowView: View {
         .foregroundStyle(Theme.Colors.textPrimary)
         .background(Theme.Colors.background)
         .task { await model.reload() }
+        #if !os(macOS)
         .fileImporter(
             isPresented: $isImporting,
             allowedContentTypes: importChoice == .folder ? [.folder] : [.item],
@@ -68,6 +71,7 @@ struct MainWindowView: View {
             case .failure: model.problem = .vault(.sourceUnreadable)
             }
         }
+        #endif
         .alert(
             Text(prompt?.title ?? .common("OK")), isPresented: isShowing { $0.prompt?.isAlert == true },
             presenting: prompt, actions: alertActions
@@ -133,7 +137,7 @@ struct MainWindowView: View {
         #if os(macOS)
         .modifier(DragExportQuestion(model: model, isFree: prompt == nil))
         // The panel shows the name of a file, so it must not outlive the window content after a lock.
-        .onDisappear { savePanel?.cancel(nil) }
+        .onDisappear { panel?.cancel(nil) }
         #endif
     }
 
@@ -157,8 +161,23 @@ struct MainWindowView: View {
     }
 
     private func chooseImport(_ choice: ImportChoice) {
+        #if os(macOS)
+        guard panel == nil else { return }
+        let openPanel = NSOpenPanel()
+        openPanel.canChooseFiles = true
+        openPanel.canChooseDirectories = true
+        openPanel.allowsMultipleSelection = true
+        panel = openPanel
+        let folder = currentFolder
+        Task {
+            let response = await openPanel.begin()
+            if panel === openPanel { panel = nil }
+            if response == .OK { await model.importItems(openPanel.urls, into: folder) }
+        }
+        #else
         importChoice = choice
         isImporting = true
+        #endif
     }
 
     private func show(_ newPrompt: Prompt) { prompt = newPrompt }
@@ -186,13 +205,15 @@ struct MainWindowView: View {
 
     private func export(_ entry: CatalogEntry) async {
         #if os(macOS)
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = entry.name
-        panel.isExtensionHidden = false
-        savePanel = panel
-        let response = await panel.begin()
-        savePanel = nil
-        guard response == .OK, let target = panel.url else { return }
+        // Only one is known at a time, and after a lock each has to be closed.
+        panel?.cancel(nil)
+        let savePanel = NSSavePanel()
+        savePanel.nameFieldStringValue = entry.name
+        savePanel.isExtensionHidden = false
+        panel = savePanel
+        let response = await savePanel.begin()
+        if panel === savePanel { panel = nil }
+        guard response == .OK, let target = savePanel.url else { return }
         await model.export(entry.id, to: target)
         #endif
     }

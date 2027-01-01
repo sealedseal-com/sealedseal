@@ -381,12 +381,12 @@
         }
       }
     },
-    "Only files can be imported, not folders. Some documents and apps are folders too: compress them and import the archive." : {
+    "Links cannot be imported, nor can apps and documents that are in fact folders. Compress those and import the archive." : {
       "localizations" : {
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vložit lze jen soubory, ne složky. Složkou jsou i některé dokumenty a aplikace: zkomprimujte je a vložte archiv."
+            "value" : "Odkazy vložit nelze, stejně jako aplikace a dokumenty, které jsou ve skutečnosti složkami. Zkomprimujte je a vložte archiv."
           }
         }
       }

@@ -115,7 +115,8 @@ struct HeaderView: View {
     }
 }
 
-/// What the user is going to pick. On iPhone and iPad the system offers either files or folders, not both.
+/// What the user is going to pick. On iPhone and iPad the system offers either files or folders, not both. The panel of
+/// the Mac takes them together, so the choice means nothing there.
 enum ImportChoice {
     case files, folder
 }

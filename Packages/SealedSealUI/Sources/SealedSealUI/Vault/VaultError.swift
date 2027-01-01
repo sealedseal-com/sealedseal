@@ -75,7 +75,7 @@ public enum VaultError: Error, Equatable, Sendable {
         case .diskFull: .error("There is not enough free space on this device. Free some space and try again.")
         case .notARegularFile:
             .error(
-                "Only files can be imported, not folders. Some documents and apps are folders too: compress them and import the archive."
+                "Links cannot be imported, nor can apps and documents that are in fact folders. Compress those and import the archive."
             )
         case .sourceUnreadable: .error("The file could not be read.")
         case .sourceDownloadFailed:

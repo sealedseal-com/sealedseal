@@ -101,7 +101,7 @@ An error, a cancellation or closing the vault before the commit adds nothing.
 
 A file in a folder of a cloud service (OneDrive, iCloud Drive, Dropbox and others) may be only in the cloud. The app itself writes no readable copy of it. The download is made by the service, into its own folder and as if the user opened the file, so the readable file then stays there until the user or the service removes it. On the Mac the import shows how far the download is if the service publishes it to other programs.
 
-A folder chosen on iPhone or iPad is read by one coordinated read for each of its folders, for which the service can first download the list of what is inside. Each file is then imported as above, one after another. Whether a service downloads also the files already for the read of their folder is up to the service and the system.
+A folder is read by one coordinated read for each of its folders, for which the service can first download the list of what is inside. Each file is then imported as above, one after another. Whether a service downloads also the files already for the read of their folder is up to the service and the system. On the Mac the folder is read in the same way again after its import and before it is moved to the Trash, to find out whether it has changed.
 
 The original date (`originalDate` of the entry) is the first available of:
 
