@@ -30,28 +30,36 @@ extension VaultBrowser {
     }
 }
 
-/// The order of the items, in the menu of the header. Not in the trash, which has its own order.
+/// The order of the items, in the menu of a wide header. Not in the trash, which has its own order.
 struct SortMenu: View {
     let model: VaultBrowser
 
     var body: some View {
         if model.location != .trash {
             Menu {
-                ForEach(ItemOrder.Criterion.allCases, id: \.self) { criterion in
-                    let isChosen = model.order.criterion == criterion
-                    // Not a picker, which ignores the choice of what is already chosen.
-                    Toggle(isOn: Binding(get: { isChosen }, set: { _ in model.sortAndAnnounce(by: criterion) })) {
-                        Text(criterion.title)
-                        // The second line of the item; VoiceOver reads it too.
-                        if isChosen { Text(model.order.directionTitle) }
-                    }
-                }
+                SortChoices(model: model)
             } label: {
                 Label {
                     Text(.mainWindow("Sort By"))
                 } icon: {
                     Image(systemName: "arrow.up.arrow.down")
                 }
+            }
+        }
+    }
+}
+
+struct SortChoices: View {
+    let model: VaultBrowser
+
+    var body: some View {
+        ForEach(ItemOrder.Criterion.allCases, id: \.self) { criterion in
+            let isChosen = model.order.criterion == criterion
+            // Not a picker, which ignores the choice of what is already chosen.
+            Toggle(isOn: Binding(get: { isChosen }, set: { _ in model.sortAndAnnounce(by: criterion) })) {
+                Text(criterion.title)
+                // The second line of the item; VoiceOver reads it too.
+                if isChosen { Text(model.order.directionTitle) }
             }
         }
     }
