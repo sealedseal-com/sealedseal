@@ -1,12 +1,15 @@
 import SealedSealCore
 import SwiftUI
 
-/// What the bar at the bottom of a narrow window offers, and what is left for its menu More.
+/// What the bar at the bottom of a narrow window or the row under the header on the Mac offers, and what is left for its
+/// menu More.
 struct ActionBar: Equatable {
     enum Item: Hashable {
         case importItems, newFolder, sort, layout
         case share, move, keep, moveToTrash
         case restore, deletePermanently, emptyTrash
+        /// Starts and ends selecting by clicks on the Mac.
+        case select, done
         case more
     }
 
@@ -67,6 +70,26 @@ extension ActionBar {
     }
 }
 
+extension ActionBar {
+    /// The row under the header on the Mac. The items keep their places, whatever is selected.
+    @MainActor init(rowFor model: VaultBrowser) {
+        let isInTrash = model.location == .trash
+        let itemActions = model.itemActions(
+            for: model.selectedItems, canShareOut: false, isInTrash: isInTrash, isTouch: false)
+        var items: [Item] = [model.isSelecting ? .done : .select]
+        items += isInTrash ? [.restore, .deletePermanently, .emptyTrash] : [.move, .keep, .moveToTrash, .more, .sort]
+        // Without the sync there is nothing to choose, as in the menus of items.
+        if !model.isSynchronized { items.removeAll { $0 == .keep } }
+        self.items = items
+        more = More(itemActions: itemActions.subtracting(items.compactMap(\.itemAction)))
+        var disabled = Set(items.filter { item in item.itemAction.map { !itemActions.contains($0) } ?? false })
+        if more.isEmpty { disabled.insert(.more) }
+        if !model.isLoaded || model.items.isEmpty { disabled.insert(.select) }
+        if !model.canEmptyTrash { disabled.insert(.emptyTrash) }
+        self.disabled = disabled.intersection(items)
+    }
+}
+
 extension ActionBar.Item {
     /// The same action in `ItemMenu`.
     fileprivate var itemAction: ItemAction? {
@@ -77,7 +100,7 @@ extension ActionBar.Item {
         case .moveToTrash: .moveToTrash
         case .restore: .restore
         case .deletePermanently: .deletePermanently
-        case .importItems, .newFolder, .sort, .layout, .emptyTrash, .more: nil
+        case .importItems, .newFolder, .sort, .layout, .emptyTrash, .select, .done, .more: nil
         }
     }
 
@@ -95,6 +118,8 @@ extension ActionBar.Item {
         case .restore: .mainWindow("Restore")
         case .deletePermanently: .mainWindow("Delete Permanently")
         case .emptyTrash: .mainWindow("Empty Trash")
+        case .select: .mainWindow("Select")
+        case .done: .mainWindow("Done")
         case .more: .mainWindow("More")
         }
     }
@@ -112,6 +137,8 @@ extension ActionBar.Item {
         case .restore: "arrow.uturn.backward"
         case .deletePermanently: "xmark.bin"
         case .emptyTrash: "trash"
+        case .select: "checkmark.circle"
+        case .done: "checkmark"
         case .more: "ellipsis"
         }
     }

@@ -89,6 +89,35 @@ struct MainWindowRenderings {
             size: CGSize(width: 480, height: 500))
     }
 
+    /// The smallest window with the row of the actions.
+    @Test func actionRow() async throws {
+        let (service, browser) = try await makeVault()
+        await service.setSynchronized(true)
+        _ = try await service.createFolder(named: "Smlouvy", in: nil)
+        let files = [("najem-bytu.pdf", 1_200_000), ("predani-bytu.pdf", 3_400_000), ("rozpocet.xlsx", 48_000)]
+        for (name, size) in files {
+            try await service.addFile(named: name, content: Data(count: size), into: nil)
+        }
+        await browser.reload()
+        func render(_ name: String, _ layout: MainWindowView.ItemLayout = .list) async throws {
+            try await OffscreenRenderer.render(
+                MainWindowView(model: browser, layout: .constant(layout)).environment(AutoLock {}),
+                named: "main-11-row-\(name)", size: CGSize(width: 860, height: 720)
+            ) { browser.statuses.count >= browser.items.count }
+        }
+        try await render("nothing")
+        browser.select(browser.items[1].id)
+        try await render("one")
+        browser.startSelecting()
+        browser.select(browser.items[2].id, .toggle)
+        try await render("selecting")
+        try await render("selecting-grid", .grid)
+        await browser.moveToTrash(browser.selectedItems.map(\.id))
+        await browser.go(to: .trash)
+        browser.select(browser.items[0].id)
+        try await render("trash")
+    }
+
     @Test func emptyStates() async throws {
         let (service, browser) = try await makeVault()
         await browser.reload()

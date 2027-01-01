@@ -36,6 +36,8 @@ struct ItemsView: View {
         .onCommand(#selector(NSResponder.selectAll(_:))) { model.selectAll() }
             #endif
             .onAppear { isFocused = true }
+            // Command-A then means the items and not the text in the search.
+            .onChange(of: model.isSelecting) { if model.isSelecting, !isTouch { isFocused = true } }
             .task(id: StatusRequest(selection: model.selection, revision: model.revision)) {
                 await model.loadSelectedStatuses()
             }
@@ -315,6 +317,7 @@ struct ItemRow: View {
     private var columns: some View {
         Columns {
             HStack(spacing: 10) {
+                if model.isSelecting { SelectionMark(isSelected: isSelected) }
                 picture
                 VStack(alignment: .leading, spacing: 0) {
                     title

@@ -343,6 +343,22 @@ import Testing
         #expect(itemView(for: try event(.rightMouseDown, points[1], in: window), in: window) == nil)
         #expect(itemView(for: try event(.leftMouseDown, points[1], in: window, flags: .control), in: window) == nil)
 
+        // While selecting, each click adds or removes the item and a double click opens nothing.
+        browser.startSelecting()
+        try click(points[2], in: window)
+        #expect(browser.selection == [browser.items[1].id, browser.items[2].id])
+        try click(points[1], in: window)
+        try click(points[0], in: window)
+        try click(points[0], in: window, count: 2)
+        #expect(browser.selection == [browser.items[2].id] && browser.isSelecting && fixture.opened.isEmpty)
+        // The Edit menu sends Command-A to what has the focus, which is the list after a click.
+        try await fixture.wait(for: "the focus") {
+            host.layoutSubtreeIfNeeded()
+            _ = window.firstResponder?.tryToPerform(#selector(NSResponder.selectAll(_:)), with: nil)
+            return browser.selection.count == browser.items.count
+        }
+        browser.endSelecting()
+
         for id in [fixture.files[0].id, fixture.photos.id] {
             let index = try #require(browser.items.firstIndex { $0.id == id })
             try click(points[index], in: window)

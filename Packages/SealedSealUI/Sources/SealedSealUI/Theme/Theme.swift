@@ -6,8 +6,8 @@ public enum Theme {
         public static let background = Color(hex: 0x16181C)
         public static let sidebar = Color(hex: 0x111316)
         public static let player = Color(hex: 0x0E1013)
-        /// The background of the app icon, from `assets/brand/app-icon.svg`.
-        static let iconBackground = Color(hex: 0x102235)
+        /// The dark blue behind the seal with the door, `assets/brand/lock-seal.svg`, in the About window.
+        static let sealBackground = Color(hex: 0x102235)
         /// Lines between the parts of a window.
         public static let border = Color(hex: 0x262A31)
         /// Lines between rows of a list.
@@ -50,6 +50,8 @@ public enum Theme {
         /// Only in pictures made by tests, smaller in the same ratio as the other text.
         static let barLabel = Font.system(size: 8.5)
         static let barIcon = Font.system(size: 15)
+        /// In front of an item while selecting.
+        static let rowMark = Font.system(size: 16)
         /// Headings of columns and sections; shown in capitals with `sectionHeadingTracking`.
         public static let sectionHeading = Font.system(size: 11, weight: .semibold)
         static let viewerTitle = Font.system(size: 15, weight: .semibold)
@@ -64,6 +66,7 @@ public enum Theme {
         /// The bar at the bottom of a narrow window.
         static let barLabel = Font.caption2
         static let barIcon = Font.title3
+        static let rowMark = title
         public static let sectionHeading = Font.caption.weight(.semibold)
         static let viewerTitle = Font.headline
         static let recoveryKey = Font.system(.body, design: .monospaced, weight: .medium)
