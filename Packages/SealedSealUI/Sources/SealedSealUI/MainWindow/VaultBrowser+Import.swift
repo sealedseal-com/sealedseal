@@ -54,8 +54,8 @@ public struct ImportProgress: Equatable, Sendable {
         }
     }
 
-    mutating func finishFile() {
-        finishedFiles += 1
+    mutating func finishFile(count: Int = 1) {
+        finishedFiles += count
         fraction = 0
         stage = .waiting
     }
@@ -63,6 +63,7 @@ public struct ImportProgress: Equatable, Sendable {
 
 public struct ImportFailure: Identifiable, Equatable, Sendable {
     public let id = UUID()
+    /// For a file in an imported folder the path from that folder.
     public let fileName: String
     public let error: VaultError
 }
@@ -74,13 +75,17 @@ public struct ImportOutcome: Sendable {
 }
 
 struct ImportJob {
-    let source: URL
+    let node: ImportNode
     let parent: FileID?
+    /// The chosen folder it is in.
+    var folder: ImportedOriginal?
 }
 
 /// The file an item was imported from. It keeps the access to the file until the user decides about it.
 public final class ImportedOriginal: Sendable {
     public let url: URL
+    /// The chosen folder the file is in. The system gave the access only to that one.
+    private let folder: ImportedOriginal?
     private let hasAccess: Bool
     private let state = Mutex<State?>(nil)
 
@@ -91,8 +96,9 @@ public final class ImportedOriginal: Sendable {
     }
 
     /// Create it before the import, which needs the access.
-    init(url: URL) {
+    init(url: URL, in folder: ImportedOriginal? = nil) {
         self.url = url
+        self.folder = folder
         hasAccess = url.startAccessingSecurityScopedResource()
     }
 
@@ -128,13 +134,24 @@ extension VaultBrowser {
 
     /// Imports files one after another. When an import is already running, they are added to it.
     public func importFiles(_ sources: [URL], into parent: FileID?) async {
-        guard !isLocked, !sources.isEmpty else { return }
-        importQueue += sources.map { ImportJob(source: $0, parent: parent) }
+        await importNodes(
+            sources.map { ImportNode(url: $0, path: $0.lastPathComponent, content: .file) }, into: parent)
+    }
+
+    /// Imports folders with everything in them, in the same way and with the same structure and names.
+    public func importFolders(_ sources: [URL], into parent: FileID?) async {
+        await importNodes(
+            sources.map { ImportNode(url: $0, path: $0.lastPathComponent, content: .unreadFolder) }, into: parent)
+    }
+
+    private func importNodes(_ nodes: [ImportNode], into parent: FileID?) async {
+        guard !isLocked, !nodes.isEmpty else { return }
+        importQueue += nodes.map { ImportJob(node: $0, parent: parent) }
         if importProgress != nil {
-            importProgress?.totalFiles += sources.count
+            importProgress?.totalFiles += nodes.count
             return
         }
-        importProgress = ImportProgress(fileName: "", finishedFiles: 0, totalFiles: sources.count, fraction: 0)
+        importProgress = ImportProgress(fileName: "", finishedFiles: 0, totalFiles: nodes.count, fraction: 0)
         isImportInterrupted = false
         // Strong on purpose: also after a lock the import must let go of its files before the app is suspended.
         let backgroundID = backgroundImport?.importDidStart(filesInUse: filesInUse) { self.interruptImport() }
@@ -142,7 +159,6 @@ extension VaultBrowser {
         while !importQueue.isEmpty {
             let job = importQueue.removeFirst()
             await run(job, outcome: &outcome)
-            importProgress?.finishFile()
         }
         if let backgroundID { backgroundImport?.importDidEnd(backgroundID) }
         // First the end, so that the last call only starts the time of the lock again.
@@ -166,7 +182,7 @@ extension VaultBrowser {
     public func cancelImport() {
         importQueue = []
         isCurrentFileCancelled = true
-        currentImport?.cancel()
+        cancelCurrentImport?()
         onImportEnd()
     }
 
@@ -178,14 +194,14 @@ extension VaultBrowser {
         // Nothing to report when the user has cancelled everything. Files may have been added after that.
         guard importProgress != nil, !isCurrentFileCancelled || !importQueue.isEmpty else { return }
         isImportInterrupted = true
-        currentImport?.cancel()
+        cancelCurrentImport?()
         onImportEnd()
     }
 
     /// What a lock would hide from the user. A running import adds the rest when it ends.
     var unreportedFileCount: Int {
         var count = notImportedCount + (importOutcome?.failures.count ?? 0)
-        if importProgress != nil, isImportInterrupted { count += importQueue.count }
+        if importProgress != nil, isImportInterrupted { count += importQueue.reduce(0) { $0 + $1.node.leaves.count } }
         return count
     }
 
@@ -203,26 +219,87 @@ extension VaultBrowser {
     }
 
     private func run(_ job: ImportJob, outcome: inout ImportOutcome) async {
-        let name = job.source.lastPathComponent
-        guard !isImportInterrupted else {
-            outcome.failures.append(ImportFailure(fileName: name, error: .importInterrupted))
-            return
-        }
-        importProgress?.fileName = name
+        guard !isImportInterrupted else { return fail(job.node, .importInterrupted, outcome: &outcome) }
+        importProgress?.fileName = job.node.url.lastPathComponent
         isCurrentFileCancelled = false
-        let original = ImportedOriginal(url: job.source)
+        switch job.node.content {
+        case .file:
+            await importFile(job, outcome: &outcome)
+            importProgress?.finishFile()
+        case .unreadFolder: await readFolder(job, outcome: &outcome)
+        case .folder(let children): await makeFolder(job, with: children, outcome: &outcome)
+        case .refused(let error): fail(job.node, error, outcome: &outcome)
+        }
+    }
+
+    /// Nothing of the node is imported, which is reported for every file in it.
+    private func fail(_ node: ImportNode, _ error: VaultError, outcome: inout ImportOutcome) {
+        let leaves = node.leaves
+        outcome.failures += leaves.map { leaf in
+            // What could not be imported anyway keeps its own reason.
+            if case .refused(let reason) = leaf.content { return ImportFailure(fileName: leaf.path, error: reason) }
+            return ImportFailure(fileName: leaf.path, error: error)
+        }
+        importProgress?.finishFile(count: leaves.count)
+    }
+
+    /// Puts the folder back into the queue with everything that is in it. Nothing is in the vault yet.
+    private func readFolder(_ job: ImportJob, outcome: inout ImportOutcome) async {
+        let folder = ImportedOriginal(url: job.node.url)
+        filesInUse.enter()
+        let task = Task { @concurrent [listFolder, filesInUse, weak self] in
+            defer { filesInUse.leave() }
+            return try await ImportNode.reading(folder.url, path: job.node.path, with: listFolder) {
+                // Slow for a large folder in the cloud, so the vault must not lock meanwhile.
+                Task { @MainActor in if self?.isImportRunning == true { self?.onImportProgress() } }
+            }
+        }
+        cancelCurrentImport = { task.cancel() }
+        defer { cancelCurrentImport = nil }
+        do {
+            let node = try await task.value
+            guard !isCurrentFileCancelled else { throw CancellationError() }
+            importProgress?.totalFiles += node.leaves.count - 1
+            importQueue.insert(ImportJob(node: node, parent: job.parent, folder: folder), at: 0)
+        } catch is CancellationError {
+            if isCurrentFileCancelled { return importProgress?.finishFile() ?? () }
+            fail(job.node, .importInterrupted, outcome: &outcome)
+        } catch {
+            fail(job.node, VaultError(error), outcome: &outcome)
+        }
+    }
+
+    private func makeFolder(_ job: ImportJob, with children: [ImportNode], outcome: inout ImportOutcome) async {
+        do {
+            let entry = try await service.createFolder(named: job.node.url.lastPathComponent, in: job.parent)
+            if !isLocked { onImportProgress() }
+            let children = isCurrentFileCancelled ? [] : children
+            importQueue.insert(
+                contentsOf: children.map { ImportJob(node: $0, parent: entry.id, folder: job.folder) }, at: 0)
+            if children.isEmpty { importProgress?.finishFile() }
+        } catch VaultError.locked {
+            fail(job.node, .importInterrupted, outcome: &outcome)
+            report(VaultError.locked)
+        } catch {
+            fail(job.node, VaultError(error), outcome: &outcome)
+        }
+    }
+
+    private func importFile(_ job: ImportJob, outcome: inout ImportOutcome) async {
+        let name = job.node.path
+        let original = ImportedOriginal(url: job.node.url, in: job.folder)
         let number = importProgress?.finishedFiles
         filesInUse.enter()
         // Not on the main actor, whose thread may be waiting for the end; see `BackgroundImport`.
         let task = Task { @concurrent [service, filesInUse, weak self] in
             defer { filesInUse.leave() }
-            return try await service.importFile(at: job.source, into: job.parent) { step in
+            return try await service.importFile(at: job.node.url, into: job.parent) { step in
                 if case .encrypting = step { original.rememberState() }
                 Task { @MainActor in self?.advanceImport(ofFile: number, to: step) }
             }
         }
-        currentImport = task
-        defer { currentImport = nil }
+        cancelCurrentImport = { task.cancel() }
+        defer { cancelCurrentImport = nil }
         do {
             _ = try await task.value
             outcome.originals.append(original)

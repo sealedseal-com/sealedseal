@@ -6,6 +6,8 @@ struct NarrowHeaderView: View {
     @Binding var layout: MainWindowView.ItemLayout
     let onPrompt: (Prompt) -> Void
     let onSettings: (() -> Void)?
+    let onImport: (ImportChoice) -> Void
+    @Environment(\.isTouch) private var isTouch
     @State private var anchor = ShareAnchor()
 
     var body: some View {
@@ -69,6 +71,17 @@ struct NarrowHeaderView: View {
             Divider()
         }
         if model.location != .trash {
+            if isTouch {
+                Menu {
+                    ImportButtons(onImport: onImport)
+                } label: {
+                    Label {
+                        Text(.mainWindow("Import"))
+                    } icon: {
+                        Image(systemName: "plus")
+                    }
+                }
+            }
             Button(.mainWindow("New Folder…")) { onPrompt(.newFolder) }
         }
         Picker(selection: $layout) {

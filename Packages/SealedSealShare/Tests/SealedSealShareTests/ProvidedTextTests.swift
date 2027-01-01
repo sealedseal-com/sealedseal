@@ -82,6 +82,48 @@ import UniformTypeIdentifiers
         #expect(place.count(in: "ready") == 0 && place.count(in: "staging") == 0)
     }
 
+    /// What OneDrive sends for a folder: a string with a link, whose file is an archive of that string and not its text.
+    @Test(arguments: [nil, "Trip", "Trip.txt"]) func linkToSharedFolderIsNotStored(name: String?) async throws {
+        let link = "https://example.com/f/made-up-folder" as NSString
+        for type in [UTType.plainText, .text, .utf16PlainText] {
+            let item = NSItemProvider(item: link, typeIdentifier: type.identifier)
+            item.suggestedName = name
+            let providers = [item, content(type, try archived(link), name: name)]
+            #expect(await save(providers) == [.failed(.notAFile), .failed(.notAFile)], "\(type)")
+        }
+        // This type is never a file, so the sheet stops before it asks for Face ID.
+        #expect(!ProvidedItem(content(.utf8PlainText, try archived(link), name: name)).isFile)
+        #expect(place.count(in: "ready") == 0 && place.count(in: "staging") == 0)
+    }
+
+    /// A folder by its address, alone and with its type, and what an app may claim to be a file.
+    @Test func folderIsNotStoredEvenInPart() async throws {
+        let inside = try place.makeSource("inside.txt", "content")
+        let folder = inside.deletingLastPathComponent()
+        let typed = NSItemProvider(object: folder as NSURL)
+        typed.registerFileRepresentation(forTypeIdentifier: UTType.folder.identifier, visibility: .all) {
+            $0(folder, true, nil)
+            return nil
+        }
+        let claimed = NSItemProvider()
+        claimed.registerFileRepresentation(
+            forTypeIdentifier: UTType.data.identifier, fileOptions: [.openInPlace], visibility: .all
+        ) {
+            $0(folder, true, nil)
+            return nil
+        }
+        let providers = [NSItemProvider(object: folder as NSURL), typed, claimed, try file("a.zip", .zip)]
+        #expect(await save(providers) == [.failed(.notAFile), .failed(.notAFile), .failed(.notAFile), .saved])
+        #expect(place.count(in: "staging") == 0)
+        #expect(try await place.takeOver() == ["a.zip"])
+    }
+
+    @Test func messageSaysWhatToDo() {
+        let message = String(localized: FileProblem.notAFile.message)
+        #expect(message.contains("choose Import") && message.contains("folder"))
+        #expect(String(localized: ShareModel.StopReason.noFile.message) == message)
+    }
+
     /// The owner would believe that the picture is safe.
     @Test(arguments: [nil, "IMG_1.jpeg"]) func textInsteadOfPictureFails(name: String?) async throws {
         let link = try #require(NSURL(string: "https://example.com/a"))
