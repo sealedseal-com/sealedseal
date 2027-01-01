@@ -155,7 +155,9 @@ public final class ViewerModel {
         let id = entry.id
         guard isShowing(id) else { return }
         do {
-            let isInTrash = try await service.item(id).trashedAt != nil
+            // Also with a folder above it.
+            let items = try await [service.item(id)] + service.path(to: id)
+            let isInTrash = items.contains { $0.trashedAt != nil }
             var newStatus: ItemStatus?
             var folderName: String?
             if try await service.isSynchronized() {

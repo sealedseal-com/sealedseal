@@ -106,6 +106,23 @@ import Testing
         model.close()
     }
 
+    /// Another device moves a folder above the open video to the trash; the entry of the video stays as it was.
+    @Test func isNotOfferedInAFolderInTheTrash() async throws {
+        let (vault, model) = try await open(await Self.makeVideo())
+        let outer = try await vault.createFolder(named: "a", in: nil)
+        let inner = try await vault.createFolder(named: "b", in: outer.id)
+        _ = try await vault.move(model.entry.id, into: inner.id)
+        await model.refresh()
+        #expect(model.canUseAsThumbnail)
+        try await vault.moveToTrash(outer.id)
+        await model.refresh()
+        #expect(!model.canUseAsThumbnail)
+        _ = try await vault.restore(outer.id)
+        await model.refresh()
+        #expect(model.canUseAsThumbnail)
+        model.close()
+    }
+
     @Test func textsAreInBothLanguages() throws {
         #expect(NSImage(systemSymbolName: "photo.badge.checkmark", accessibilityDescription: nil) != nil)
         for (text, english, czech) in [
