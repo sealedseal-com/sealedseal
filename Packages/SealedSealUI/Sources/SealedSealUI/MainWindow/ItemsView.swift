@@ -11,7 +11,6 @@ struct ItemsView: View {
     private static let tileSpacing: CGFloat = 12
     @FocusState private var isFocused: Bool
     @State private var width: CGFloat = 0
-    @State private var place = ScrollPlace()
     @Environment(\.isTouch) private var isTouch
     @Environment(\.isNarrow) private var isNarrow
 
@@ -25,7 +24,7 @@ struct ItemsView: View {
                 if !model.isSelecting { model.clearSelection() }
             }
             .contextMenu {
-                if model.location != .trash, !model.isSelecting {
+                if model.showsFolder, !model.isSelecting {
                     Button(.mainWindow("New Folder…")) { onPrompt(.newFolder) }
                 }
             }
@@ -47,34 +46,43 @@ struct ItemsView: View {
         let revision: Int
     }
 
+    private var shown: Shown { Shown(order: model.order, items: model.items, request: model.scrollRequest) }
+
     @ViewBuilder private var content: some View {
-        if model.loadFailed {
+        if model.loadFailed, !model.isShowingResults {
             EmptyState(icon: "exclamationmark.triangle", title: .mainWindow("The content could not be loaded")) {
                 Button(.common("Try Again")) { Task { await model.reload() } }.buttonStyle(.themeSecondary)
             }
-        } else if !model.isLoaded {
+        } else if !model.isLoaded, !model.isShowingResults {
             Color.clear
         } else if !model.items.isEmpty {
             ScrollViewReader { scroll in
                 VStack(spacing: 0) {
                     if layout == .list, !isTouch { ListHeading(model: model) }
                     ScrollView { items.padding(.bottom, 16) }
-                        .onScrollTargetVisibilityChange(idType: FileID.self) { place.visible = Set($0) }
+                        .onScrollTargetVisibilityChange(idType: FileID.self) { model.visibleItems = Set($0) }
                 }
                 .padding(.top, 8)
                 .padding(.horizontal, edge)
                 .onChange(of: model.cursor) { _, cursor in
                     if let cursor { scroll.scrollTo(cursor) }
                 }
-                .onChange(of: Shown(order: model.order, items: model.items)) { old, new in
-                    if old.order != new.order {
+                .onChange(of: shown, initial: true) { old, new in
+                    if let request = new.request {
+                        scroll.scrollTo(request.id, anchor: request.isAtTop ? .top : .center)
+                        model.scrollRequest = nil
+                    } else if old.order != new.order {
                         // What was on the screen may now be anywhere.
                         if let id = model.cursor ?? new.items.first?.id { scroll.scrollTo(id) }
-                    } else if let id = place.itemToKeep(from: old.items, to: new.items) {
+                    } else if let id = model.itemToKeep(from: old.items, to: new.items) {
                         scroll.scrollTo(id, anchor: .top)
                     }
                 }
             }
+            // The results start at the top, whatever was scrolled in the folder.
+            .id(model.isShowingResults)
+        } else if model.isShowingResults {
+            EmptyState(icon: "magnifyingglass", title: .mainWindow("Nothing found")) {}
         } else if model.location == .trash {
             EmptyState(icon: "trash", title: .mainWindow("The trash is empty")) {}
         } else {
@@ -145,7 +153,7 @@ struct ItemsView: View {
         if model.isSelecting, !hasCommand { return .ignored }
         switch press.key {
         case .upArrow where hasCommand:
-            guard let folder = model.currentFolder else { return .ignored }
+            guard !model.isShowingResults, let folder = model.currentFolder else { return .ignored }
             Task { await model.go(to: .folder(folder.parent)) }
         case .downArrow where hasCommand, .return: openCursor()
         case .upArrow: model.moveSelection(by: -itemsPerRow, extending: extending)
@@ -178,19 +186,16 @@ struct ItemsView: View {
 private struct Shown: Equatable {
     let order: ItemOrder
     let items: [CatalogEntry]
+    let request: ScrollRequest?
 }
 
-/// Which items are on the screen, so that a change above them does not move them away. Not observed: scrolling must not
-/// draw the whole list again.
-@MainActor private final class ScrollPlace {
-    var visible: Set<FileID> = []
-
+extension VaultBrowser {
     /// The item that should be the first on the screen again. `nil` when nothing has moved, and at the top, where new
-    /// items should be seen.
-    func itemToKeep(from old: [CatalogEntry], to new: [CatalogEntry]) -> FileID? {
-        guard let top = old.firstIndex(where: { visible.contains($0.id) }), top > 0 else { return nil }
+    /// items should be seen. So a change above the items on the screen does not move them away.
+    fileprivate func itemToKeep(from old: [CatalogEntry], to new: [CatalogEntry]) -> FileID? {
+        guard let top = old.firstIndex(where: { visibleItems.contains($0.id) }), top > 0 else { return nil }
         let places = Dictionary(uniqueKeysWithValues: new.enumerated().map { ($1.id, $0) })
-        guard let kept = old[top...].first(where: { visible.contains($0.id) && places[$0.id] != nil }) else {
+        guard let kept = old[top...].first(where: { visibleItems.contains($0.id) && places[$0.id] != nil }) else {
             return nil
         }
         return places[kept.id] == top ? nil : kept.id
@@ -290,6 +295,7 @@ struct ItemRow: View {
             picture
         } name: {
             title.lineLimit(2)
+            ResultPlace(model: model, entry: entry)
         } details: {
             Group {
                 ItemSize(model: model, entry: entry)
@@ -310,7 +316,10 @@ struct ItemRow: View {
         Columns {
             HStack(spacing: 10) {
                 picture
-                title
+                VStack(alignment: .leading, spacing: 0) {
+                    title
+                    ResultPlace(model: model, entry: entry)
+                }
             }
         } kind: {
             Text(entry.typeTitle).foregroundStyle(Theme.Colors.textSecondary)
@@ -368,6 +377,7 @@ struct ItemTile: View {
             ItemPicture(model: model, entry: entry, size: .tile)
             Text(verbatim: entry.name).lineLimit(1).truncationMode(.middle)
                 .font(isSelected ? Theme.Fonts.bodyEmphasized : Theme.Fonts.body)
+            ResultPlace(model: model, entry: entry)
             ItemSize(model: model, entry: entry).font(Theme.Fonts.caption)
             ItemStatusLabel(model: model, id: entry.id).font(Theme.Fonts.caption).lineLimit(1)
                 .padding(.horizontal, Self.statusPadding - Self.padding)

@@ -334,7 +334,8 @@ public final class AppModel {
         viewer?.close()
         viewer = ViewerModel(
             service: service, entry: entry, folderItems: browser.items,
-            folderName: browser.currentFolder?.entry.name,
+            folderName: browser.isShowingResults
+                ? String(localized: .mainWindow("Search Results")) : browser.currentFolder?.entry.name,
             onClose: { [weak self] in
                 // The view of an older viewer may disappear after a new one is open, which is not closed.
                 if case .closed = self?.viewer?.content { self?.viewer = nil }
