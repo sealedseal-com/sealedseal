@@ -50,6 +50,8 @@ public enum Theme {
         /// Only in pictures made by tests, smaller in the same ratio as the other text.
         static let barLabel = Font.system(size: 8.5)
         static let barIcon = Font.system(size: 15)
+        /// In front of an item while selecting.
+        static let rowMark = Font.system(size: 16)
         /// Headings of columns and sections; shown in capitals with `sectionHeadingTracking`.
         public static let sectionHeading = Font.system(size: 11, weight: .semibold)
         static let viewerTitle = Font.system(size: 15, weight: .semibold)
@@ -64,6 +66,7 @@ public enum Theme {
         /// The bar at the bottom of a narrow window.
         static let barLabel = Font.caption2
         static let barIcon = Font.title3
+        static let rowMark = title
         public static let sectionHeading = Font.caption.weight(.semibold)
         static let viewerTitle = Font.headline
         static let recoveryKey = Font.system(.body, design: .monospaced, weight: .medium)

@@ -30,7 +30,7 @@ extension VaultBrowser {
     }
 }
 
-/// The order of the items, in the menu of a wide header. Not in the trash, which has its own order.
+/// The order of the items, in the menu of the header of a wide iPad. Not in the trash, which has its own order.
 struct SortMenu: View {
     let model: VaultBrowser
 

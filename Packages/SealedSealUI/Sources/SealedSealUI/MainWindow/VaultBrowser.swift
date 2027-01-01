@@ -70,7 +70,7 @@ public final class VaultBrowser {
     /// Changes when thumbnails have arrived, so that rows without one ask again.
     var thumbnailVersion = 0
     public private(set) var selection: Set<FileID> = []
-    /// iPhone and iPad: taps select and deselect items instead of opening them.
+    /// Taps, on the Mac plain clicks, select and deselect items instead of opening them.
     public internal(set) var isSelecting = false
     /// The item the keyboard moves from.
     public private(set) var cursor: FileID?
@@ -363,7 +363,8 @@ public final class VaultBrowser {
         items.filter { selection.contains($0.id) }
     }
 
-    /// `extend` selects everything between the item selected last without extending and this one.
+    /// `extend` selects everything between the item selected last without extending and this one. While selecting, it
+    /// adds that to what is selected.
     public func select(_ id: FileID, _ mode: SelectionMode = .replace) {
         guard let index = items.firstIndex(where: { $0.id == id }) else { return }
         cursor = id
@@ -376,7 +377,8 @@ public final class VaultBrowser {
             anchor = id
         case .extend:
             let start = items.firstIndex { $0.id == anchor } ?? index
-            selection = Set(items[min(start, index)...max(start, index)].map(\.id))
+            let range = Set(items[min(start, index)...max(start, index)].map(\.id))
+            selection = isSelecting ? selection.union(range) : range
             anchor = items[start].id
         }
     }
