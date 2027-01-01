@@ -23,13 +23,28 @@ public protocol SharedItem: Sendable {
 
 extension SharedItem {
     /// The name for the vault: the one the sheet shows, with an extension that says what was really delivered. When
-    /// nothing of it can be used, it is the name of the delivered file.
-    func savedName(delivered: URL) -> String {
-        let original = delivered.lastPathComponent
-        let own = delivered.pathExtension
+    /// nothing of it can be used, it is the name of the delivered file, and without one the kind of the file and `date`.
+    func savedName(delivered: URL, on date: Date = .now) -> String {
+        let isTemporary = TemporaryName.matches(delivered.lastPathComponent)
+        let original = isTemporary ? nil : delivered.lastPathComponent
+        // The system calls a file of a type without an extension "tmp".
+        let own = isTemporary && delivered.pathExtension == "tmp" ? "" : delivered.pathExtension
         // An extension with a viewer goes first, the usual one of the type before a rare one of the file.
         let known = [own, fileExtension ?? ""].first(where: Self.hasViewer) ?? (own.isEmpty ? fileExtension : own)
-        return [name, original].lazy.compactMap { $0.flatMap { acceptedName($0, extension: known) } }.first ?? original
+        return [name, original].lazy.compactMap { $0.flatMap { acceptedName($0, extension: known) } }.first
+            ?? Self.newName(extension: known ?? "", on: date)
+    }
+
+    private static func newName(extension known: String, on date: Date) -> String {
+        let suffix = known.isEmpty ? "" : ".\(known)"
+        let title: LocalizedStringResource =
+            switch FileType(forFilename: "a\(suffix)")?.kind {
+            case .photo: .share("Photo")
+            case .video: .share("Video")
+            default: .share("File")
+            }
+        let day = date.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
+        return "\(String(localized: title)) \(day)\(suffix)"
     }
 
     private static func hasViewer(_ fileExtension: String) -> Bool {
@@ -61,6 +76,17 @@ extension SharedItem {
     }
 }
 
+/// The name of a file the system makes when the other app gives only content, without a file and without a name.
+enum TemporaryName {
+    static func matches(_ name: String) -> Bool { name.hasPrefix(".com.apple.Foundation.NSItemProvider.") }
+}
+
+private final class Flag: Sendable {
+    private let value = Mutex(false)
+    var isSet: Bool { value.withLock { $0 } }
+    func set() { value.withLock { $0 = true } }
+}
+
 /// The permission to read a file in place, separated for the tests.
 struct ScopedAccess: Sendable {
     var start: @Sendable (URL) -> Bool = { $0.startAccessingSecurityScopedResource() }
@@ -74,6 +100,8 @@ public struct ProvidedItem: SharedItem {
     /// The first one is the closest to the original.
     private let type: UTType?
     private let access: ScopedAccess
+    /// The type was only that of a caption; the file is something else.
+    private let isCaptionType = Flag()
 
     public init(_ provider: NSItemProvider) { self.init(provider, access: ScopedAccess()) }
 
@@ -99,9 +127,46 @@ public struct ProvidedItem: SharedItem {
         return files.first { $0.preferredFilenameExtension != nil } ?? files.first ?? (hasFileURL ? .fileURL : nil)
     }
 
-    public var name: String? { provider.suggestedName }
+    /// Types of a text that is not said to be anything more. A table or a contact has a type of its own.
+    private static let plainTexts: Set<UTType> = [
+        .text, .plainText, .utf8PlainText, .utf16PlainText, .utf16ExternalPlainText,
+    ]
+
+    private enum Delivered {
+        case file, notAFile
+        /// Perhaps only a text about the file, whose address is there too.
+        case textWithAddress
+    }
+
+    /// Another app can give a caption or a link where a file is expected. What cannot be a file must not be saved, because
+    /// the user would believe that the file is safe.
+    private func check(_ url: URL, isInPlace: Bool, as type: UTType) -> Delivered {
+        guard !isInPlace else { return .file }
+        let isTemporary = TemporaryName.matches(url.lastPathComponent)
+        // With a suggested name the delivered one says nothing about where the content comes from.
+        let isProven = !isTemporary && provider.suggestedName == nil
+        let hasAddress = provider.registeredContentTypes.contains(.fileURL)
+        if type.conforms(to: .text), hasAddress, !isProven { return .textWithAddress }
+        if isTemporary, Self.plainTexts.contains(type) { return .notAFile }
+        return Self.isArchivedText(url) ? .notAFile : .file
+    }
+
+    /// A string or a link that an app gives as an item of another type comes as an archive of that object.
+    private static func isArchivedText(_ url: URL) -> Bool {
+        let start = Data("bplist00".utf8)
+        guard let file = try? FileHandle(forReadingFrom: url) else { return false }
+        defer { try? file.close() }
+        // Longer ones are not texts about a file, and the memory of an extension is small.
+        let limit = 4 * 1024 * 1024
+        guard (try? file.read(upToCount: start.count)) == start, let size = try? file.seekToEnd(), size <= limit,
+            (try? file.seek(toOffset: 0)) != nil, let data = try? file.readToEnd()
+        else { return false }
+        return (try? NSKeyedUnarchiver.unarchivedObject(ofClasses: [NSString.self, NSURL.self], from: data)) != nil
+    }
+
+    public var name: String? { provider.suggestedName.flatMap { TemporaryName.matches($0) ? nil : $0 } }
     public var isFile: Bool { type != nil }
-    public var fileExtension: String? { type?.preferredFilenameExtension }
+    public var fileExtension: String? { isCaptionType.isSet ? nil : type?.preferredFilenameExtension }
 
     public func withFile(
         progress: @escaping @Sendable (Double?) -> Void, _ body: @escaping @Sendable (URL) async throws -> Void
@@ -114,17 +179,35 @@ public struct ProvidedItem: SharedItem {
                 let loading =
                     if type == .fileURL {
                         // The content of this type would be the address, not the file.
-                        provider.loadObject(ofClass: URL.self) { url, _ in delivery.deliver(url) }
+                        loadByAddress(delivery)
                     } else {
                         // In place when the other app allows it. Otherwise the system makes a copy, which only it handles.
-                        provider.loadInPlaceFileRepresentation(forTypeIdentifier: type.identifier) { url, _, _ in
-                            delivery.deliver(url)
+                        provider.loadInPlaceFileRepresentation(forTypeIdentifier: type.identifier) { url, inPlace, _ in
+                            receive(url, isInPlace: inPlace, as: type, for: delivery)
                         }
                     }
                 delivery.follow(loading, progress)
             }
         } onCancel: {
             delivery.cancel()
+        }
+    }
+
+    private func receive(_ url: URL?, isInPlace: Bool, as type: UTType, for delivery: Delivery) {
+        switch url.map({ check($0, isInPlace: isInPlace, as: type) }) {
+        case .file?, nil: delivery.deliver(url)
+        case .notAFile?: delivery.deliver(nil, problem: .notARegularFile)
+        // Short, so its progress is not followed.
+        case .textWithAddress?: _ = loadByAddress(delivery)
+        }
+    }
+
+    private func loadByAddress(_ delivery: Delivery) -> Progress {
+        provider.loadObject(ofClass: URL.self) { url, _ in
+            if let url, UTType(filenameExtension: url.pathExtension)?.conforms(to: .text) != true {
+                isCaptionType.set()
+            }
+            delivery.deliver(url)
         }
     }
 }
@@ -181,7 +264,8 @@ private final class Delivery: Sendable {
     private var isEnded: Bool { state.withLock { if case .ended = $0.phase { true } else { false } } }
 
     /// Called by the system on its own thread. The file may disappear when this returns, so it waits for the reading.
-    func deliver(_ url: URL?) {
+    /// Without a file it ends with `problem`.
+    func deliver(_ url: URL?, problem: StorageError = .sourceUnreadable) {
         // Before the task exists, because it may start to read at once.
         let scoped = url.flatMap { access.start($0) ? $0 : nil }
         let started = state.withLock { state -> (CheckedContinuation<Void, any Error>, Task<Void, any Error>?)? in
@@ -201,7 +285,7 @@ private final class Delivery: Sendable {
             if let scoped { access.stop(scoped) }
             return
         }
-        guard let reading else { return continuation.resume(throwing: StorageError.sourceUnreadable) }
+        guard let reading else { return continuation.resume(throwing: problem) }
         let end = DispatchSemaphore(value: 0)
         Task {
             _ = await reading.result
