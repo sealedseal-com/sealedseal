@@ -11,6 +11,7 @@ actor HookedVault: VaultService {
     private var beforeImport: (@Sendable (_ number: Int) async -> Void)?
     private var duringImport: (@Sendable (Int, @escaping @Sendable (ImportStep) -> Void) async -> Void)?
 
+    private var onSource: (@Sendable (URL) -> Void)?
     private var duringExport: (@Sendable (FileID, URL, @escaping @Sendable (ExportStep) -> Void) async throws -> Void)?
     private var duringUsage: (@Sendable () async -> Void)?
     private var beforeDeletion: (@Sendable ([FileID]) async throws -> Void)?
@@ -26,6 +27,9 @@ actor HookedVault: VaultService {
     func setBeforeImport(_ action: @escaping @Sendable (_ number: Int) async -> Void) {
         beforeImport = action
     }
+
+    /// Gets the file of each import.
+    func setOnSource(_ action: @escaping @Sendable (URL) -> Void) { onSource = action }
 
     /// The next import has the number 1 again.
     func restartCounting() { importCount = 0 }
@@ -57,12 +61,13 @@ actor HookedVault: VaultService {
     }
 
     func importFile(
-        at source: URL, into parent: FileID?, progress: @escaping @Sendable (ImportStep) -> Void
+        at source: URL, named name: String?, into parent: FileID?, progress: @escaping @Sendable (ImportStep) -> Void
     ) async throws -> CatalogEntry {
         importCount += 1
+        onSource?(source)
         await beforeImport?(importCount)
         await duringImport?(importCount, progress)
-        return try await vault.importFile(at: source, into: parent, progress: progress)
+        return try await vault.importFile(at: source, named: name, into: parent, progress: progress)
     }
 
     func vaultExists() async throws -> Bool { try await vault.vaultExists() }

@@ -330,7 +330,7 @@ public actor InMemoryVaultService: VaultService {
     }
 
     public func importFile(
-        at source: URL, into parent: FileID?, progress: @escaping @Sendable (ImportStep) -> Void
+        at source: URL, named name: String?, into parent: FileID?, progress: @escaping @Sendable (ImportStep) -> Void
     ) async throws -> CatalogEntry {
         try checkUnlocked()
         try checkFolder(parent)
@@ -347,7 +347,7 @@ public actor InMemoryVaultService: VaultService {
             if step == 3 { try failIfAsked(.importFile) }
             progress(.encrypting(Double(step) / 4))
         }
-        return try addFile(named: source.lastPathComponent, content: content, into: parent)
+        return try addFile(named: name ?? source.lastPathComponent, content: content, into: parent)
     }
 
     public func export(_ id: FileID, to target: URL, progress: @escaping @Sendable (ExportStep) -> Void) throws {

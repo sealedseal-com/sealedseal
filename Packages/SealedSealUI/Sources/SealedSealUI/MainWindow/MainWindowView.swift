@@ -2,7 +2,7 @@ import SealedSealCore
 import SwiftUI
 
 /// The window of an unlocked vault: the folder tree on the left, the open folder on the right. A narrow window has
-/// only the open folder and a way back.
+/// only the open folder, a way back and a bar with the actions at the bottom.
 struct MainWindowView: View {
     enum ItemLayout {
         case list, grid
@@ -16,12 +16,16 @@ struct MainWindowView: View {
     @Environment(ShareOut.self) private var shareOut: ShareOut?
     @Environment(SyncModel.self) private var sync: SyncModel?
     @State private var prompt: Prompt?
+    @State private var isKeyboardOpen = false
     #if os(macOS)
     /// The open panel for an export or an import.
     @State private var panel: NSSavePanel?
     #else
     @State private var isImporting = false
     @State private var importChoice = ImportChoice.files
+    #if os(iOS)
+    @State private var isPickingPhotos = false
+    #endif
     #endif
 
     var body: some View {
@@ -36,8 +40,7 @@ struct MainWindowView: View {
                 if model.isSelecting {
                     SelectionHeaderView(model: model, onPrompt: show)
                 } else if isNarrow {
-                    NarrowHeaderView(
-                        model: model, layout: $layout, onPrompt: show, onSettings: onSettings, onImport: chooseImport)
+                    NarrowHeaderView(model: model)
                 } else {
                     HeaderView(model: model, layout: $layout, onPrompt: show, onImport: chooseImport)
                 }
@@ -47,12 +50,18 @@ struct MainWindowView: View {
                     .modifier(ResultsAnnouncement(model: model))
                 Theme.Colors.border.frame(height: 1)
                 StatusBar(model: model, onSettings: onSettings)
+                if isNarrow, model.showsActionBar(isKeyboardOpen: isKeyboardOpen) {
+                    Theme.Colors.border.frame(height: 1)
+                    ActionBarView(
+                        model: model, layout: $layout, onPrompt: show, onSettings: onSettings, onImport: chooseImport)
+                }
             }
         }
         .font(Theme.Fonts.body)
         .foregroundStyle(Theme.Colors.textPrimary)
         .background(Theme.Colors.background)
         .task { await model.reload() }
+        .watchesKeyboard($isKeyboardOpen)
         #if !os(macOS)
         .fileImporter(
             isPresented: $isImporting,
@@ -72,6 +81,16 @@ struct MainWindowView: View {
             case .failure: model.problem = .vault(.sourceUnreadable)
             }
         }
+        #if os(iOS)
+        .sheet(isPresented: $isPickingPhotos) {
+            PhotosPickerView { photos in
+                isPickingPhotos = false
+                let folder = currentFolder
+                Task { await model.importPhotos(photos, into: folder) }
+            }
+            .ignoresSafeArea()
+        }
+        #endif
         #endif
         .alert(
             Text(prompt?.title ?? .common("OK")), isPresented: isShowing { $0.prompt?.isAlert == true },
@@ -176,6 +195,12 @@ struct MainWindowView: View {
             if response == .OK { await model.importItems(openPanel.urls, into: folder) }
         }
         #else
+        #if os(iOS)
+        if choice == .photos {
+            isPickingPhotos = true
+            return
+        }
+        #endif
         importChoice = choice
         isImporting = true
         #endif

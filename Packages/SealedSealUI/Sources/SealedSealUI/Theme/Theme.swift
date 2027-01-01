@@ -30,12 +30,26 @@ public enum Theme {
         public static let error = Color(hex: 0xF2A09A)
     }
 
+    /// The pictures of folders and of files without a thumbnail. The gradients go from the top down.
+    enum ItemIcons {
+        static let folderBack = Gradient(colors: [Color(hex: 0x4FB9B0), Color(hex: 0x3FA39B)])
+        /// Also the turned corner of a file.
+        static let folderFront = Gradient(colors: [Color(hex: 0x9DF0E6), Color(hex: 0x68D2C7)])
+        static let folderEdge = Color.white.opacity(0.55)
+        static let sheet = Gradient(colors: [Color(hex: 0xFBFDFD), Color(hex: 0xDDE5E8)])
+        static let sign = Color(hex: 0x2F9A91)
+        static let signWithIncreasedContrast = Color(hex: 0x12635C)
+    }
+
     public enum Fonts {
         #if os(macOS)
         public static let title = Font.system(size: 22, weight: .semibold)
         public static let body = Font.system(size: 13)
         public static let bodyEmphasized = Font.system(size: 13, weight: .semibold)
         public static let caption = Font.system(size: 12)
+        /// Only in pictures made by tests, smaller in the same ratio as the other text.
+        static let barLabel = Font.system(size: 8.5)
+        static let barIcon = Font.system(size: 15)
         /// Headings of columns and sections; shown in capitals with `sectionHeadingTracking`.
         public static let sectionHeading = Font.system(size: 11, weight: .semibold)
         static let viewerTitle = Font.system(size: 15, weight: .semibold)
@@ -47,6 +61,9 @@ public enum Theme {
         public static let body = Font.body
         public static let bodyEmphasized = Font.body.weight(.semibold)
         public static let caption = Font.footnote
+        /// The bar at the bottom of a narrow window.
+        static let barLabel = Font.caption2
+        static let barIcon = Font.title3
         public static let sectionHeading = Font.caption.weight(.semibold)
         static let viewerTitle = Font.headline
         static let recoveryKey = Font.system(.body, design: .monospaced, weight: .medium)

@@ -57,6 +57,15 @@ Decision of the owner of 30 December 2026: when the user shares files out of the
 - **Protection.** `FileProtectionType.complete` makes the copy unreadable soon after the device is locked, which also ends a transfer that is still running.
 - Not verified on a device: when the sheet reports the end for each service, and whether the system respects leaving out the share extension of SealedSeal.
 
+### The exception for the Photos picker
+
+Decision of the owner of 1 January 2027: while the system hands over an item chosen in the Photos picker, it may make a readable copy for a short time. The app never makes, moves or keeps such a copy.
+
+- **Why the picker.** It needs no permission for the library. `PHAssetResourceManager` would give the data in parts without a file, but only with the permission, asked for before every first import. `Transferable` also gives a file of the system, or the whole item in memory.
+- **In place or a copy.** `loadInPlaceFileRepresentation` opens the file in place [if possible](https://developer.apple.com/documentation/foundation/nsitemprovider/loadinplacefilerepresentation(fortypeidentifier:completionhandler:)), otherwise the system makes a copy and deletes it after the coordinated read. Photos gave everything in place to the [share extension](spikes/share-extension.md). What the picker does on a device is not verified; the app writes only "in place" or not into the log, so that it can be measured.
+- **Large videos.** A copy can need as much space as the video, next to the encrypted one. The size is not known before the delivery, so the free space is watched meanwhile.
+- **Leftovers.** Only files and folders that carry the name `NSItemProvider` gives to its copies are removed, in the directory for temporary files that belongs to the app alone. Anything the system may keep elsewhere is not touched.
+
 ## 6. Screen and audio sharing
 
 The first idea was to keep playback local by redirecting audio back to the device. That is not possible on iPhone and iPad: an Apple engineer confirms there is no reliable way for an app to disconnect its audio from an AirPlay route; only the user can change it. Source: [Apple Developer Forums, thread 810035](https://developer.apple.com/forums/thread/810035). Turning off external playback on the player stops the picture but, per reports in the same thread, not the audio.

@@ -12,6 +12,8 @@ struct ItemPicture: View {
 
     /// The side of the square in a row.
     static func rowSide(isTouch: Bool) -> CGFloat { isTouch ? 36 : 28 }
+    /// The longer side of an icon in a tile. A thumbnail may be larger.
+    private static let tileIconSide: CGFloat = 72
 
     var body: some View {
         // The container stays the same when the content changes, so it does not disappear and load again.
@@ -22,7 +24,8 @@ struct ItemPicture: View {
                 case .tile: tile(image)
                 }
             } else {
-                icon.foregroundStyle(Theme.Colors.textSecondary)
+                ItemIconView(
+                    icon: ItemIcon(entry), side: size == .row ? Self.rowSide(isTouch: isTouch) : Self.tileIconSide)
             }
         }
         // On iPhone and iPad a narrow icon starts at the same edge as everything above and under it.
@@ -38,15 +41,6 @@ struct ItemPicture: View {
             if !Task.isCancelled { image = loaded }
         }
         .onDisappear { image = nil }
-    }
-
-    @ViewBuilder private var icon: some View {
-        let symbol = Image(systemName: entry.icon)
-        switch size {
-        // Symbols have different proportions, so the longer side of each one is that of a thumbnail.
-        case .row: symbol.resizable().scaledToFit().fontWeight(.light)
-        case .tile: symbol.font(.system(size: 34, weight: .light))
-        }
     }
 
     private func row(_ image: CGImage) -> some View {
@@ -81,10 +75,19 @@ private struct VideoMark: View {
 /// thumbnails.
 struct DragPicture: View {
     let entries: [CatalogEntry]
+    private static let iconSide: CGFloat = 28
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: entries.count == 1 ? entries[0].icon : "doc.on.doc")
+            // Several items are a small pile with the first one on the top.
+            ZStack(alignment: .topLeading) {
+                ForEach(Array(entries.prefix(2).enumerated().reversed()), id: \.element.id) { index, entry in
+                    ItemIconView(icon: ItemIcon(entry), side: Self.iconSide)
+                        // Two sheets have the same color.
+                        .shadow(color: .black.opacity(entries.count > 1 ? 0.5 : 0), radius: 1.5)
+                        .padding([.top, .leading], CGFloat(index) * 6)
+                }
+            }
             if entries.count > 1 { Text(entries.count, format: .number) }
         }
         .font(Theme.Fonts.bodyEmphasized)

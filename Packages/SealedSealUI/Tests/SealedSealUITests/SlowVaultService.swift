@@ -125,7 +125,7 @@ actor SlowVaultService: VaultService {
     func rename(_ id: FileID, to name: String) throws -> CatalogEntry { throw VaultError.locked }
     func move(_ id: FileID, into parent: FileID?) throws -> CatalogEntry { throw VaultError.locked }
     func importFile(
-        at source: URL, into parent: FileID?, progress: @escaping @Sendable (ImportStep) -> Void
+        at source: URL, named name: String?, into parent: FileID?, progress: @escaping @Sendable (ImportStep) -> Void
     ) throws -> CatalogEntry { throw VaultError.locked }
     func takeOverSharedFiles() throws -> [SharedFileProblem] { throw VaultError.locked }
     func export(_ id: FileID, to target: URL, progress: @escaping @Sendable (ExportStep) -> Void) throws {

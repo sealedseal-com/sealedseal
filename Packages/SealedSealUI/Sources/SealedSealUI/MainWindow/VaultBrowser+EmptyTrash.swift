@@ -64,21 +64,30 @@ extension VaultBrowser {
 }
 
 /// Asks before it deletes anything. It stands alone, so it can be placed anywhere; the style comes from outside.
-struct EmptyTrashButton: View {
+struct EmptyTrashButton<Title: View>: View {
     let model: VaultBrowser
     let onPrompt: (Prompt) -> Void
+    @ViewBuilder let label: Title
 
     var body: some View {
         Button {
             Task { if let contents = await model.trashToEmpty() { onPrompt(.emptyTrash(contents)) } }
         } label: {
+            label
+        }
+        .disabled(!model.canEmptyTrash)
+    }
+}
+
+extension EmptyTrashButton where Title == Label<Text, Image> {
+    init(model: VaultBrowser, onPrompt: @escaping (Prompt) -> Void) {
+        self.init(model: model, onPrompt: onPrompt) {
             Label {
                 Text(.mainWindow("Empty Trash"))
             } icon: {
                 Image(systemName: "trash")
             }
         }
-        .disabled(!model.canEmptyTrash)
     }
 }
 

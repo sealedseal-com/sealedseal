@@ -174,11 +174,11 @@ private struct PacedVault: VaultService {
     func continueImport() { seen.signal() }
 
     func importFile(
-        at source: URL, into parent: FileID?, progress: @escaping @Sendable (ImportStep) -> Void
+        at source: URL, named name: String?, into parent: FileID?, progress: @escaping @Sendable (ImportStep) -> Void
     ) async throws -> CatalogEntry {
         defer { continuation.finish() }
         return try await withTaskExecutorPreference(thread) {
-            try await vault.importFile(at: source, into: parent) { step in
+            try await vault.importFile(at: source, named: name, into: parent) { step in
                 dispatchPrecondition(condition: .onQueue(thread.queue))
                 progress(step)
                 continuation.yield(step)
