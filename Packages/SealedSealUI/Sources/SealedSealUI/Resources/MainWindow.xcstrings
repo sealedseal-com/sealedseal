@@ -2128,6 +2128,46 @@
           }
         }
       }
+    },
+    "Choose Picture…" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vybrat náhled…"
+          }
+        }
+      }
+    },
+    "Choose a Picture" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vybrat náhled"
+          }
+        }
+      }
+    },
+    "No photos or videos" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Žádné fotky ani videa"
+          }
+        }
+      }
+    },
+    "Remove Picture" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odebrat náhled"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

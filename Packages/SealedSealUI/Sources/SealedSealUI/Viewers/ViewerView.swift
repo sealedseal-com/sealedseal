@@ -106,6 +106,8 @@ public struct ViewerView: View {
             Spacer(minLength: 0)
             // At their full width, so that a long name is shortened first.
             if !isNarrow || isLow { statusLabel.fixedSize().padding(.trailing, isNarrow ? 8 : 0) }
+            // A video has it next to Use as Thumbnail, because it takes the frame that is shown.
+            if model.entry.kind == .photo, model.offersFolderPicture { folderPictureButton }
             ShareButton(entry: model.entry) { model.pause() }
             if let choice = model.modeChoice { modeMenu(choice) }
         }
@@ -115,6 +117,19 @@ public struct ViewerView: View {
         if let status = model.status {
             StatusLabel(status: StatusText(status, isSynchronized: true)).font(Theme.Fonts.caption)
         }
+    }
+
+    private var folderPicture: ThumbnailAction {
+        ThumbnailAction(isEnabled: model.canUseAsFolderPicture) { Task { await model.useAsFolderPicture() } }
+    }
+
+    private var folderPictureButton: some View {
+        Button(action: folderPicture.run) { HeaderIcon(name: ThumbnailButton.folderIcon) }
+            .buttonStyle(.themeSecondary)
+            .fixedSize()
+            .disabled(!folderPicture.isEnabled)
+            .accessibilityLabel(Text(.viewers("Use as Folder Picture")))
+            .help(Text(.viewers("Use as Folder Picture")))
     }
 
     private func modeMenu(_ choice: ModeChoice) -> some View {
@@ -160,7 +175,8 @@ public struct ViewerView: View {
                     ControlBar(entry: model.entry) { PhotoPaging(model: model) }
                 }
             }
-        case .photo(let photo): PhotoView(model: model, photo: photo)
+        case .photo(let photo):
+            PhotoView(model: model, photo: photo).overlay(alignment: .top) { ThumbnailNoticeView(model: model) }
         case .pdf(let pdf):
             VStack(spacing: 0) {
                 PDFDocumentView(model: pdf)
@@ -172,7 +188,7 @@ public struct ViewerView: View {
                 model: video, isFullScreen: model.isFullScreen, toggleFullScreen: model.toggleFullScreen,
                 thumbnail: ThumbnailAction(isEnabled: model.canUseAsThumbnail) {
                     Task { await model.useAsThumbnail() }
-                }
+                }, folderPicture: model.offersFolderPicture ? folderPicture : nil
             ) { FileInfo(entry: model.entry) }
             .overlay(alignment: .top) { ThumbnailNoticeView(model: model) }
         case .noPreview: NoPreviewView(entry: model.entry)

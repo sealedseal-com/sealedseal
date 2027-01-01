@@ -25,6 +25,7 @@ struct TouchPhotoView<Header: View>: View {
                     Theme.Colors.rowSeparator.frame(height: 1)
                 }
                 .background(Theme.Colors.player)
+                ThumbnailNoticeView(model: model)
                 Spacer(minLength: 0)
                 if model.photo != nil || model.photoCount > 1 {
                     ControlBar(entry: model.entry) {

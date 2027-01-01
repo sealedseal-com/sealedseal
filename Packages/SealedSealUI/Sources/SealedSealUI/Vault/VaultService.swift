@@ -134,15 +134,21 @@ public protocol VaultService: Sendable {
     /// device.
     func removeFromDevice(_ id: FileID) async throws -> Int
     func usage() async throws -> StorageUsage
-    /// A small picture of a file as JPEG, at most 512 pixels wide and high, decrypted only into memory. Also when the
-    /// content is not on this device or the file is in the trash. `nil` when there is none or it is damaged.
+    /// A small picture of a file, or the picture chosen for a folder, as JPEG, at most 512 pixels wide and high, decrypted
+    /// only into memory. Also when the content is not on this device or the item is in the trash. `nil` when there is none
+    /// or it is damaged.
     func thumbnail(of id: FileID) async throws -> Data?
+    /// Those of the folders that have a chosen picture on this device.
+    func foldersWithPicture(among ids: [FileID]) async throws -> Set<FileID>
 
     // MARK: Changes
 
     /// Replaces the thumbnail of a video on all devices by one made from `frame`, a picture that is upright. What is not a
     /// video or is in the trash is `.itemNotFound`.
     func setThumbnail(_ frame: CGImage, of id: FileID) async throws
+    /// Gives a folder a picture made from `image`, which is upright, on all devices; `nil` removes it. What is not a folder
+    /// or is in the trash is `.itemNotFound`.
+    func setPicture(_ image: CGImage?, ofFolder id: FileID) async throws
     func createFolder(named name: String, in parent: FileID?) async throws -> CatalogEntry
     /// Allows a name that a sibling already has.
     func rename(_ id: FileID, to name: String) async throws -> CatalogEntry

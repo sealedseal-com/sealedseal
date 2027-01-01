@@ -8,6 +8,8 @@ struct VideoView<Info: View>: View {
     let isFullScreen: Bool
     let toggleFullScreen: () -> Void
     var thumbnail = ThumbnailAction()
+    /// `nil` when the video lies in no folder.
+    var folderPicture: ThumbnailAction?
     @ViewBuilder let info: Info
     @Environment(\.isTouch) private var isTouch
     @Environment(\.isNarrow) private var isNarrow
@@ -31,7 +33,10 @@ struct VideoView<Info: View>: View {
             }
         }
         .overlay {
-            if isFullScreen { FullScreenControlsView(model: model, onLeave: toggleFullScreen, thumbnail: thumbnail) }
+            if isFullScreen {
+                FullScreenControlsView(
+                    model: model, onLeave: toggleFullScreen, thumbnail: thumbnail, folderPicture: folderPicture)
+            }
         }
         .onChange(of: hasVoiceOver || hasSwitchControl, initial: true) { model.controls.isAlwaysShown = $1 }
         // On the Mac they hide only during playback.
@@ -72,7 +77,8 @@ struct VideoView<Info: View>: View {
                 }
             } else {
                 VideoPosition(model: model).padding(.horizontal, 8)
-                HStack(spacing: 4) {
+                // All the buttons fit into the narrowest iPhone only without spaces.
+                HStack(spacing: 0) {
                     transport
                     Spacer(minLength: 0)
                     screenButtons
@@ -98,8 +104,13 @@ struct VideoView<Info: View>: View {
     @ViewBuilder private var screenButtons: some View {
         // The only way to turn the sound on again outside full screen.
         if model.isMuted { MuteButton(model: model) }
-        ThumbnailButton(action: thumbnail)
+        thumbnailButtons
         EnterFullScreenButton(action: toggleFullScreen)
+    }
+
+    @ViewBuilder private var thumbnailButtons: some View {
+        ThumbnailButton(action: thumbnail)
+        if let folderPicture { ThumbnailButton(action: folderPicture, isForFolder: true) }
     }
 
     private var backButton: some View {
@@ -128,7 +139,7 @@ struct VideoView<Info: View>: View {
                 VideoVolume(model: model, width: 90)
                 Spacer(minLength: 0)
                 info
-                ThumbnailButton(action: thumbnail)
+                thumbnailButtons
                 EnterFullScreenButton(action: toggleFullScreen)
             }
         }

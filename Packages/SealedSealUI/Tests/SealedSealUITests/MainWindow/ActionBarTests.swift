@@ -168,7 +168,7 @@ import Testing
         await select([fixture.folder], in: browser)
         let folder = browser.itemActions(
             for: browser.selectedItems, canShareOut: false, isInTrash: false, isTouch: false)
-        #expect(folder == file.subtracting([.export]))
+        #expect(folder == file.subtracting([.export]).union([.choosePicture]))
     }
 
     /// The sidebar stays next to the open trash, and its folders are not in it.

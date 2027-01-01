@@ -69,7 +69,11 @@ import SealedSealCore
         // A fast scroll leaves many requests behind for what is no longer on the screen.
         guard !Task.isCancelled, !isClosed else { return nil }
         let generation = generation
-        guard let data = try await read(id) else { return nil }
+        guard let data = try await read(id) else {
+            // It was removed, so the kept one must not stand for it any more.
+            for size in [Size.row, .tile] { drop(Key(id: id, size: size), upTo: generation) }
+            return nil
+        }
         guard !isClosed, let image = await Self.decode(data, maximumSide: size.maximumSide), !isClosed
         else { return nil }
         keep(image, for: key, generation)
@@ -87,7 +91,7 @@ import SealedSealCore
     }
 
     /// Outside the main actor.
-    private nonisolated static func decode(_ data: Data, maximumSide: Double) async -> CGImage? {
+    nonisolated static func decode(_ data: Data, maximumSide: Double) async -> CGImage? {
         autoreleasepool { try? PhotoDecoder.decode(data, maximumSide: maximumSide) }
     }
 
@@ -100,6 +104,12 @@ import SealedSealCore
             items[oldest.key] = nil
             cost -= oldest.value.cost
         }
+    }
+
+    private func drop(_ key: Key, upTo generation: Int) {
+        guard let item = items[key], item.generation <= generation else { return }
+        items[key] = nil
+        cost -= item.cost
     }
 
     private func beginLoad() async {
@@ -130,8 +140,8 @@ extension VaultBrowser {
 extension EntryKind {
     fileprivate var canHaveThumbnail: Bool {
         switch self {
-        case .photo, .video, .pdf: true
-        case .text, .other, .folder: false
+        case .photo, .video, .pdf, .folder: true
+        case .text, .other: false
         }
     }
 }

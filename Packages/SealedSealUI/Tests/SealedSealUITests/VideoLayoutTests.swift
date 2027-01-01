@@ -45,7 +45,9 @@ struct PhoneSize: Sendable, CustomTestStringConvertible {
         try await vault.unlock(password: "made up")
         // The header then also says where the file is stored.
         await vault.setSynchronized(true)
-        let entry = try await vault.addFile(named: "a.mov", content: content)
+        // In a folder, so that all the buttons are there.
+        let folder = try await vault.createFolder(named: "a", in: nil)
+        let entry = try await vault.addFile(named: "a.mov", content: content, into: folder.id)
         return ViewerModel(
             service: vault, entry: entry, folderItems: [entry], folderName: nil, onClose: {}, onLocked: {})
     }

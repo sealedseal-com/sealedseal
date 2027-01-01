@@ -83,6 +83,28 @@ import Testing
         #expect(!model.canUseAsThumbnail && model.thumbnailNotice == nil)
     }
 
+    /// The thumbnail of the video stays as it was.
+    @Test func frameBecomesPictureOfTheFolder() async throws {
+        let (vault, model) = try await open(await Self.makeVideo())
+        #expect(!model.offersFolderPicture && !model.canUseAsFolderPicture)
+        let folder = try await vault.createFolder(named: "a", in: nil)
+        _ = try await vault.move(model.entry.id, into: folder.id)
+        await model.refresh()
+        guard case .video(let video) = model.content else { throw ViewerProblem.unreadable }
+        video.seek(to: 3.25)
+        try await wait { model.canUseAsFolderPicture }
+        await model.useAsFolderPicture()
+        #expect(model.thumbnailNotice == .folderSaved && calls.changes == 1)
+        #expect(try await vault.thumbnail(of: model.entry.id) == nil)
+        let data = try #require(try await vault.thumbnail(of: folder.id))
+        let pixels = try Pixels(PhotoDecoder.decode(data, maximumSide: 1000))
+        #expect(pixels.color(atX: 0.25, y: 0.5).distance(to: .init(red: 1, green: 0, blue: 0)) < 0.15)
+        try await vault.moveToTrash(folder.id)
+        await model.refresh()
+        #expect(!model.canUseAsFolderPicture)
+        model.close()
+    }
+
     @Test func noticeDisappears() async throws {
         let (_, model) = try await open(await Self.makeVideo())
         model.noticeDuration = .milliseconds(50)
