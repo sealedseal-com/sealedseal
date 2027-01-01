@@ -19,7 +19,8 @@ struct SystemPhotoLibrary: PhotoLibrary {
     }
 
     @concurrent func readOriginal(
-        _ identifier: String, receive: @escaping @Sendable (Data) async throws -> Void
+        _ identifier: String, onDownload: @escaping @Sendable () -> Void,
+        receive: @escaping @Sendable (Data) async throws -> Void
     ) async throws {
         guard let asset = Self.assets([identifier]).first,
             let resource = PHAssetResource.assetResources(for: asset).first(where: { Self.part($0.type) == .original })
@@ -27,6 +28,14 @@ struct SystemPhotoLibrary: PhotoLibrary {
         let options = PHAssetResourceRequestOptions()
         // With the optimized storage of iCloud Photos the original may already be gone from the device.
         options.isNetworkAccessAllowed = true
+        let downloaded = Mutex(0.0)
+        options.progressHandler = { part in
+            let isMoving = downloaded.withLock { last in
+                defer { last = max(last, part) }
+                return part > last
+            }
+            if isMoving { onDownload() }
+        }
 
         let (parts, continuation) = AsyncThrowingStream.makeStream(of: Data.self)
         // The handler waits on a thread of Photos until its part is used, so the next one does not come.

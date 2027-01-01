@@ -292,6 +292,10 @@ public final class AppModel {
             self?.autoLock?.workDidProgress(browser?.isImportRunning == true ? .importing : nil)
         }
         browser.onImportEnd = { [weak self] in self?.autoLock?.screen.workDidEnd(.importing) }
+        browser.onPhotoCheckProgress = { [weak self, weak browser] in
+            self?.autoLock?.workDidProgress(browser?.isPhotoCheckRunning == true ? .checkingPhotos : nil)
+        }
+        browser.onPhotoCheckEnd = { [weak self] in self?.autoLock?.screen.workDidEnd(.checkingPhotos) }
         browser.onUnreportedFiles = { [weak self] in self?.addUnreportedFiles($0) }
         browser.notImportedCount = unreportedFileCount
         unreportedFileCount = 0

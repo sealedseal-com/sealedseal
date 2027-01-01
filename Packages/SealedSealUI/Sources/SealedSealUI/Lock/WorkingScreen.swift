@@ -5,9 +5,11 @@ enum LongWork: Hashable {
     case importing
     /// Preparing files for another app.
     case sharingOut
+    /// Comparing the originals in Photos with the vault before they are deleted.
+    case checkingPhotos
 }
 
-/// Keeps the screen on while an import or the preparation of files for another app makes progress. Otherwise the system
+/// Keeps the screen on while an import or another long work makes progress. Otherwise the system
 /// would turn the screen off and lock the device, which locks the vault and ends the work.
 ///
 /// A work that has not moved for `limit` stands still and does not count until it moves again. It is the time after which

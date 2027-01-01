@@ -9,7 +9,11 @@ protocol PhotoLibrary: Sendable {
     func photos(_ identifiers: Set<String>) async -> [String: LibraryPhoto]
     /// Passes the original in parts and in order. The next part comes only after `receive` has ended, so that a large
     /// video does not fill the memory. An error of `receive` ends the reading.
-    func readOriginal(_ identifier: String, receive: @escaping @Sendable (Data) async throws -> Void) async throws
+    /// `onDownload` is called from any thread whenever a download from iCloud moves forward.
+    func readOriginal(
+        _ identifier: String, onDownload: @escaping @Sendable () -> Void,
+        receive: @escaping @Sendable (Data) async throws -> Void
+    ) async throws
     /// The system asks the user first. Throws `CancellationError` when they refuse.
     func delete(_ identifiers: Set<String>) async throws
 }
@@ -92,15 +96,21 @@ extension ImportOutcome {
 }
 
 extension VaultBrowser {
+    var isPhotoCheckRunning: Bool { importOutcome?.photoDeletion == .checking }
+
     /// Deletes from Photos the originals that the vault has whole, after a check of each. Everything else stays, and the
     /// result says why. `keepOriginals` and a lock end the check and nothing is deleted.
     func deletePhotoOriginals() async {
         guard let outcome = importOutcome, outcome.photoDeletion == .asking else { return }
         importOutcome?.photoDeletion = .checking
         let task = Task { [weak self, photoLibrary, service] in
-            let result = await outcome.deletePhotos(from: photoLibrary, storedIn: service)
+            let result = await outcome.deletePhotos(from: photoLibrary, storedIn: service) {
+                // A report may come after the end.
+                if self?.isPhotoCheckRunning == true { self?.onPhotoCheckProgress() }
+            }
             guard !Task.isCancelled else { return }
             self?.importOutcome?.photoDeletion = result
+            self?.onPhotoCheckProgress()
         }
         photoCheck = task
         await task.value
@@ -109,7 +119,8 @@ extension VaultBrowser {
 
 extension ImportOutcome {
     @concurrent func deletePhotos(
-        from library: any PhotoLibrary, storedIn service: any VaultService
+        from library: any PhotoLibrary, storedIn service: any VaultService,
+        onProgress: @escaping @MainActor @Sendable () -> Void
     ) async -> PhotoDeletion {
         var kept = photosKeptFromStart
         func finished(_ deleted: Int = 0, _ problem: PhotoDeletion.Problem? = nil) -> PhotoDeletion {
@@ -131,7 +142,10 @@ extension ImportOutcome {
                 continue
             }
             var reason = original.reasonToKeep
-            if reason == nil { reason = await difference(of: photo, from: identifier, in: library, service) }
+            if reason == nil {
+                reason = await difference(
+                    of: photo, from: identifier, in: library, service, onProgress: onProgress)
+            }
             if let reason {
                 kept.append(KeptPhoto(name: photo.name, reason: reason))
             } else {
@@ -157,11 +171,16 @@ extension ImportOutcome {
     /// Compares every byte of the original with what the vault gives back. The picker may have handed over another
     /// version, for example without the place, and only this tells it for certain.
     private func difference(
-        of photo: StoredPhoto, from identifier: String, in library: any PhotoLibrary, _ service: any VaultService
+        of photo: StoredPhoto, from identifier: String, in library: any PhotoLibrary, _ service: any VaultService,
+        onProgress: @escaping @MainActor @Sendable () -> Void
     ) async -> PhotoKeepReason? {
         do {
             let comparison = Comparison(with: try await service.openContent(photo.id))
-            try await library.readOriginal(identifier) { try await comparison.add($0) }
+            let onDownload: @Sendable () -> Void = { Task { await onProgress() } }
+            try await library.readOriginal(identifier, onDownload: onDownload) { part in
+                try await comparison.add(part)
+                await onProgress()
+            }
             return await comparison.isWhole ? nil : .different
         } catch is Comparison.Difference {
             return .different

@@ -17,8 +17,10 @@ import Testing
             var deleted: [Set<String>] = []
             var accessRequests = 0
             var deletionError: (any Error)?
-            /// Runs after the first part of each original.
+            /// Runs after each part of each original.
             var duringReading: (@Sendable () async -> Void)?
+            /// Runs before the first part and gets the way to report a download.
+            var duringDownload: (@Sendable (@escaping @Sendable () -> Void) async -> Void)?
         }
 
         let state = Mutex(State())
@@ -35,14 +37,17 @@ import Testing
         }
 
         func readOriginal(
-            _ identifier: String, receive: @escaping @Sendable (Data) async throws -> Void
+            _ identifier: String, onDownload: @escaping @Sendable () -> Void,
+            receive: @escaping @Sendable (Data) async throws -> Void
         ) async throws {
-            let (content, action) = state.withLock { ($0.contents[identifier], $0.duringReading) }
+            let (content, download) = state.withLock { ($0.contents[identifier], $0.duringDownload) }
+            let action = state.withLock { $0.duringReading }
             guard let content else { throw VaultError.sourceUnreadable }
+            await download?(onDownload)
             // In parts that have nothing to do with those of the vault.
             for start in stride(from: 0, to: content.count, by: 7) {
                 try await receive(content[start..<min(start + 7, content.count)])
-                if start == 0 { await action?() }
+                await action?()
             }
         }
 
@@ -210,6 +215,95 @@ import Testing
         }
         await browser.deletePhotoOriginals()
         #expect(deleted.isEmpty && browser.importOutcome == nil && browser.isLocked == isLock)
+    }
+
+    // MARK: The lock for inactivity and the screen
+
+    @MainActor private final class Device {
+        var now = ContinuousClock.now
+        var isScreenKeptOn = false
+    }
+
+    /// The open vault in the whole app with one imported photo, whose original comes in four parts.
+    private func makeApp(_ device: Device) async throws -> (AutoLock, VaultBrowser) {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let model = AppModel(
+            service: InMemoryVaultService(password: "made-up password"), sharingSource: SharingStub(),
+            clipboard: RecoveryKeyClipboard(),
+            copies: ReadableCopies(folder: directory.appending(path: "SharedOut"), setProtection: { _, _ in }))
+        // The timers never end during a test.
+        let autoLock = AutoLock(
+            defaults: MemoryDefaults(), minute: .seconds(60), now: { device.now },
+            keepScreenOn: { device.isScreenKeptOn = $0 }, onExpire: { model.beginLocking() })
+        model.autoLock = autoLock
+        await model.start()
+        guard case .locked(let unlock) = model.phase else { throw VaultError.locked }
+        unlock.password = "made-up password"
+        await unlock.submit()
+        guard case .unlocked(let browser) = model.phase else { throw VaultError.locked }
+        browser.photoLibrary = library
+        await browser.importPhotos([try makePhoto("a.heic")], into: nil)
+        #expect(!device.isScreenKeptOn)
+        return (autoLock, browser)
+    }
+
+    /// The comparison takes much longer than the limit, but it moves.
+    @Test func movingCheckHoldsOffLockAndKeepsScreenOn() async throws {
+        let device = Device()
+        let (autoLock, browser) = try await makeApp(device)
+        library.state.withLock {
+            $0.duringReading = { @MainActor in
+                #expect(device.isScreenKeptOn)
+                device.now += .seconds(299)
+                #expect(!autoLock.expireIfIdle())
+            }
+        }
+        await browser.deletePhotoOriginals()
+        #expect(deleted == [["a.heic"]] && !browser.isLocked && !device.isScreenKeptOn)
+        // The time starts again from the end.
+        device.now += .seconds(299)
+        #expect(!autoLock.expireIfIdle())
+        device.now += .seconds(1)
+        #expect(autoLock.expireIfIdle())
+    }
+
+    @Test func downloadOfOriginalHoldsOffLock() async throws {
+        let device = Device()
+        let (autoLock, browser) = try await makeApp(device)
+        library.state.withLock {
+            $0.duringDownload = { @MainActor report in
+                device.now += .seconds(299)
+                report()
+                for _ in 0..<1000 where !device.isScreenKeptOn { await Task.yield() }
+                device.now += .seconds(299)
+                #expect(!autoLock.expireIfIdle())
+            }
+        }
+        await browser.deletePhotoOriginals()
+        #expect(deleted == [["a.heic"]] && !browser.isLocked && !device.isScreenKeptOn)
+    }
+
+    enum End: CaseIterable { case keeping, button, inactivity }
+
+    /// A check that stands still does not hold off the lock, and every end lets the screen go at once.
+    @Test(arguments: End.allCases) func endOfCheckLetsScreenGo(end: End) async throws {
+        let device = Device()
+        let (autoLock, browser) = try await makeApp(device)
+        library.state.withLock {
+            $0.duringReading = { @MainActor in
+                #expect(device.isScreenKeptOn)
+                switch end {
+                case .keeping: browser.keepOriginals()
+                case .button: browser.lock()
+                case .inactivity:
+                    device.now += .seconds(300)
+                    #expect(autoLock.expireIfIdle())
+                }
+                #expect(!device.isScreenKeptOn)
+            }
+        }
+        await browser.deletePhotoOriginals()
+        #expect(deleted.isEmpty && !device.isScreenKeptOn && browser.isLocked == (end != .keeping))
     }
 
     /// A failed or cancelled item never gets to the question.

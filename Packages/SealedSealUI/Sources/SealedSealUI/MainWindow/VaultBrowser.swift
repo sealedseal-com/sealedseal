@@ -79,7 +79,9 @@ public final class VaultBrowser {
         didSet { if importProgress == nil, oldValue != nil { onImportEnd() } }
     }
     /// The finished import waiting for the user's decision about the originals.
-    public internal(set) var importOutcome: ImportOutcome?
+    public internal(set) var importOutcome: ImportOutcome? {
+        didSet { if oldValue?.photoDeletion == .checking, !isPhotoCheckRunning { onPhotoCheckEnd() } }
+    }
     var runningExports = 0
     public var isExporting: Bool { runningExports > 0 }
     #if os(macOS)
@@ -155,6 +157,10 @@ public final class VaultBrowser {
     @ObservationIgnored var photoLibrary: any PhotoLibrary = SystemPhotoLibrary()
     /// The check of the originals in Photos before they are deleted.
     @ObservationIgnored var photoCheck: Task<Void, Never>?
+    /// Called when a running check moves forward and when it has a result, but not while it stands still.
+    @ObservationIgnored var onPhotoCheckProgress: () -> Void = {}
+    /// Called when a check ends, also by a lock.
+    @ObservationIgnored var onPhotoCheckEnd: () -> Void = {}
     /// Gets, after a lock, the number of files that were not imported and that the user has not been told about. It may
     /// be called more than once.
     @ObservationIgnored var onUnreportedFiles: (Int) -> Void = { _ in }
