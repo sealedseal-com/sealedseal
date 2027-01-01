@@ -112,7 +112,7 @@ struct MainWindowView: View {
                 MoveSheet(folders: model.moveDestinations(for: Set(ids))) { target in
                     finishPrompt { if let target { await model.move(ids, into: target.folder) } }
                 }
-            case .deletePermanently, .export, nil: EmptyView()
+            case .deletePermanently, .emptyTrash, .export, nil: EmptyView()
             }
         }
         // Results of longer work wait until the user finishes what is open.
@@ -206,7 +206,11 @@ struct MainWindowView: View {
         #endif
     }
 
-    private func show(_ newPrompt: Prompt) { prompt = newPrompt }
+    private func show(_ newPrompt: Prompt) {
+        // It comes a moment after the click, when something else may be open.
+        if case .emptyTrash = newPrompt, prompt != nil { return }
+        prompt = newPrompt
+    }
 
     /// Closes the sheet. Only once: Return can reach both the field and the default button.
     private func finishPrompt(_ action: @escaping () async -> Void) {
@@ -221,12 +225,17 @@ struct MainWindowView: View {
             Button(.mainWindow("Delete Permanently"), role: .destructive) {
                 Task { await model.deletePermanently(ids) }
             }
+        case .emptyTrash(let contents):
+            Button(.mainWindow("Empty Trash"), role: .destructive) {
+                Task { await model.emptyTrash(contents) }
+            }
         case .export(let entry):
             Button(.mainWindow("Export…")) { Task { await export(entry) } }
         case .newFolder, .rename, .move:
             EmptyView()
         }
         Button(.common("Cancel"), role: .cancel) {}
+            .keyboardShortcut(prompt.isCancelDefault ? .defaultAction : nil)
     }
 
     private func export(_ entry: CatalogEntry) async {
@@ -251,13 +260,18 @@ enum Prompt {
     case rename(CatalogEntry)
     case move([FileID])
     case deletePermanently([FileID])
+    case emptyTrash(TrashContents)
     case export(CatalogEntry)
 
     var isAlert: Bool {
         switch self {
         case .newFolder, .rename, .move: false
-        case .deletePermanently, .export: true
+        case .deletePermanently, .emptyTrash, .export: true
         }
+    }
+
+    var isCancelDefault: Bool {
+        if case .emptyTrash = self { true } else { false }
     }
 
     var title: LocalizedStringResource {
@@ -266,6 +280,7 @@ enum Prompt {
         case .rename: .mainWindow("Rename")
         case .move: .mainWindow("Move to")
         case .deletePermanently(let ids): .mainWindow("Delete \(ids.count) items permanently?")
+        case .emptyTrash: .mainWindow("Empty the Trash?")
         case .export: .mainWindow("The file will leave the vault")
         }
     }
@@ -274,9 +289,16 @@ enum Prompt {
         switch self {
         case .newFolder, .rename, .move: nil
         case .deletePermanently: .mainWindow("This cannot be undone.")
+        case .emptyTrash(let contents): Self.message(count: contents.items.count, size: contents.size)
         case .export:
             .mainWindow("The exported copy will not be encrypted. Anyone with access to it can read it.")
         }
+    }
+
+    private static func message(count: Int, size: Int64) -> LocalizedStringResource {
+        .mainWindow(
+            "\(count) items (\(size, format: .vaultSize)) and all they contain will be deleted on all devices and cannot be restored."
+        )
     }
 }
 
@@ -285,6 +307,7 @@ extension BrowserProblem {
         switch self {
         case .vault, .originalsKept: .mainWindow("Something went wrong")
         case .filesStay(let count): .mainWindow("\(count) files stay until they are uploaded")
+        case .trashNotEmptied(let count, _): .mainWindow("\(count) items were left in the Trash")
         case .openFileDeleted: .mainWindow("The file was deleted on another device.")
         case .sharedFilesWait(let problems): .mainWindow("\(problems.count) shared files are not in the vault")
         }
@@ -294,7 +317,7 @@ extension BrowserProblem {
     var message: LocalizedStringResource? {
         switch self {
         case .filesStay, .openFileDeleted: nil
-        case .vault(let error): error.message
+        case .vault(let error), .trashNotEmptied(_, let error): error.message
         case .sharedFilesWait(let problems): Self.message(of: problems)
         case .originalsKept(let count):
             .mainWindow("\(count) originals were not moved to the Trash. They changed or cannot be deleted.")

@@ -54,11 +54,16 @@ import Testing
         let browser = fixture.browser
         await browser.moveToTrash(fixture.files)
         await browser.go(to: .trash)
-        #expect(bar(browser).items == [.layout, .more] && bar(browser).disabled.isEmpty)
+        #expect(bar(browser).items == [.emptyTrash, .layout, .more] && bar(browser).disabled.isEmpty)
         #expect(bar(browser).more == ActionBar.More(hasSettings: true))
         // A tap selects one item also without the mode.
         _ = browser.selectByTap(fixture.files[0])
         #expect(bar(browser).more.itemActions == [.restore, .deletePermanently])
+        browser.emptyTrashProgress = EmptyTrashProgress(total: 2)
+        #expect(bar(browser).disabled == [.emptyTrash])
+        browser.emptyTrashProgress = nil
+        await browser.emptyTrash(try #require(await browser.trashToEmpty()))
+        #expect(bar(browser).disabled == [.emptyTrash])
     }
 
     @Test func selectingInFolder() async throws {
@@ -70,8 +75,9 @@ import Testing
         for ids in [[files[0]], files] {
             await select(ids, in: browser)
             #expect(bar(browser).items == [.share, .move, .keep, .moveToTrash, .more])
-            // Nothing is left for More.
-            #expect(bar(browser).disabled == [.more], "\(ids.count)")
+            // Only one item can be renamed, otherwise nothing is left for More.
+            #expect(bar(browser).more.itemActions == (ids.count == 1 ? [.rename] : []))
+            #expect(bar(browser).disabled == (ids.count == 1 ? [] : [.more]))
         }
         await select(files + [fixture.folder], in: browser)
         // A folder cannot be shared.
@@ -181,7 +187,7 @@ import Testing
 
     private static let bars: [[ActionBar.Item]] = [
         [.importItems, .newFolder, .sort, .layout, .more], [.share, .move, .keep, .moveToTrash, .more],
-        [.restore, .deletePermanently], [.layout, .more],
+        [.restore, .deletePermanently], [.emptyTrash, .layout, .more],
     ]
 
     private func size(of view: some View) -> CGSize { NSHostingController(rootView: view).view.fittingSize }

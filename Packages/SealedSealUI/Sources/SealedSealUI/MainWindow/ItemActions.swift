@@ -19,8 +19,8 @@ extension VaultBrowser {
         guard let first = entries.first else { return [] }
         if isInTrash { return [.restore, .deletePermanently] }
         var actions: Set<ItemAction> = [.move, .moveToTrash]
+        if entries.count == 1 { actions.insert(.rename) }
         if entries.count == 1, !isSelecting {
-            actions.insert(.rename)
             if canOpen(first) { actions.insert(.open) }
             if isShowingResults { actions.insert(.showInFolder) }
             if first.kind != .folder, !isTouch { actions.insert(.export) }

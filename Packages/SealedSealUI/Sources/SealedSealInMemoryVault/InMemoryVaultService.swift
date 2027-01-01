@@ -434,7 +434,7 @@ public actor InMemoryVaultService: VaultService {
     }
 
     /// Nearest first.
-    private func ancestors(of id: FileID) -> [CatalogEntry] {
+    func ancestors(of id: FileID) -> [CatalogEntry] {
         var result: [CatalogEntry] = []
         var parent = entries[id]?.parentID
         while let current = parent, let entry = entries[current] {
@@ -467,7 +467,7 @@ public actor InMemoryVaultService: VaultService {
         return entry
     }
 
-    private func update(_ id: FileID, _ change: (inout CatalogEntry) -> Void) throws -> CatalogEntry {
+    func update(_ id: FileID, _ change: (inout CatalogEntry) -> Void) throws -> CatalogEntry {
         var entry = try item(id)
         change(&entry)
         entry.modifiedAt = now()
@@ -517,8 +517,7 @@ extension InMemoryVaultService {
     public func deletePermanently(_ id: FileID) throws {
         try failIfAsked(.trash)
         guard try item(id).trashedAt != nil else { throw VaultError.itemNotFound }
-        let removed = entries.keys.filter { key in key == id || ancestors(of: key).contains { $0.id == id } }
-        for key in removed {
+        for key in content(of: id) + [id] {
             entries[key] = nil
             contents[key] = nil
             states[key] = nil

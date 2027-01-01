@@ -169,6 +169,8 @@ Moving to the trash only changes the entry; the content stays. After 30 days, or
 1. In one transaction the entries are replaced by tombstones, their rows in `contents`, `chunks`, `modes`, `downloads` and `thumbnails` are removed, and the deletions of the entries are written to `outbox`. In a synchronized vault the sealed thumbnail stays until iCloud confirms the deletion, which may still be cancelled.
 2. After the commit the entries disappear from memory and the chunk files are removed.
 
+Emptying the trash uses the same deletion for up to 100 items in one transaction. `trashContents` remembers the identifiers and the times of trashing, and `deletePermanently(_:of:)` leaves out what does not match any more. When a batch fails, its items are deleted one by one.
+
 A tombstone is a sealed entry with `deletedAt` and without the name. It stays for good. An item that was changed after its folder was moved to the trash, for example on another device, does not expire with the folder and moves to the root.
 
 In a synchronized vault `expireTrash` replaces `removeExpiredTrash`. It only hides the items; their content is removed after iCloud confirms the deletion. `SyncEngine` calls it after each fetch. An item with an unsent change in it waits.

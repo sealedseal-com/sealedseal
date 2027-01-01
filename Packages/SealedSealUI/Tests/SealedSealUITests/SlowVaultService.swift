@@ -135,5 +135,7 @@ actor SlowVaultService: VaultService {
     func trash() throws -> [CatalogEntry] { throw VaultError.locked }
     func restore(_ id: FileID) throws -> CatalogEntry { throw VaultError.locked }
     func deletePermanently(_ id: FileID) throws { throw VaultError.locked }
+    func trashContents() throws -> TrashContents { throw VaultError.locked }
+    func deletePermanently(_ ids: [FileID], of contents: TrashContents) throws { throw VaultError.locked }
     func openContent(_ id: FileID) throws -> any ContentReader { throw VaultError.locked }
 }

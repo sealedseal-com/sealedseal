@@ -126,6 +126,8 @@ struct ActionBarView: View {
             } label: {
                 label()
             }
+        case .emptyTrash:
+            EmptyTrashButton(model: model, onPrompt: onPrompt, label: label)
         case .more:
             Menu {
                 more(bar.more)

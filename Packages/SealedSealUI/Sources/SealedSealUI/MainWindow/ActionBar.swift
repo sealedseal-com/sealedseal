@@ -6,7 +6,7 @@ struct ActionBar: Equatable {
     enum Item: Hashable {
         case importItems, newFolder, sort, layout
         case share, move, keep, moveToTrash
-        case restore, deletePermanently
+        case restore, deletePermanently, emptyTrash
         case more
     }
 
@@ -55,11 +55,12 @@ extension ActionBar {
             if !itemActions.contains(.chooseMode) { disabled.insert(.keep) }
         } else {
             // The trash has its own order.
-            items = isInTrash ? [.layout, .more] : [.importItems, .newFolder, .sort, .layout, .more]
+            items = isInTrash ? [.emptyTrash, .layout, .more] : [.importItems, .newFolder, .sort, .layout, .more]
             more = More(
                 hasSearch: isHeaderTight && model.canSearch && !model.search.isOpen, itemActions: itemActions,
                 hasTrash: !isInTrash, hasSettings: hasSettings)
             if !model.showsFolder { disabled = [.importItems, .newFolder] }
+            if !model.canEmptyTrash { disabled.insert(.emptyTrash) }
         }
         if more.isEmpty { disabled.insert(.more) }
         self.disabled = disabled.intersection(items)
@@ -76,7 +77,7 @@ extension ActionBar.Item {
         case .moveToTrash: .moveToTrash
         case .restore: .restore
         case .deletePermanently: .deletePermanently
-        case .importItems, .newFolder, .sort, .layout, .more: nil
+        case .importItems, .newFolder, .sort, .layout, .emptyTrash, .more: nil
         }
     }
 
@@ -93,6 +94,7 @@ extension ActionBar.Item {
         case .moveToTrash: .mainWindow("Trash (action)")
         case .restore: .mainWindow("Restore")
         case .deletePermanently: .mainWindow("Delete Permanently")
+        case .emptyTrash: .mainWindow("Empty Trash")
         case .more: .mainWindow("More")
         }
     }
@@ -109,6 +111,7 @@ extension ActionBar.Item {
         case .moveToTrash: "trash"
         case .restore: "arrow.uturn.backward"
         case .deletePermanently: "xmark.bin"
+        case .emptyTrash: "trash"
         case .more: "ellipsis"
         }
     }

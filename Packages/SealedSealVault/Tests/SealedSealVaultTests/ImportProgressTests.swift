@@ -250,6 +250,10 @@ private struct PacedVault: VaultService {
     func trash() async throws -> [CatalogEntry] { try await vault.trash() }
     func restore(_ id: FileID) async throws -> CatalogEntry { try await vault.restore(id) }
     func deletePermanently(_ id: FileID) async throws { try await vault.deletePermanently(id) }
+    func trashContents() async throws -> TrashContents { try await vault.trashContents() }
+    func deletePermanently(_ ids: [FileID], of contents: TrashContents) async throws {
+        try await vault.deletePermanently(ids, of: contents)
+    }
     func openContent(_ id: FileID) async throws -> any ContentReader { try await vault.openContent(id) }
 }
 #endif

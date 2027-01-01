@@ -52,6 +52,35 @@ extension VaultStore {
         try delete([[stored] + catalog().descendants(of: id)], keepsContent: false)
     }
 
+    /// Everything in the trash now, for emptying it.
+    public func trashContents() throws -> TrashContents {
+        let catalog = try catalog()
+        let items = catalog.trashed()
+        return TrashContents(items: items, inside: items.flatMap { catalog.descendants(of: $0.id).map(\.entry) })
+    }
+
+    /// As `deletePermanently(_:)` for several items at once, either all of them or none, but only what is in `contents`.
+    /// An item that is gone, was restored or came back to the trash later is left out. What has come into a folder since
+    /// then leaves it for the root and stays.
+    public func deletePermanently(_ ids: [FileID], of contents: TrashContents) throws {
+        try session.check()
+        let catalog = try catalog()
+        var (groups, kept): ([[StoredEntry]], [StoredEntry]) = ([], [])
+        var deleted: Set<FileID> = []
+        // Folders before what is inside them, so that each item is deleted once.
+        let roots = ids.compactMap { catalog[$0] }.filter { $0.entry.trashedAt != nil && contents.contains($0.entry) }
+            .map { (stored: $0, depth: catalog.ancestors(of: $0.entry.id).count) }.sorted { $0.depth < $1.depth }
+        for (root, _) in roots where !deleted.contains(root.entry.id) {
+            guard root.entry.kind != .folder || !catalog.hidesOrphans else { throw StorageError.catalogIncomplete }
+            let part = Self.divide(root, in: catalog) { !contents.contains($0) }
+            groups.append(part.group)
+            kept += part.kept
+            deleted.formUnion(part.group.map(\.entry.id))
+        }
+        try delete(groups, keeping: kept, keepsContent: false)
+        if !kept.isEmpty { refreshDownloads() }
+    }
+
     /// Permanently deletes what has been in the trash for `trashRetention`. An item with a date in the future stays. An
     /// item changed after its folder was moved to the trash leaves the folder and stays.
     ///
@@ -126,27 +155,34 @@ extension VaultStore {
             entry.trashedAt.map { time.timeIntervalSince($0) >= Self.trashRetention } ?? false
         }
         let expiredIDs = Set(expired.map(\.id))
-        func isInside(_ id: FileID, _ folders: Set<FileID>) -> Bool {
-            !folders.isEmpty && catalog.ancestors(of: id).contains { folders.contains($0.id) }
-        }
-
         var result: (expired: [[StoredEntry]], kept: [StoredEntry]) = ([], [])
-        for entry in expired where !isInside(entry.id, expiredIDs) {
+        for entry in expired where !Self.isInside(entry.id, expiredIDs, in: catalog) {
             guard let root = catalog[entry.id], let trashedAt = entry.trashedAt else { continue }
-            let content = catalog.descendants(of: entry.id)
-            let changed = content.filter {
-                $0.entry.modifiedAt > trashedAt && !expiredIDs.contains($0.entry.id)
+            let (group, kept) = Self.divide(root, in: catalog) {
+                $0.modifiedAt > trashedAt && !expiredIDs.contains($0.id)
             }
-            let changedIDs = Set(changed.map(\.entry.id))
-            // What is inside a kept item stays in it.
-            let kept = changed.filter { !isInside($0.entry.id, changedIDs) }
-            let keptIDs = Set(kept.flatMap { [$0] + catalog.descendants(of: $0.entry.id) }.map(\.entry.id))
-            let group = [root] + content.filter { !keptIDs.contains($0.entry.id) }
             guard !group.contains(where: { skipped.contains(.text($0.recordName)) }) else { continue }
             result.expired.append(group)
             result.kept += kept
         }
         return result
+    }
+
+    /// The item with what is deleted with it, and the topmost items inside that stay. What is inside a kept item stays
+    /// in it.
+    private static func divide(
+        _ root: StoredEntry, in catalog: CatalogIndex, keeping isKept: (CatalogEntry) -> Bool
+    ) -> (group: [StoredEntry], kept: [StoredEntry]) {
+        let content = catalog.descendants(of: root.entry.id)
+        let keptAnywhere = content.filter { isKept($0.entry) }
+        let ids = Set(keptAnywhere.map(\.entry.id))
+        let kept = keptAnywhere.filter { !isInside($0.entry.id, ids, in: catalog) }
+        let keptIDs = Set(kept.flatMap { [$0] + catalog.descendants(of: $0.entry.id) }.map(\.entry.id))
+        return ([root] + content.filter { !keptIDs.contains($0.entry.id) }, kept)
+    }
+
+    private static func isInside(_ id: FileID, _ folders: Set<FileID>, in catalog: CatalogIndex) -> Bool {
+        !folders.isEmpty && catalog.ancestors(of: id).contains { folders.contains($0.id) }
     }
 
     /// Replaces the entries by tombstones, each group with a time of its own, by which the group is found again.

@@ -14,6 +14,7 @@ actor HookedVault: VaultService {
     private var onSource: (@Sendable (URL) -> Void)?
     private var duringExport: (@Sendable (FileID, URL, @escaping @Sendable (ExportStep) -> Void) async throws -> Void)?
     private var duringUsage: (@Sendable () async -> Void)?
+    private var beforeDeletion: (@Sendable ([FileID]) async throws -> Void)?
 
     private var madeUpItems: [CatalogEntry]?
     private var madeUpThumbnail: Data?
@@ -35,6 +36,9 @@ actor HookedVault: VaultService {
 
     /// Called when the answer is known and before it is returned.
     func setDuringUsage(_ action: @escaping @Sendable () async -> Void) { duringUsage = action }
+
+    /// The action runs right before each deletion of several items and can fail instead of it.
+    func setBeforeDeletion(_ action: @escaping @Sendable ([FileID]) async throws -> Void) { beforeDeletion = action }
 
     /// Every item has the same thumbnail.
     func setMadeUpItems(_ items: [CatalogEntry], thumbnail: Data) {
@@ -141,5 +145,10 @@ actor HookedVault: VaultService {
     func trash() async throws -> [CatalogEntry] { try await vault.trash() }
     func restore(_ id: FileID) async throws -> CatalogEntry { try await vault.restore(id) }
     func deletePermanently(_ id: FileID) async throws { try await vault.deletePermanently(id) }
+    func trashContents() async throws -> TrashContents { try await vault.trashContents() }
+    func deletePermanently(_ ids: [FileID], of contents: TrashContents) async throws {
+        try await beforeDeletion?(ids)
+        try await vault.deletePermanently(ids, of: contents)
+    }
     func openContent(_ id: FileID) async throws -> any ContentReader { try await vault.openContent(id) }
 }

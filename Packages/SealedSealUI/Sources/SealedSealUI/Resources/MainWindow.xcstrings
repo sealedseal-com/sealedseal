@@ -297,6 +297,98 @@
         }
       }
     },
+    "%lld items (%@) and all they contain will be deleted on all devices and cannot be restored." : {
+      "localizations" : {
+        "cs" : {
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Ze všech zařízení se smažou %1$lld položky (%2$@) s celým obsahem složek. Nepůjde to vrátit."
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Ze všech zařízení se smaže %1$lld položka (%2$@) s celým obsahem složek. Nepůjde to vrátit."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Ze všech zařízení se smaže %1$lld položek (%2$@) s celým obsahem složek. Nepůjde to vrátit."
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld item (%2$@) and all it contains will be deleted on all devices and cannot be restored."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld items (%2$@) and all they contain will be deleted on all devices and cannot be restored."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld items were left in the Trash" : {
+      "localizations" : {
+        "cs" : {
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "V koši zůstaly %lld položky"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "V koši zůstala %lld položka"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "V koši zůstalo %lld položek"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld item was left in the Trash"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld items were left in the Trash"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld originals were not moved to the Trash. They changed or cannot be deleted." : {
       "localizations" : {
         "cs" : {
@@ -641,6 +733,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Přetáhněte sem soubory nebo složky, nebo zvolte Vložit. Přidat můžete fotky, videa, PDF a textové soubory."
+          }
+        }
+      }
+    },
+    "Empty the Trash?" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vysypat koš?"
+          }
+        }
+      }
+    },
+    "Empty Trash" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vysypat koš"
+          }
+        }
+      }
+    },
+    "Emptying the Trash…" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Koš se vysypává…"
           }
         }
       }
