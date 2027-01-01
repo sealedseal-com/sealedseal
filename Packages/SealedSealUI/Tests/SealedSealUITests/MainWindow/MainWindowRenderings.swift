@@ -118,6 +118,35 @@ struct MainWindowRenderings {
         try await render("trash")
     }
 
+    /// The columns of the list in the narrowest, a middle and a wide window, with and without the marks.
+    @Test func columns() async throws {
+        let (service, browser) = try await makeVault()
+        try await Self.addStates(to: service)
+        _ = try await service.createFolder(named: "Smlouvy a dokumenty k bytu v Brně", in: nil)
+        let elsewhere = try await service.addFile(
+            named: "najem-byt-s-dodatkem-2026.pdf", content: Data(count: 1_200_000))
+        await service.setState(.uploadingElsewhere(percent: 13), of: elsewhere.id)
+        await browser.reload()
+        for isSelecting in [false, true] {
+            if isSelecting { browser.startSelecting() }
+            for width in [860, 1000, 1280] {
+                try await OffscreenRenderer.render(
+                    MainWindowView(model: browser, layout: .constant(.list)).environment(AutoLock {}),
+                    named: "main-12-columns-\(width)\(isSelecting ? "-selecting" : "")",
+                    size: CGSize(width: width, height: 720)
+                ) { browser.statuses.count >= browser.items.count }
+            }
+        }
+        browser.sort(by: .date)
+        await browser.moveToTrash([elsewhere.id])
+        for (name, location) in [("date", VaultLocation.folder(nil)), ("trash", .trash)] {
+            await browser.go(to: location)
+            try await OffscreenRenderer.render(
+                MainWindowView(model: browser, layout: .constant(.list)).environment(AutoLock {}),
+                named: "main-12-columns-\(name)", size: CGSize(width: 1280, height: 720))
+        }
+    }
+
     @Test func emptyStates() async throws {
         let (service, browser) = try await makeVault()
         await browser.reload()
@@ -181,7 +210,7 @@ struct MainWindowRenderings {
     private func makeVault() async throws -> (InMemoryVaultService, VaultBrowser) {
         let service = InMemoryVaultService(chunkSize: 1 << 20)
         _ = try await service.createVault(password: "made-up password")
-        return (service, VaultBrowser(service: service, onLocked: {}))
+        return (service, VaultBrowser(service: service, defaults: MemoryDefaults(), onLocked: {}))
     }
 }
 #endif

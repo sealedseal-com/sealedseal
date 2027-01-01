@@ -75,9 +75,7 @@ struct SortHeading: View {
             Text(criterion.title).accessibilityHidden(true)
         } else {
             let isChosen = model.order.criterion == criterion
-            Button {
-                model.sortAndAnnounce(by: criterion)
-            } label: {
+            Button(action: sort) {
                 HStack(spacing: 4) {
                     Text(criterion.title)
                     if isChosen { Image(systemName: model.order.directionIcon).accessibilityHidden(true) }
@@ -91,4 +89,6 @@ struct SortHeading: View {
             .accessibilityAddTraits(isChosen ? .isSelected : [])
         }
     }
+
+    func sort() { model.sortAndAnnounce(by: criterion) }
 }

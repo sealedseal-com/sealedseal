@@ -176,8 +176,8 @@ import Testing
         }
 
         func label(_ status: ItemStatus) -> some View {
-            StatusLabel(status: StatusText(status, isSynchronized: true)).font(Theme.Fonts.body)
-                .environment(\.locale, Locale(identifier: "cs"))
+            StatusLabel(status: StatusText(status, isSynchronized: true), isOnTwoLines: true)
+                .font(Theme.Fonts.body).environment(\.locale, Locale(identifier: "cs"))
         }
         let states: [ItemState] = [
             .missing, .uploading(percent: 100), .waitingForUpload, .notUploadedYet, .uploadingElsewhere(percent: 100),
@@ -185,11 +185,12 @@ import Testing
             .onDevice, .partial(percent: 100), .inCloudOnly,
         ]
         let line = height(Text(verbatim: "photo.jpg").font(Theme.Fonts.body))
+        let width = ListTextWidths.of(Locale(identifier: "cs")).status
         var longest: CGFloat = 0
         for state in states {
             for mode in [StorageMode.alwaysOffline, .alwaysOnline] {
                 let status = ItemStatus(state: state, mode: mode, source: .own)
-                longest = max(longest, height(label(status).lineLimit(2), width: 220))
+                longest = max(longest, height(label(status).lineLimit(2), width: width))
             }
         }
         #expect(longest >= 2 * line, "no status needs two lines")
