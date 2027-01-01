@@ -44,7 +44,8 @@ public enum Theme {
     public enum Fonts {
         #if os(macOS)
         public static let title = Font.system(size: 22, weight: .semibold)
-        public static let body = Font.system(size: 13)
+        static let bodySize: CGFloat = 13
+        public static let body = Font.system(size: bodySize)
         public static let bodyEmphasized = Font.system(size: 13, weight: .semibold)
         public static let caption = Font.system(size: 12)
         /// Only in pictures made by tests, smaller in the same ratio as the other text.

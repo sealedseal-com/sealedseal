@@ -14,6 +14,8 @@ struct StatusText {
     /// What the help text and VoiceOver add to the text.
     private(set) var note: LocalizedStringResource?
     var isProblem = false
+    /// The texts about another device, which take two lines in the list on the Mac.
+    private(set) var isLong = false
     /// `nil` when nothing moves right now, also when a transfer waits or stands.
     var motion: TransferMotion?
     /// It is then the `note`, because "On device" alone does not say that the file is safe.
@@ -31,6 +33,10 @@ struct StatusText {
         isAlsoInCloud = isSynchronized && status.state == .onDevice
         note = isAlsoInCloud ? .mainWindow("Also in iCloud") : nil
         mode = isSynchronized && status.mode != .automatic ? status.mode : nil
+        switch status.state {
+        case .notUploadedYet, .uploadingElsewhere: isLong = true
+        default: break
+        }
         switch status.state {
         case .missing: (text, icon, isProblem) = (.mainWindow("Content is missing"), "exclamationmark.triangle", true)
         case .uploading(let percent):
@@ -89,6 +95,8 @@ struct StatusLabel: View {
     static let iconWidth: CGFloat = 16
     static let spacing: CGFloat = 4
     let status: StatusText
+    /// Whether a long text with a percentage takes two lines instead of getting smaller.
+    var isOnTwoLines = false
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -100,7 +108,15 @@ struct StatusLabel: View {
                 .accessibilityHidden(status.iconTitle == nil)
                 .accessibilityLabel(Text(status.iconTitle ?? status.text))
             Group {
-                if let part = status.part {
+                if let part = status.part, isOnTwoLines {
+                    let words = status.words(in: locale)
+                    // Nothing moves while the number grows, as in `WordsWithPart`.
+                    ZStack(alignment: .topLeading) {
+                        Text(verbatim: words + StatusText.part(100)).hidden()
+                        Text(verbatim: words + part)
+                    }
+                    .monospacedDigit()
+                } else if let part = status.part {
                     WordsWithPart(words: status.words(in: locale), part: part)
                 } else {
                     Text(status.text)
@@ -151,11 +167,13 @@ struct WordsWithPart: View {
 struct ItemStatusLabel: View {
     let model: VaultBrowser
     let id: FileID
+    var isOnTwoLines = false
 
     var body: some View {
         Group {
             if let status = model.statuses[id] {
-                StatusLabel(status: StatusText(status, isSynchronized: model.isSynchronized))
+                StatusLabel(
+                    status: StatusText(status, isSynchronized: model.isSynchronized), isOnTwoLines: isOnTwoLines)
             } else {
                 Text(verbatim: " ")
             }
