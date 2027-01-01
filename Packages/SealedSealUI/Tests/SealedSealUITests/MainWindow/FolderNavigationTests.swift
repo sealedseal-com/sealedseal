@@ -102,8 +102,8 @@ import Testing
                 size: CGSize(width: 232, height: 500))
             defer { window.close() }
             let row = try #require(Self.element("Documents", in: window))
-            #expect(row.isAccessibilitySelected() == isSelected)
-            #expect((row.accessibilityValue() as? String ?? "").isEmpty)
+            #expect(row.isSelected == isSelected)
+            #expect((row.value as? String ?? "").isEmpty)
             #expect(Self.element("Contracts", in: window) == nil)
         }
     }
@@ -136,7 +136,7 @@ import Testing
             let window = header(of: browser, size: CGSize(width: 1000, height: 90))
             defer { window.close() }
             #expect(Self.element("Folders Above", in: window) == nil)
-            #expect(try #require(Self.element(name, in: window)).accessibilityPerformPress())
+            #expect(try #require(Self.element(name, in: window)).press())
             try await wait(for: "the folder \(name)") { browser.location == .folder(fixture.chain[index]) }
         }
     }
@@ -150,10 +150,11 @@ import Testing
             defer { window.close() }
             let parent = try #require(Self.element(names[names.count - 2], in: window))
             let menu = try #require(Self.element("Folders Above", in: window))
-            #expect(menu.accessibilityFrame().maxX <= parent.accessibilityFrame().minX + 6)
-            #expect(parent.accessibilityFrame().width > 30)
+            let (menuFrame, parentFrame) = (try #require(menu.frame), try #require(parent.frame))
+            #expect(menuFrame.maxX <= parentFrame.minX + 6)
+            #expect(parentFrame.width > 30)
             #expect(Self.element("Documents", in: window) == nil)
-            #expect(parent.accessibilityPerformPress())
+            #expect(parent.press())
             try await wait(for: "the parent") { browser.location == .folder(fixture.chain[names.count - 2]) }
         }
     }
@@ -175,7 +176,7 @@ import Testing
                 let drag = try #require(browser.startDrag(of: [file]))
                 let window = header(of: browser, size: size)
                 defer { window.close() }
-                let place = try #require(Self.element(name, in: window)).accessibilityFrame()
+                let place = try #require(Self.element(name, in: window)?.frame)
                 let info = Drop(at: window.convertPoint(fromScreen: CGPoint(x: place.midX, y: place.midY)), in: window)
                 defer { info.draggingPasteboard.releaseGlobally() }
                 try #require(info.perform())
@@ -199,7 +200,7 @@ import Testing
             let window = window(
                 with: VStack { FolderPathMenu(model: browser, folders: path) }, size: CGSize(width: 300, height: 400))
             defer { window.close() }
-            #expect(try #require(Self.element(folder.entry.name, in: window)).accessibilityPerformPress())
+            #expect(try #require(Self.element(folder.entry.name, in: window)).press())
             try await wait(for: "the folder from the menu") { browser.location == .folder(folder.id) }
         }
     }
@@ -222,25 +223,70 @@ import Testing
     // MARK: Accessibility and drops
 
     /// The element with the label, as VoiceOver finds it.
-    private static func element(_ label: String, in window: NSWindow) -> (any NSAccessibilityProtocol)? {
-        func find(in object: Any) -> (any NSAccessibilityProtocol)? {
-            guard let object = object as? NSObject,
-                object.responds(to: #selector(NSAccessibilityProtocol.accessibilityChildren))
-            else { return nil }
-            // The elements of SwiftUI have the methods of the protocol without declaring it.
-            let element = unsafeBitCast(object, to: (any NSAccessibilityProtocol).self)
-            // `accessibilityLabel()` and the title of a menu may give an attributed string, which is not a `String`.
-            let names = ["accessibilityLabel", "accessibilityTitle"].map { object.value(forKey: $0) }
-            if names.contains(where: { ($0 as? NSAttributedString)?.string ?? $0 as? String == label }) {
-                return element
-            }
-            for child in element.accessibilityChildren() ?? [] {
+    private static func element(_ label: String, in window: NSWindow) -> Element? {
+        func find(in object: Any) -> Element? {
+            guard let element = Element(object) else { return nil }
+            if element.names.contains(label) { return element }
+            for child in element.children {
                 if let found = find(in: child) { return found }
             }
             return nil
         }
         window.contentView?.layoutSubtreeIfNeeded()
         return window.contentView.flatMap(find)
+    }
+}
+
+/// One element of the accessibility tree. Those of SwiftUI have methods of `NSAccessibilityProtocol` without declaring
+/// it, and which ones depends on the element and the system. Calling a missing one would end the whole test process, so
+/// each is asked for first.
+@MainActor private struct Element {
+    private let object: NSObject
+
+    init?(_ object: Any) {
+        guard let object = object as? NSObject else { return nil }
+        self.object = object
+    }
+
+    private func ask<Value>(_ selector: Selector, _ value: (any NSAccessibilityProtocol) -> Value) -> Value? {
+        guard object.responds(to: selector) else { return nil }
+        return value(unsafeBitCast(object, to: (any NSAccessibilityProtocol).self))
+    }
+
+    /// The label and the title, which a menu has instead. Either may be an attributed string, so they are not read as a
+    /// `String`.
+    var names: [String] {
+        let getters = [
+            #selector(NSAccessibilityProtocol.accessibilityLabel),
+            #selector(NSAccessibilityProtocol.accessibilityTitle),
+        ]
+        return getters.compactMap { getter in
+            guard object.responds(to: getter) else { return nil }
+            let name = object.perform(getter)?.takeUnretainedValue()
+            return (name as? NSAttributedString)?.string ?? name as? String
+        }
+    }
+
+    var children: [Any] {
+        ask(#selector(NSAccessibilityProtocol.accessibilityChildren)) { $0.accessibilityChildren() ?? [] } ?? []
+    }
+
+    var value: Any? {
+        ask(#selector(NSAccessibilityProtocol.accessibilityValue)) { $0.accessibilityValue() } ?? nil
+    }
+
+    /// `nil` when the element does not tell, as also below.
+    var isSelected: Bool? {
+        ask(#selector(NSAccessibilityProtocol.isAccessibilitySelected)) { $0.isAccessibilitySelected() }
+    }
+
+    var frame: CGRect? {
+        ask(Selector(("accessibilityFrame"))) { $0.accessibilityFrame() }
+    }
+
+    /// Returns whether the element took it.
+    func press() -> Bool {
+        ask(#selector(NSAccessibilityProtocol.accessibilityPerformPress)) { $0.accessibilityPerformPress() } ?? false
     }
 }
 
