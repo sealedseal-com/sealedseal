@@ -52,6 +52,18 @@ import Testing
         #expect(try StringCatalogTests.text(Self.info.versionText, in: language, argument: "6") == expected)
     }
 
+    @Test(arguments: [("en", "About", "Version"), ("cs", "O aplikaci", "Verze")])
+    func sectionOfSettingsIsTranslated(language: String, title: String, version: String) throws {
+        #expect(try StringCatalogTests.text(AboutSection.title, in: language) == title)
+        #expect(try StringCatalogTests.text(AboutSection.versionTitle, in: language) == version)
+    }
+
+    /// Nothing about the device, the version or the vault.
+    @Test func addressOfWebsiteIsPlain() {
+        #expect(AboutInfo.website.absoluteString == "https://sealedseal.com")
+        #expect(AboutInfo.websiteName == "sealedseal.com")
+    }
+
     // MARK: Window
 
     @Test func thereIsOneWindow() throws {

@@ -318,6 +318,11 @@ A modern, minimalist interface with the emphasis on Mac, where there is room for
 - It has no buttons. It closes by Escape, Cmd+W, the escape gesture of VoiceOver and a click anywhere outside it, also into another app.
 - It shows nothing from the vault, so it opens also while the vault is locked, has no cover and is not restored after a restart.
 
+### About section on iPhone and iPad
+
+- The last section of the settings shows the version, one number without the build number, and a link to https://sealedseal.com.
+- The link opens in the browser. The address has no parameters and says nothing about the device, the version or the vault; the app itself makes no request. Opening it leaves the app, so the usual rules of locking apply.
+
 The screens for iPhone (file list), the sharing warning, vault setup and settings have not been designed yet.
 
 ## 8. Screen previews
