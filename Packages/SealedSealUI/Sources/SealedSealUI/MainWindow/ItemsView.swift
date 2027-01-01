@@ -421,16 +421,6 @@ private struct ItemSize: View {
 }
 
 extension CatalogEntry {
-    var icon: String {
-        switch kind {
-        case .folder: "folder"
-        case .photo: "photo"
-        case .video: "play.rectangle"
-        case .pdf, .text: "doc"
-        case .other: FileSort(forFilename: name).icon
-        }
-    }
-
     var typeTitle: LocalizedStringResource {
         switch kind {
         case .folder: .mainWindow("Folder")

@@ -24,9 +24,7 @@ struct NoPreviewView: View {
     private var content: some View {
         VStack(spacing: 24) {
             VStack(spacing: 12) {
-                Image(systemName: entry.icon).font(.system(size: 56, weight: .light))
-                    .foregroundStyle(Theme.Colors.textSecondary)
-                    .accessibilityHidden(true)
+                ItemIconView(icon: ItemIcon(entry), side: 80)
                 Text(verbatim: entry.name).font(Theme.Fonts.title).lineLimit(3).truncationMode(.middle)
             }
             Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 20, verticalSpacing: 8) {
