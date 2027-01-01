@@ -210,7 +210,7 @@ struct MainWindowRenderings {
     private func makeVault() async throws -> (InMemoryVaultService, VaultBrowser) {
         let service = InMemoryVaultService(chunkSize: 1 << 20)
         _ = try await service.createVault(password: "made-up password")
-        return (service, VaultBrowser(service: service, onLocked: {}))
+        return (service, VaultBrowser(service: service, defaults: MemoryDefaults(), onLocked: {}))
     }
 }
 #endif

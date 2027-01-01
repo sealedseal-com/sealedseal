@@ -27,7 +27,7 @@ struct ListColumns: Equatable {
     var withoutDate: ListColumns { ListColumns(hasType: hasType) }
 
     /// - Parameter width: Of a whole row.
-    mutating func adapt(to width: CGFloat, texts: ListTextWidths) {
+    @MainActor mutating func adapt(to width: CGFloat, texts: ListTextWidths) {
         func fits(_ needed: CGFloat, _ isShown: Bool) -> Bool { width >= needed + (isShown ? 0 : Self.reserve) }
         let withType = Self.needed(texts) + Self.spacing + Self.typeWidth
         hasType = fits(withType, hasType)
@@ -35,7 +35,7 @@ struct ListColumns: Equatable {
     }
 
     /// The width of a row with only the columns that are always there.
-    static func needed(_ texts: ListTextWidths) -> CGFloat {
+    @MainActor static func needed(_ texts: ListTextWidths) -> CGFloat {
         let name = nameWidth + ItemPicture.rowSide(isTouch: false) + pictureSpacing + markWidth
         return 2 * padding + name + spacing + sizeWidth + spacing + texts.status
     }
