@@ -9,8 +9,13 @@ struct ItemsView: View {
 
     static let tileWidth: CGFloat = 148
     private static let tileSpacing: CGFloat = 12
+    private static let edgeOfMac: CGFloat = 16
     @FocusState private var isFocused: Bool
     @State private var width: CGFloat = 0
+    #if os(macOS)
+    @State private var columns = ListColumns()
+    @Environment(\.locale) private var locale
+    #endif
     @Environment(\.isTouch) private var isTouch
     @Environment(\.isNarrow) private var isNarrow
 
@@ -34,6 +39,10 @@ struct ItemsView: View {
             .onKeyPress(phases: [.down, .repeat], action: handle)
             #if os(macOS)
         .onCommand(#selector(NSResponder.selectAll(_:))) { model.selectAll() }
+        // Of the whole view, which is there before the items, so they never come with other columns first.
+        .onGeometryChange(for: CGFloat.self, of: \.size.width) { width in
+            columns.adapt(to: width - 2 * Self.edgeOfMac, texts: .of(locale))
+        }
             #endif
             .onAppear { isFocused = true }
             // Command-A then means the items and not the text in the search.
@@ -60,7 +69,9 @@ struct ItemsView: View {
         } else if !model.items.isEmpty {
             ScrollViewReader { scroll in
                 VStack(spacing: 0) {
-                    if layout == .list, !isTouch { ListHeading(model: model) }
+                    #if os(macOS)
+                    if layout == .list, !isTouch { ListHeading(model: model, columns: shownColumns) }
+                    #endif
                     ScrollView { items.padding(.bottom, 16) }
                         .onScrollTargetVisibilityChange(idType: FileID.self) { model.visibleItems = Set($0) }
                 }
@@ -108,7 +119,7 @@ struct ItemsView: View {
 
     /// The background of a selected row on iPhone and iPad reaches into the space at the edge.
     private var edge: CGFloat {
-        guard isTouch, layout == .list else { return 16 }
+        guard isTouch, layout == .list else { return Self.edgeOfMac }
         return (isNarrow ? Theme.Metrics.narrowEdge : 20) - ListMetrics.selectionReach
     }
 
@@ -117,8 +128,7 @@ struct ItemsView: View {
         case .list:
             LazyVStack(spacing: 0) {
                 ForEach(model.items, id: \.id) { entry in
-                    ItemRow(model: model, entry: entry, isSelected: model.selection.contains(entry.id))
-                        .modifier(interactions(for: entry))
+                    row(entry).modifier(interactions(for: entry))
                 }
             }
             .scrollTargetLayout()
@@ -137,6 +147,20 @@ struct ItemsView: View {
             .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
         }
     }
+
+    private func row(_ entry: CatalogEntry) -> some View {
+        let isSelected = model.selection.contains(entry.id)
+        #if os(macOS)
+        return ItemRow(model: model, entry: entry, isSelected: isSelected, columns: shownColumns)
+        #else
+        return ItemRow(model: model, entry: entry, isSelected: isSelected)
+        #endif
+    }
+
+    #if os(macOS)
+    /// The trash is ordered by another date, which it does not show.
+    private var shownColumns: ListColumns { model.location == .trash ? columns.withoutDate : columns }
+    #endif
 
     private func interactions(for entry: CatalogEntry) -> ItemInteractions {
         ItemInteractions(model: model, entry: entry, onPrompt: onPrompt) { isFocused = true }
@@ -219,47 +243,6 @@ private struct EmptyState<Detail: View>: View {
     }
 }
 
-/// The columns of the list: name, type, size, status.
-private struct Columns<Name: View, Kind: View, Size: View, Status: View>: View {
-    @ViewBuilder let name: Name
-    @ViewBuilder let kind: Kind
-    @ViewBuilder let size: Size
-    @ViewBuilder let status: Status
-
-    var body: some View {
-        HStack(spacing: 16) {
-            name.frame(maxWidth: .infinity, alignment: .leading)
-            kind.frame(width: 80, alignment: .leading)
-            size.frame(width: 96, alignment: .trailing)
-            // The longest status does not fit on one line in Czech.
-            status.lineLimit(2).frame(width: 220, alignment: .leading)
-        }
-        .lineLimit(1)
-        .padding(.horizontal, 12)
-    }
-}
-
-private struct ListHeading: View {
-    let model: VaultBrowser
-
-    var body: some View {
-        Columns {
-            SortHeading(model: model, criterion: .name)
-        } kind: {
-            SortHeading(model: model, criterion: .type)
-        } size: {
-            SortHeading(model: model, criterion: .size)
-        } status: {
-            Text(.mainWindow("Status")).accessibilityHidden(true)
-        }
-        .font(Theme.Fonts.sectionHeading)
-        .tracking(Theme.Fonts.sectionHeadingTracking)
-        .textCase(.uppercase)
-        .foregroundStyle(Theme.Colors.textSecondary)
-        .padding(.vertical, 10)
-    }
-}
-
 /// The distances of the list, all in one place. The size of the pictures is `ItemPicture.rowSide`.
 enum ListMetrics {
     /// Above and below the content of a row on iPhone and iPad. With the picture the row has at least 44 points.
@@ -276,11 +259,23 @@ struct ItemRow: View {
     let model: VaultBrowser
     let entry: CatalogEntry
     let isSelected: Bool
+    #if os(macOS)
+    var columns = ListColumns()
     @Environment(\.isTouch) private var isTouch
+    #endif
 
     var body: some View {
         Group {
-            if isTouch { lines } else { columns.frame(height: ListMetrics.columnsHeight) }
+            #if os(macOS)
+            if isTouch {
+                lines
+            } else {
+                ItemColumns(model: model, entry: entry, isSelected: isSelected, columns: columns)
+                    .frame(height: ListMetrics.columnsHeight)
+            }
+            #else
+            lines
+            #endif
         }
         .background(isSelected ? Theme.Colors.rowSelection : .clear, in: RoundedRectangle(cornerRadius: 8))
     }
@@ -294,9 +289,9 @@ struct ItemRow: View {
                     .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             }
         } picture: {
-            picture
+            ItemPicture(model: model, entry: entry, size: .row)
         } name: {
-            title.lineLimit(2)
+            ItemTitle(entry: entry, isSelected: isSelected).lineLimit(2)
             ResultPlace(model: model, entry: entry)
         } details: {
             Group {
@@ -306,31 +301,16 @@ struct ItemRow: View {
             .font(Theme.Fonts.caption)
         }
     }
+}
 
-    private var picture: some View { ItemPicture(model: model, entry: entry, size: .row) }
+/// The name in the list.
+struct ItemTitle: View {
+    let entry: CatalogEntry
+    let isSelected: Bool
 
-    private var title: some View {
+    var body: some View {
         Text(verbatim: entry.name).truncationMode(.middle)
             .font(isSelected ? Theme.Fonts.bodyEmphasized : Theme.Fonts.body)
-    }
-
-    private var columns: some View {
-        Columns {
-            HStack(spacing: 10) {
-                if model.isSelecting { SelectionMark(isSelected: isSelected) }
-                picture
-                VStack(alignment: .leading, spacing: 0) {
-                    title
-                    ResultPlace(model: model, entry: entry)
-                }
-            }
-        } kind: {
-            Text(entry.typeTitle).foregroundStyle(Theme.Colors.textSecondary)
-        } size: {
-            ItemSize(model: model, entry: entry)
-        } status: {
-            ItemStatusLabel(model: model, id: entry.id)
-        }
     }
 }
 
@@ -405,7 +385,7 @@ struct ItemTile: View {
 }
 
 /// The size of a file or the number of items in a folder. Nothing for a folder in the trash.
-private struct ItemSize: View {
+struct ItemSize: View {
     let model: VaultBrowser
     let entry: CatalogEntry
 

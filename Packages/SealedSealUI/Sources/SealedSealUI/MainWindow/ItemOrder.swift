@@ -1,6 +1,11 @@
 import Foundation
 import SealedSealCore
 
+extension CatalogEntry {
+    /// The date in the list and in the order by date: the original one of a file, or when the item was added.
+    var shownDate: Date { kind == .folder ? createdAt : originalDate ?? createdAt }
+}
+
 /// The order of the items in a folder. One for the whole vault on this device; the trash does not use it.
 struct ItemOrder: Equatable, Sendable {
     enum Criterion: String, CaseIterable, Sendable {
@@ -69,7 +74,7 @@ struct ItemOrder: Equatable, Sendable {
         case .name:
             return isAscending ? folders + files : folders.reversed() + files.reversed()
         case .date:
-            return sorted(folders, by: \.createdAt) + sorted(files) { $0.originalDate ?? $0.createdAt }
+            return sorted(folders, by: \.shownDate) + sorted(files, by: \.shownDate)
         case .size:
             return folders + sorted(files) { $0.layout?.plaintextLength }
         case .type:
