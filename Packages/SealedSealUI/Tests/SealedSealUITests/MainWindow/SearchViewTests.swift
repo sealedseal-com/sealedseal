@@ -66,6 +66,33 @@ import Testing
         #expect(!browser.visibleItems.contains(browser.items[0].id))
     }
 
+    /// After a click on a result the field does not get the key.
+    @Test func escapeEndsTheSearchWithoutFocusInTheField() async throws {
+        let browser = try await makeBrowser(itemCount: 3)
+        let host = host(browser)
+        // Never shown.
+        let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.close() }
+        browser.search(for: "file")
+        await browser.indexing?.value
+        #expect(browser.isShowingResults)
+        let escape = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                context: nil, characters: "\u{1B}", charactersIgnoringModifiers: "\u{1B}", isARepeat: false, keyCode: 53
+            ))
+        window.makeFirstResponder(nil)
+        let end = ContinuousClock.now + .seconds(10)
+        while browser.isShowingResults, ContinuousClock.now < end {
+            host.layoutSubtreeIfNeeded()
+            _ = window.performKeyEquivalent(with: escape)
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(!browser.isShowingResults && browser.search.text.isEmpty)
+    }
+
     /// The whole work of the main actor after a key: the search and the new rows.
     @Test func typingInLargeVaultIsSmooth() async throws {
         let browser = try await makeBrowser(itemCount: 10_000)

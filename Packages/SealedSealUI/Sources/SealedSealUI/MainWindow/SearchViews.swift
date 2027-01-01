@@ -26,6 +26,8 @@ struct VaultSearchField: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                // Also when a result has the focus and not the field.
+                .keyboardShortcut(.cancelAction)
                 .accessibilityLabel(Text(.mainWindow("Clear Search")))
                 .help(Text(.mainWindow("Clear Search")))
             }
