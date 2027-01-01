@@ -39,7 +39,12 @@ private actor FakeTarget: SyncTarget {
     func sendChanges() {}
     private(set) var isHandedOver = false
     func setHandedOver() { isHandedOver = true }
-    func isAllHandedOver() -> Bool { isHandedOver }
+    func isAllHandedOver() async -> Bool {
+        if let gate { await gate.wait() }
+        return isHandedOver
+    }
+    private var gate: Gate?
+    func holdAnswers(until gate: Gate) { self.gate = gate }
 
     enum Call { case synchronize, networkReturned, pause, resume }
 
@@ -411,6 +416,42 @@ private actor FakeTarget: SyncTarget {
             while task.results.isEmpty { await Task.yield() }
             #expect(task.results == [.incomplete])
         }
+    }
+
+    /// The user adds another large file before it is known how the last task ends.
+    @Test(arguments: [false, true]) @MainActor func endOfTaskDoesNotEndNextOne(isExpired: Bool) async {
+        let (task, target, gate) = (FakeTransferTask(), FakeTarget(), Gate())
+        await target.holdAnswers(until: gate)
+        let transfer = BackgroundTransfer(target: target, task: task, isActive: { true })
+        transfer.take(largeState())
+        if isExpired {
+            task.expire()
+        } else {
+            // All that is left waits for Wi-Fi.
+            var state = largeState()
+            (state.wifiBytes, state.phase) = (state.waitingBytes, .idle)
+            transfer.take(state)
+        }
+        transfer.take(largeState(requests: 2))
+        #expect(task.starts == 1 && task.results.isEmpty)
+        gate.open()
+        while task.starts < 2 { await Task.yield() }
+        #expect(task.results == [.incomplete])
+        #expect(transfer.isRunning)
+    }
+
+    /// Nobody has to do anything about it, unlike when nobody is signed in.
+    @Test @MainActor func accountThatIsNotReadyDoesNotEndTask() {
+        let task = FakeTransferTask()
+        let transfer = BackgroundTransfer(target: FakeTarget(), task: task, isActive: { true })
+        var state = largeState()
+        transfer.take(state)
+        state.pause = .accountUnavailable
+        transfer.take(state)
+        #expect(transfer.isRunning && task.results.isEmpty)
+        state.pause = .noAccount
+        transfer.take(state)
+        #expect(task.results == [.incomplete])
     }
 
     @Test @MainActor func unitsAreFullOnlyAtTheEnd() {

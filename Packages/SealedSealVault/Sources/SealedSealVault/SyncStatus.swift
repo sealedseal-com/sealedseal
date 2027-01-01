@@ -124,7 +124,7 @@ extension SealedSealUI.SyncState.Pause {
             case .busy: .busy
             case .storageFull: .storageFull
             case .deviceFull: .deviceFull
-            case .noAccount: .noAccount
+            case .noAccount, .accountUnavailable: .noAccount
             case .otherAccount: .otherAccount
             case .otherVault: .otherVault
             case .removedFromCloud: .removedFromCloud

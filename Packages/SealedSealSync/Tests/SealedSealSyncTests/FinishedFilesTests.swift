@@ -136,7 +136,7 @@ import Testing
         }
         _ = try await phone.importFile("b.bin", chunks: 20, vaults)
         await phone.engine.startCycle()
-        #expect(try await eventually { try await phone.state.pause == .noAccount })
+        #expect(try await eventually { try await phone.state.pause == .accountUnavailable })
         // Each running chunk was refused once; since then only the account is asked about.
         let sent = await cloud.sentChunks().count
         #expect(sent <= 2 + quick.parallelUploads)

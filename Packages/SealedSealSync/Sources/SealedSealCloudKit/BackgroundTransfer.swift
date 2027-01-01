@@ -66,6 +66,9 @@ public final class BackgroundTransfer {
     private let sleep: @Sendable (Double) async throws -> Void
     private var watch: Task<Void, Never>?
     private var quiet = 0.0
+    /// The task still waits for its result. Another one would get it, so it starts after that.
+    private var isEnding = false
+    private var missed: SyncState?
 
     /// `isActive` tells whether the user is in the app.
     public init(
@@ -92,7 +95,10 @@ public final class BackgroundTransfer {
     func take(_ state: SyncState) {
         // What waits for Wi-Fi may wait for days, so no task runs for it.
         let rest = max(0, state.waitingBytes - state.wifiBytes - state.sentBytes)
-        guard var new = progress else { return startIfNeeded(state, rest: rest) }
+        guard var new = progress else {
+            if isEnding { missed = state } else { startIfNeeded(state, rest: rest) }
+            return
+        }
         handledRequests = state.transferRequests
         new.update(rest: rest, isPostponed: state.wifiBytes > wifiBytes.last)
         wifiBytes.last = state.wifiBytes
@@ -108,7 +114,7 @@ public final class BackgroundTransfer {
             // Without Wi-Fi the task has not done all it began with.
             if isComplete, state.wifiBytes <= wifiBytes.first { return task.finish(.complete) }
             guard isComplete else { return task.finish(.incomplete) }
-            Task { task.finish(await isHandedOver() ? .handedOver : .incomplete) }
+            finishWhenKnown()
         }
     }
 
@@ -134,6 +140,19 @@ public final class BackgroundTransfer {
         watch = nil
     }
 
+    private func finishWhenKnown(after work: @escaping @MainActor () async -> Void = {}) {
+        isEnding = true
+        Task {
+            await work()
+            task.finish(await isHandedOver() ? .handedOver : .incomplete)
+            isEnding = false
+            if let state = missed {
+                missed = nil
+                take(state)
+            }
+        }
+    }
+
     private func isHandedOver() async -> Bool { (try? await target.isAllHandedOver()) ?? false }
 
     /// While the user is in the app, nothing ends the task.
@@ -147,7 +166,7 @@ public final class BackgroundTransfer {
     static func canGoOn(_ pause: SyncState.Pause?) -> Bool {
         switch pause {
         // A full device stops only downloads.
-        case nil, .offline, .stalled, .busy, .deviceFull: true
+        case nil, .offline, .stalled, .busy, .accountUnavailable, .deviceFull: true
         default: false
         }
     }
@@ -165,14 +184,12 @@ public final class BackgroundTransfer {
         guard progress != nil else { return }
         stopWatching()
         let wasActive = isActive()
-        Task {
+        finishWhenKnown { [target, isActive] in
             // Nothing may run after the end of the task. While the user is in the app, the transfer needs no task.
-            if !wasActive {
-                await target.pauseTransfers()
-                // The user may have returned meanwhile, and `resumeTransfers` may have come before the pause.
-                if isActive() { await target.resumeTransfers() }
-            }
-            task.finish(await isHandedOver() ? .handedOver : .incomplete)
+            guard !wasActive else { return }
+            await target.pauseTransfers()
+            // The user may have returned meanwhile, and `resumeTransfers` may have come before the pause.
+            if isActive() { await target.resumeTransfers() }
         }
     }
 }

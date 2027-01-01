@@ -19,6 +19,8 @@ public struct SyncState: Sendable, Equatable {
         /// Not enough free space on this device. Only downloads are paused.
         case deviceFull
         case noAccount
+        /// There is an account, but iCloud has not been ready for more than a minute. It goes on by itself.
+        case accountUnavailable
         /// The vault belongs to another account. Nothing is sent or received.
         case otherAccount
         /// The account already has another vault. Nothing is sent over it.
@@ -155,7 +157,7 @@ final class StatePublisher: Sendable {
         var wait: SyncState.Pause? {
             let reasons = waits.values.map(\.reason)
             if reasons.contains(.offline) { return .offline }
-            if reasons.contains(.noAccount) { return .noAccount }
+            if reasons.contains(.accountUnavailable) { return .accountUnavailable }
             if reasons.contains(.busy), state.moving.isEmpty { return .busy }
             return reasons.contains(.stalled) || stands ? .stalled : nil
         }
@@ -224,7 +226,7 @@ final class StatePublisher: Sendable {
             case .offline: $0.waits[key] = Wait(reason: .offline)
             case .stalled: $0.waits[key] = Wait(reason: .stalled)
             case .throttled where seconds >= Self.patience: $0.waits[key] = Wait(reason: .busy, until: date)
-            case .accountUnavailable where seconds >= Self.patience: $0.waits[key] = Wait(reason: .noAccount)
+            case .accountUnavailable where seconds >= Self.patience: $0.waits[key] = Wait(reason: .accountUnavailable)
             default: break
             }
         }
