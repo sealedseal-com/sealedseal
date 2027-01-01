@@ -16,7 +16,7 @@ struct VaultSearchField: View {
             ProtectedSearchField(
                 text: Binding(get: { model.search.text }, set: { model.search(for: $0) }),
                 prompt: .mainWindow("Search"), focus: focus, isFocusedAtStart: isTouch && model.search.text.isEmpty,
-                onSubmit: {}, onCancel: { model.endSearch() })
+                onSubmit: {}, onCancel: { model.cancelByEscape() })
             // iPhone and iPad have Cancel next to the field.
             if !isTouch, !model.search.text.isEmpty {
                 Button {
@@ -27,7 +27,7 @@ struct VaultSearchField: View {
                 }
                 .buttonStyle(.plain)
                 // Also when a result has the focus and not the field.
-                .keyboardShortcut(.cancelAction)
+                .keyboardShortcut(model.isSelecting ? nil : .cancelAction)
                 .accessibilityLabel(Text(.mainWindow("Clear Search")))
                 .help(Text(.mainWindow("Clear Search")))
             }

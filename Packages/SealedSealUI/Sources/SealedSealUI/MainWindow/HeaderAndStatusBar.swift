@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// The path, the actions on the selection, the list/grid switch and Import.
+/// The path, the search, the list/grid switch and Import. On iPad also the actions on the selection; the Mac has them in
+/// `ActionRowView`.
 struct HeaderView: View {
     let model: VaultBrowser
     @Binding var layout: MainWindowView.ItemLayout
@@ -26,10 +27,10 @@ struct HeaderView: View {
                     VaultSearchField(model: model).frame(minWidth: 110, maxWidth: 220)
                 }
             }
-            let selected = model.selectedItems
-            if isTouch || !selected.isEmpty || model.location != .trash {
+            if isTouch {
+                let selected = model.selectedItems
                 Menu {
-                    if isTouch { StartSelectingButton(model: model) }
+                    StartSelectingButton(model: model)
                     if !selected.isEmpty {
                         ItemMenu(
                             model: model, entries: selected, isInTrash: model.location == .trash, onPrompt: onPrompt,
@@ -46,10 +47,11 @@ struct HeaderView: View {
                 .fixedSize()
                 .shareAnchor(anchor)
                 .accessibilityLabel(Text(.mainWindow("Actions")))
-                .help(Text(.mainWindow("Actions")))
             }
             if model.location == .trash {
-                EmptyTrashButton(model: model, onPrompt: onPrompt).buttonStyle(.themeSecondary).fixedSize()
+                if isTouch {
+                    EmptyTrashButton(model: model, onPrompt: onPrompt).buttonStyle(.themeSecondary).fixedSize()
+                }
             } else {
                 Button {
                     onPrompt(.newFolder)
@@ -176,6 +178,14 @@ extension VaultBrowser {
     }
 }
 
+extension VaultBrowser {
+    /// The number of items, on the Mac also of the selected ones. iPhone and iPad have it in the header.
+    func countTitle(isTouch: Bool) -> LocalizedStringResource {
+        isTouch || (selection.isEmpty && !isSelecting)
+            ? .mainWindow("\(items.count) items") : .mainWindow("\(selection.count) of \(items.count) selected")
+    }
+}
+
 struct HeaderIcon: View {
     let name: String
 
@@ -216,13 +226,14 @@ struct StatusBar: View {
     @Environment(AutoLock.self) private var autoLock: AutoLock?
     @Environment(SyncModel.self) private var sync: SyncModel?
     @Environment(\.isNarrow) private var isNarrow
+    @Environment(\.isTouch) private var isTouch
 
     var body: some View {
         let layout =
             isNarrow
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 20))
         layout {
-            Text(.mainWindow("\(model.items.count) items")).opacity(model.isLoaded ? 1 : 0)
+            Text(model.countTitle(isTouch: isTouch)).opacity(model.isLoaded ? 1 : 0)
             if let progress = model.importProgress {
                 ImportStatus(progress: progress)
                 Button(.common("Cancel")) { model.cancelImport() }

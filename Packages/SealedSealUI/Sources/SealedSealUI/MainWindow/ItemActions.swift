@@ -20,7 +20,8 @@ extension VaultBrowser {
         if isInTrash { return [.restore, .deletePermanently] }
         var actions: Set<ItemAction> = [.move, .moveToTrash]
         if entries.count == 1 { actions.insert(.rename) }
-        if entries.count == 1, !isSelecting {
+        // By touch selecting leaves out what goes elsewhere.
+        if entries.count == 1, !isSelecting || !isTouch {
             if canOpen(first) { actions.insert(.open) }
             if isShowingResults { actions.insert(.showInFolder) }
             if first.kind != .folder, !isTouch { actions.insert(.export) }
@@ -33,7 +34,7 @@ extension VaultBrowser {
     }
 }
 
-/// The actions on items, in context menus, in the header and in the bar at the bottom.
+/// The actions on items, in context menus, in the header, in the bar at the bottom and in the row on the Mac.
 struct ItemMenu: View {
     let model: VaultBrowser
     let entries: [CatalogEntry]
@@ -143,8 +144,7 @@ struct ItemInteractions: ViewModifier {
         .overlay {
             ItemMouse { count in
                 onClick()
-                model.select(entry.id, Self.selectionMode)
-                if count == 2 { open() }
+                if model.selectByClick(entry.id, Self.selectionMode, count: count) { open() }
             } onDrag: {
                 model.startDrag(of: targets)
             }

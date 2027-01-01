@@ -40,7 +40,10 @@ struct ActionBarView: View {
         ActionBarRow {
             ForEach(bar.items, id: \.self) { item in
                 let title = item.title(in: layout)
-                control(item, of: bar) {
+                ActionBarControl(
+                    item: item, bar: bar, model: model, layout: $layout, anchor: anchor, onPrompt: onPrompt,
+                    onSettings: onSettings, onImport: onImport
+                ) {
                     ActionBarLabel(title: Text(title), icon: item.icon(in: layout), textPlace: text)
                 }
                 .menuStyle(.button)
@@ -59,10 +62,23 @@ struct ActionBarView: View {
             }
         }
     }
+}
 
-    @ViewBuilder private func control(
-        _ item: ActionBar.Item, of bar: ActionBar, label: () -> ActionBarLabel
-    ) -> some View {
+/// The button or the menu of one item, without a style.
+struct ActionBarControl<Title: View>: View {
+    let item: ActionBar.Item
+    let bar: ActionBar
+    let model: VaultBrowser
+    @Binding var layout: MainWindowView.ItemLayout
+    /// What the share sheet points to.
+    let anchor: ShareAnchor
+    let onPrompt: (Prompt) -> Void
+    var onSettings: (() -> Void)?
+    var onImport: (ImportChoice) -> Void = { _ in }
+    @ViewBuilder let label: Title
+    @Environment(ShareOut.self) private var shareOut: ShareOut?
+
+    @ViewBuilder var body: some View {
         let selected = model.selectedItems
         let ids = selected.map(\.id)
         switch item {
@@ -70,69 +86,76 @@ struct ActionBarView: View {
             Menu {
                 ImportButtons(onImport: onImport)
             } label: {
-                label()
+                label
             }
         case .newFolder:
             Button {
                 onPrompt(.newFolder)
             } label: {
-                label()
+                label
             }
         case .sort:
             Menu {
                 SortChoices(model: model)
             } label: {
-                label()
+                label
             }
         case .layout:
             Button {
                 layout = layout.other
             } label: {
-                label()
+                label
             }
         case .share:
             Button {
                 shareOut?.ask(selected, from: anchor)
             } label: {
-                label()
+                label
             }
         case .move:
             Button {
                 onPrompt(.move(ids))
             } label: {
-                label()
+                label
             }
         case .keep:
             Menu {
                 ItemModeChoice(model: model, entries: selected)
             } label: {
-                label()
+                label
             }
         case .moveToTrash:
             Button {
                 Task { await model.moveToTrash(ids) }
             } label: {
-                label()
+                label
             }
         case .restore:
             Button {
                 Task { await model.restore(ids) }
             } label: {
-                label()
+                label
             }
         case .deletePermanently:
             Button {
                 onPrompt(.deletePermanently(ids))
             } label: {
-                label()
+                label
             }
         case .emptyTrash:
-            EmptyTrashButton(model: model, onPrompt: onPrompt, label: label)
+            EmptyTrashButton(model: model, onPrompt: onPrompt) { label }
+        case .select, .done:
+            // One button, so that VoiceOver stays on it.
+            Button {
+                if model.isSelecting { model.endSelecting() } else { model.startSelecting() }
+            } label: {
+                label
+            }
         case .more:
             Menu {
                 more(bar.more)
             } label: {
-                label()
+                label
             }
         }
     }
@@ -146,7 +169,7 @@ struct ActionBarView: View {
             ItemMenu(
                 model: model, entries: model.selectedItems, isInTrash: model.location == .trash, onPrompt: onPrompt,
                 anchor: anchor, only: more.itemActions)
-            Divider()
+            if more.hasTrash || more.hasSettings { Divider() }
         }
         if more.hasTrash {
             Button(.mainWindow("Trash"), systemImage: "trash") { Task { await model.go(to: .trash) } }
@@ -208,7 +231,7 @@ struct ActionBarLabel: View {
     }
 }
 
-private struct ActionBarButtonStyle: ButtonStyle {
+struct ActionBarButtonStyle: ButtonStyle {
     /// In the accent color.
     let isMain: Bool
     @Environment(\.isEnabled) private var isEnabled

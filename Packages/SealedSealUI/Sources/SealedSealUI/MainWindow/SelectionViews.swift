@@ -151,13 +151,14 @@ struct StartSelectingButton: View {
     }
 }
 
-/// Whether the item is selected, shown only while the user selects by touch. VoiceOver has the trait of the item.
+/// Whether the item is selected, shown only in the mode for selecting. VoiceOver has the trait of the item.
 struct SelectionMark: View {
     let isSelected: Bool
+    @Environment(\.isTouch) private var isTouch
 
     var body: some View {
         Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-            .font(Theme.Fonts.title)
+            .font(isTouch ? Theme.Fonts.title : Theme.Fonts.rowMark)
             .foregroundStyle(isSelected ? Theme.Colors.accent : Theme.Colors.textSecondary)
             .accessibilityHidden(true)
     }

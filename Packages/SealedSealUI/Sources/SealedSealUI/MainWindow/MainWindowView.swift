@@ -2,7 +2,8 @@ import SealedSealCore
 import SwiftUI
 
 /// The window of an unlocked vault: the folder tree on the left, the open folder on the right. A narrow window has
-/// only the open folder, a way back and a bar with the actions at the bottom.
+/// only the open folder, a way back and a bar with the actions at the bottom. The Mac has the actions in a row under the
+/// header.
 struct MainWindowView: View {
     enum ItemLayout {
         case list, grid
@@ -13,6 +14,7 @@ struct MainWindowView: View {
     /// Opens the settings on iPhone and iPad; the Mac has them in the menu of the app.
     var onSettings: (() -> Void)?
     @Environment(\.isNarrow) private var isNarrow
+    @Environment(\.isTouch) private var isTouch
     @Environment(ShareOut.self) private var shareOut: ShareOut?
     @Environment(SyncModel.self) private var sync: SyncModel?
     @State private var prompt: Prompt?
@@ -37,7 +39,7 @@ struct MainWindowView: View {
                 Theme.Colors.border.frame(width: 1).ignoresSafeArea()
             }
             VStack(spacing: 0) {
-                if model.isSelecting {
+                if model.isSelecting, isTouch {
                     SelectionHeaderView(model: model, onPrompt: show)
                 } else if isNarrow {
                     NarrowHeaderView(model: model)
@@ -45,6 +47,10 @@ struct MainWindowView: View {
                     HeaderView(model: model, layout: $layout, onPrompt: show, onImport: chooseImport)
                 }
                 Theme.Colors.border.frame(height: 1)
+                if !isTouch {
+                    ActionRowView(model: model, onPrompt: show)
+                    Theme.Colors.border.frame(height: 1)
+                }
                 ItemsView(model: model, layout: layout, onPrompt: show)
                     .dropsIntoFolder(currentFolder, of: model, isEnabled: model.canImport)
                     .modifier(ResultsAnnouncement(model: model))
