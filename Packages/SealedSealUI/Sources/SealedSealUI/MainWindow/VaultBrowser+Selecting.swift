@@ -17,7 +17,7 @@ extension VaultBrowser {
 
     /// Returns `false` when a tap on the item should open it.
     func selectByTap(_ id: FileID) -> Bool {
-        // Items in the trash cannot be opened, so a tap selects them for the menu in the header.
+        // Items in the trash cannot be opened, so a tap selects them for the menu of the window.
         guard isSelecting || location == .trash else { return false }
         select(id, isSelecting ? .toggle : .replace)
         return true

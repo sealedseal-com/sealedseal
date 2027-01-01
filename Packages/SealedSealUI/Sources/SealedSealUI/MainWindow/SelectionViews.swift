@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The header while the user selects items by touch.
+/// The header while the user selects items by touch. In a narrow window the actions are in `ActionBarView`.
 struct SelectionHeaderView: View {
     let model: VaultBrowser
     let onPrompt: (Prompt) -> Void
@@ -19,7 +19,6 @@ struct SelectionHeaderView: View {
                 HStack(spacing: 8) {
                     if !typeSize.isAccessibilitySize { done }
                     Spacer(minLength: 0)
-                    SelectionMenu(model: model, onPrompt: onPrompt)
                     // At the same place as in the ordinary header.
                     Button {
                         model.lock()
@@ -89,7 +88,7 @@ struct SelectionTitle: View {
     private var title: LocalizedStringResource { .mainWindow("\(count) selected") }
 }
 
-/// The actions on the selected items.
+/// The actions on the selected items in a wide window.
 struct SelectionMenu: View {
     let model: VaultBrowser
     let onPrompt: (Prompt) -> Void
@@ -125,7 +124,24 @@ struct SelectAllButton: View {
     }
 }
 
-/// In the menu of the header.
+/// In the header of a narrow window.
+struct SelectButton: View {
+    let model: VaultBrowser
+
+    var body: some View {
+        Button {
+            model.startSelecting()
+        } label: {
+            HeaderIcon(name: "checkmark.circle")
+        }
+        .buttonStyle(.themeSecondary)
+        .fixedSize()
+        .disabled(model.items.isEmpty)
+        .accessibilityLabel(Text(.mainWindow("Select")))
+    }
+}
+
+/// In the menu of a wide header.
 struct StartSelectingButton: View {
     let model: VaultBrowser
 

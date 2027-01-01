@@ -251,6 +251,11 @@ import Testing
         await load(browser)
         #expect(browser.items.count == 3)
 
+        // The items of the bar at the bottom share its width instead.
+        let bar = ActionBarView(
+            model: browser, layout: .constant(.list), onPrompt: { _ in }, onSettings: nil, onImport: { _ in })
+        let barHeight = NSHostingController(rootView: bar.environment(\.isTouch, true))
+            .sizeThatFits(in: CGSize(width: 390, height: 600)).height
         let edge = Int(Theme.Metrics.narrowEdge)
         for isSelecting in [false, true] {
             if isSelecting {
@@ -271,7 +276,7 @@ import Testing
             // Where each thing that is under the others starts.
             var starts: [Int] = []
             var isInside = false
-            for row in 0..<drawn.height {
+            for row in 0..<drawn.height - Int(barHeight) {
                 guard let start = (0..<edge + 20).first(where: { drawn[$0, row].luminance > 0.12 }) else {
                     isInside = false
                     continue
