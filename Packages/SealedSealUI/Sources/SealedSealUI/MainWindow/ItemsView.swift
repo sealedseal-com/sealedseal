@@ -24,7 +24,7 @@ struct ItemsView: View {
                 if !model.isSelecting { model.clearSelection() }
             }
             .contextMenu {
-                if model.location != .trash, !model.isSelecting {
+                if model.showsFolder, !model.isSelecting {
                     Button(.mainWindow("New Folder…")) { onPrompt(.newFolder) }
                 }
             }
@@ -47,24 +47,34 @@ struct ItemsView: View {
     }
 
     @ViewBuilder private var content: some View {
-        if model.loadFailed {
+        if model.loadFailed, !model.isShowingResults {
             EmptyState(icon: "exclamationmark.triangle", title: .mainWindow("The content could not be loaded")) {
                 Button(.common("Try Again")) { Task { await model.reload() } }.buttonStyle(.themeSecondary)
             }
-        } else if !model.isLoaded {
+        } else if !model.isLoaded, !model.isShowingResults {
             Color.clear
         } else if !model.items.isEmpty {
             ScrollViewReader { scroll in
                 VStack(spacing: 0) {
                     if layout == .list, !isTouch { ListHeading() }
                     ScrollView { items.padding(.bottom, 16) }
+                        .onScrollTargetVisibilityChange(idType: FileID.self) { model.visibleItems = Set($0) }
                 }
                 .padding(.top, 8)
                 .padding(.horizontal, edge)
                 .onChange(of: model.cursor) { _, cursor in
                     if let cursor { scroll.scrollTo(cursor) }
                 }
+                .onChange(of: model.scrollRequest, initial: true) { _, request in
+                    guard let request else { return }
+                    scroll.scrollTo(request.id, anchor: request.isAtTop ? .top : .center)
+                    model.scrollRequest = nil
+                }
             }
+            // The results start at the top, whatever was scrolled in the folder.
+            .id(model.isShowingResults)
+        } else if model.isShowingResults {
+            EmptyState(icon: "magnifyingglass", title: .mainWindow("Nothing found")) {}
         } else if model.location == .trash {
             EmptyState(icon: "trash", title: .mainWindow("The trash is empty")) {}
         } else {
@@ -101,6 +111,7 @@ struct ItemsView: View {
                         .modifier(interactions(for: entry))
                 }
             }
+            .scrollTargetLayout()
         case .grid:
             LazyVGrid(
                 columns: [GridItem(.adaptive(minimum: Self.tileWidth), spacing: Self.tileSpacing)],
@@ -111,6 +122,7 @@ struct ItemsView: View {
                         .modifier(interactions(for: entry))
                 }
             }
+            .scrollTargetLayout()
             .padding(.top, 8)
             .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
         }
@@ -133,7 +145,7 @@ struct ItemsView: View {
         if model.isSelecting, !hasCommand { return .ignored }
         switch press.key {
         case .upArrow where hasCommand:
-            guard let folder = model.currentFolder else { return .ignored }
+            guard !model.isShowingResults, let folder = model.currentFolder else { return .ignored }
             Task { await model.go(to: .folder(folder.parent)) }
         case .downArrow where hasCommand, .return: openCursor()
         case .upArrow: model.moveSelection(by: -itemsPerRow, extending: extending)
@@ -255,6 +267,7 @@ struct ItemRow: View {
             picture
         } name: {
             title.lineLimit(2)
+            ResultPlace(model: model, entry: entry)
         } details: {
             Group {
                 ItemSize(model: model, entry: entry)
@@ -275,7 +288,10 @@ struct ItemRow: View {
         Columns {
             HStack(spacing: 10) {
                 picture
-                title
+                VStack(alignment: .leading, spacing: 0) {
+                    title
+                    ResultPlace(model: model, entry: entry)
+                }
             }
         } kind: {
             Text(entry.typeTitle).foregroundStyle(Theme.Colors.textSecondary)
@@ -333,6 +349,7 @@ struct ItemTile: View {
             ItemPicture(model: model, entry: entry, size: .tile)
             Text(verbatim: entry.name).lineLimit(1).truncationMode(.middle)
                 .font(isSelected ? Theme.Fonts.bodyEmphasized : Theme.Fonts.body)
+            ResultPlace(model: model, entry: entry)
             ItemSize(model: model, entry: entry).font(Theme.Fonts.caption)
             ItemStatusLabel(model: model, id: entry.id).font(Theme.Fonts.caption).lineLimit(1)
                 .padding(.horizontal, Self.statusPadding - Self.padding)

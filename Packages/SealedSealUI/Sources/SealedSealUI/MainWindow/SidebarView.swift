@@ -11,7 +11,7 @@ struct SidebarView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 4) {
                     SidebarRow(
-                        isSelected: model.location == .folder(nil), action: { go(to: .folder(nil)) },
+                        isSelected: model.isShowing(.folder(nil)), action: { go(to: .folder(nil)) },
                         label: {
                             Text(.mainWindow("Vault"))
                                 .font(Theme.Fonts.sectionHeading)
@@ -23,10 +23,10 @@ struct SidebarView: View {
                     .dropsIntoFolder(nil, of: model)
                     ForEach(model.folders) { folder in row(for: folder) }
                     SidebarRow(
-                        isSelected: model.location == .trash, action: { go(to: .trash) },
+                        isSelected: model.isShowing(.trash), action: { go(to: .trash) },
                         label: {
                             SidebarLabel(
-                                text: Text(.mainWindow("Trash")), icon: "trash", isSelected: model.location == .trash)
+                                text: Text(.mainWindow("Trash")), icon: "trash", isSelected: model.isShowing(.trash))
                         }
                     )
                     .foregroundStyle(Theme.Colors.textSecondary)
@@ -43,7 +43,7 @@ struct SidebarView: View {
     }
 
     private func row(for folder: FolderNode) -> some View {
-        let isSelected = model.location == .folder(folder.id)
+        let isSelected = model.isShowing(.folder(folder.id))
         return SidebarRow(
             isSelected: isSelected, action: { go(to: .folder(folder.id)) },
             label: {

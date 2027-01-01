@@ -8,12 +8,15 @@ struct NarrowHeaderView: View {
     let onSettings: (() -> Void)?
     let onImport: (ImportChoice) -> Void
     @Environment(\.isTouch) private var isTouch
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var anchor = ShareAnchor()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                if let parent = model.parentLocation {
+                if model.search.isOpen {
+                    if !typeSize.isAccessibilitySize { CancelSearchButton(model: model) }
+                } else if let parent = model.parentLocation {
                     Button {
                         go(to: parent)
                     } label: {
@@ -29,6 +32,10 @@ struct NarrowHeaderView: View {
                     .foregroundStyle(Theme.Colors.accent)
                 }
                 Spacer(minLength: 0)
+                // Very large text has no room for it, so it is in the menu.
+                if model.canSearch, !model.search.isOpen, !typeSize.isAccessibilitySize {
+                    SearchButton(model: model)
+                }
                 Menu {
                     menu
                 } label: {
@@ -50,17 +57,29 @@ struct NarrowHeaderView: View {
                 .fixedSize()
                 .accessibilityLabel(Text(.common("Lock")))
             }
-            model.title.font(Theme.Fonts.title).lineLimit(2).accessibilityAddTraits(.isHeader)
+            if model.search.isOpen {
+                if typeSize.isAccessibilitySize { CancelSearchButton(model: model) }
+                VaultSearchField(model: model)
+            } else {
+                model.title.font(Theme.Fonts.title).lineLimit(2).accessibilityAddTraits(.isHeader)
+            }
         }
         .padding(.horizontal, Theme.Metrics.narrowEdge)
         .padding(.vertical, 10)
         // The gesture for going back in VoiceOver.
         .accessibilityAction(.escape) {
-            if let parent = model.parentLocation { go(to: parent) }
+            if model.search.isOpen {
+                model.endSearch()
+            } else if let parent = model.parentLocation {
+                go(to: parent)
+            }
         }
     }
 
     @ViewBuilder private var menu: some View {
+        if typeSize.isAccessibilitySize, model.canSearch, !model.search.isOpen {
+            Button(.mainWindow("Search"), systemImage: "magnifyingglass") { model.openSearch() }
+        }
         StartSelectingButton(model: model)
         Divider()
         let selected = model.selectedItems
@@ -70,7 +89,7 @@ struct NarrowHeaderView: View {
                 anchor: anchor)
             Divider()
         }
-        if model.location != .trash {
+        if model.showsFolder {
             if isTouch {
                 Menu {
                     ImportButtons(onImport: onImport)

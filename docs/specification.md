@@ -150,6 +150,15 @@ The vault is a tree of folders holding files; photos, videos, PDF and TXT open i
 - Status on every item: on device, on device in part with a percentage of the size, in iCloud only, waiting for upload, waiting for Wi-Fi, transfer in progress with a percentage, uploading from another device with the percentage iCloud already has. The percentage of a folder is over the size of all files in it, so a finished file does not take it back. Icons tell always offline and always online apart in every state.
 - Vault trash: deleted items are removed permanently after 30 days. On a device that is loading the vault from iCloud for the first time, folders cannot be deleted permanently until everything has arrived.
 
+### Search
+
+- Finds files and folders in the whole vault by a part of the name, while the user types. Upper and lower case and accents do not matter. Several words must all be in the name, in any order. The Trash is not searched, and there is no search in it.
+- A result looks as in the list or the grid and also says which folder it is in. All actions work as there. The results are in the order of the list, folders first.
+- Opening a file opens the viewer, and paging through photos goes through the results. Opening a folder goes there and ends the search. Show in Folder in the menu goes to the folder of the item and selects it. Nothing can be imported or created while the results are shown, because no folder is open.
+- iPhone and iPad: a button in the header opens the field; with very large text it is in the menu of the header. Cancel returns to the same folder and place. Mac: a field in the header and Command-F; Escape ends the search. In an open document Command-F searches in the document.
+- VoiceOver says the number of results after the user stops typing.
+- The search runs only in memory over the unlocked catalog. The text and the results are never stored, logged or given to the system, and there is no history. The field has correction, prediction and spell checking turned off, and nothing can be copied from it. A lock wipes the text and the results at once.
+
 ### Viewers
 
 | Type               | Behavior                                                                                                                                 |

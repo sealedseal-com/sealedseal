@@ -343,6 +343,52 @@
         }
       }
     },
+    "%lld results" : {
+      "localizations" : {
+        "cs" : {
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld výsledky"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld výsledek"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld výsledků"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld result"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld results"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld selected" : {
       "localizations" : {
         "cs" : {
@@ -409,6 +455,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Položky v režimu Automaticky zůstávají v tomto zařízení všechny."
+          }
+        }
+      }
+    },
+    "Clear Search" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zrušit hledání"
           }
         }
       }
@@ -855,6 +911,16 @@
         }
       }
     },
+    "Nothing found" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nic nenalezeno"
+          }
+        }
+      }
+    },
     "On device" : {
       "localizations" : {
         "cs" : {
@@ -975,6 +1041,26 @@
         }
       }
     },
+    "Search" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hledat"
+          }
+        }
+      }
+    },
+    "Search Results" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Výsledky hledání"
+          }
+        }
+      }
+    },
     "Select" : {
       "localizations" : {
         "cs" : {
@@ -1011,6 +1097,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sdílet…"
+          }
+        }
+      }
+    },
+    "Show in Folder" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ukázat ve složce"
           }
         }
       }

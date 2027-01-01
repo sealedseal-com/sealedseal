@@ -182,6 +182,14 @@ struct TouchRenderings {
         for (name, layout) in [("6-list", MainWindowView.ItemLayout.list), ("7-grid", .grid)] {
             try await render(MainWindowView(model: browser, layout: .constant(layout), onSettings: {}), named: name)
         }
+        browser.openSearch()
+        try await render(MainWindowView(model: browser, layout: .constant(.list)), named: "11-search")
+        browser.search(for: "m")
+        await browser.indexing?.value
+        for (name, layout) in [("11-found-list", MainWindowView.ItemLayout.list), ("11-found-grid", .grid)] {
+            try await render(MainWindowView(model: browser, layout: .constant(layout)), named: name)
+        }
+        browser.endSearch()
         browser.startSelecting()
         for entry in browser.items.prefix(3) { browser.select(entry.id, .toggle) }
         for (name, layout) in [("10-selecting-list", MainWindowView.ItemLayout.list), ("10-selecting-grid", .grid)] {
