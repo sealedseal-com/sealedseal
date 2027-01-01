@@ -22,6 +22,9 @@ struct MainWindowView: View {
     #else
     @State private var isImporting = false
     @State private var importChoice = ImportChoice.files
+    #if os(iOS)
+    @State private var isPickingPhotos = false
+    #endif
     #endif
 
     var body: some View {
@@ -72,6 +75,16 @@ struct MainWindowView: View {
             case .failure: model.problem = .vault(.sourceUnreadable)
             }
         }
+        #if os(iOS)
+        .sheet(isPresented: $isPickingPhotos) {
+            PhotosPickerView { photos in
+                isPickingPhotos = false
+                let folder = currentFolder
+                Task { await model.importPhotos(photos, into: folder) }
+            }
+            .ignoresSafeArea()
+        }
+        #endif
         #endif
         .alert(
             Text(prompt?.title ?? .common("OK")), isPresented: isShowing { $0.prompt?.isAlert == true },
@@ -176,6 +189,12 @@ struct MainWindowView: View {
             if response == .OK { await model.importItems(openPanel.urls, into: folder) }
         }
         #else
+        #if os(iOS)
+        if choice == .photos {
+            isPickingPhotos = true
+            return
+        }
+        #endif
         importChoice = choice
         isImporting = true
         #endif

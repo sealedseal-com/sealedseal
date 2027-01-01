@@ -321,11 +321,11 @@ public actor StoredVaultService: VaultService {
 
     /// Reports progress by the sealed bytes, whose total is known from the size of the source.
     public func importFile(
-        at source: URL, into parent: FileID?, progress: @escaping @Sendable (ImportStep) -> Void
+        at source: URL, named name: String?, into parent: FileID?, progress: @escaping @Sendable (ImportStep) -> Void
     ) async throws -> CatalogEntry {
         let total = Atomic<Int64>(1)
         let imported = try await change { store in
-            try await store.importFile(at: source, into: parent) { sealedBytes in
+            try await store.importFile(at: source, named: name, into: parent) { sealedBytes in
                 progress(.encrypting(min(Double(sealedBytes) / Double(total.load(ordering: .relaxed)), 1)))
             } phase: { phase in
                 switch phase {
