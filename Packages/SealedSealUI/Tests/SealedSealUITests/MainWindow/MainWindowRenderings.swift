@@ -94,8 +94,8 @@ struct MainWindowRenderings {
         let (service, browser) = try await makeVault()
         await service.setSynchronized(true)
         _ = try await service.createFolder(named: "Smlouvy", in: nil)
-        for (name, size) in [("najem-bytu.pdf", 1_200_000), ("predani-bytu.pdf", 3_400_000), ("rozpocet.xlsx", 48_000)]
-        {
+        let files = [("najem-bytu.pdf", 1_200_000), ("predani-bytu.pdf", 3_400_000), ("rozpocet.xlsx", 48_000)]
+        for (name, size) in files {
             try await service.addFile(named: name, content: Data(count: size), into: nil)
         }
         await browser.reload()

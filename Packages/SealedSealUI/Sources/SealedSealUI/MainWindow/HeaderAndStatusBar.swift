@@ -47,6 +47,7 @@ struct HeaderView: View {
                 .fixedSize()
                 .shareAnchor(anchor)
                 .accessibilityLabel(Text(.mainWindow("Actions")))
+                .help(Text(.mainWindow("Actions")))
             }
             if model.location == .trash {
                 if isTouch {

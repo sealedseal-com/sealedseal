@@ -2,12 +2,12 @@ import Foundation
 import SealedSealCore
 
 extension VaultBrowser {
-    /// Creates a folder in the open one and selects it.
+    /// Creates a folder in the open one and selects it, unless the user is just selecting, perhaps to move items there.
     public func createFolder(named name: String) async {
         guard case .folder(let parent) = location else { return }
         var created: FileID?
         await change { created = try await service.createFolder(named: name, in: parent).id }
-        if let created { select(created) }
+        if let created, !isSelecting { select(created) }
     }
 
     public func rename(_ id: FileID, to name: String) async {

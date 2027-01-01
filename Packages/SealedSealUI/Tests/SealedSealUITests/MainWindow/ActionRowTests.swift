@@ -169,6 +169,19 @@ import Testing
         #expect(browser.items.isEmpty && browser.isSelecting && ActionBar(rowFor: browser).isEnabled(.done))
     }
 
+    /// The header offers New Folder also while selecting.
+    @Test func newFolderKeepsWhatIsSelected() async throws {
+        let fixture = try await makeFixture()
+        let browser = fixture.browser
+        browser.startSelecting()
+        for id in fixture.files { _ = browser.selectByClick(id, .replace, count: 1) }
+        await browser.createFolder(named: "New")
+        #expect(browser.items.count == 5 && browser.selection == Set(fixture.files))
+        browser.endSelecting()
+        await browser.createFolder(named: "Newer")
+        #expect(browser.selectedItems.map(\.name) == ["Newer"])
+    }
+
     @Test func escapeEndsSelectingBeforeSearch() async throws {
         let browser = try await makeFixture().browser
         browser.search(for: "txt")
@@ -248,8 +261,8 @@ import Testing
         let line = try pixels(Theme.Colors.controlBorder)[0, 0]
         let row = try pixels(ActionRowView(model: browser, onPrompt: { _ in }))
         // A column of the divider has its color in the whole height of the divider.
-        let place = (0..<row.width).first { x in
-            (14..<26).allSatisfy { row[x, $0].distance(to: line) < 0.02 }
+        let place = (0..<row.width).first { column in
+            (14..<26).allSatisfy { row[column, $0].distance(to: line) < 0.02 }
         }
         return try #require(place)
     }

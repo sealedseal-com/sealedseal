@@ -163,7 +163,9 @@ struct ItemInteractions: ViewModifier {
             .shareAnchor(anchor)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(model.selection.contains(entry.id) ? [.isButton, .isSelected] : .isButton)
-            .accessibilityAction { if isTouch { tap() } else { model.select(entry.id) } }
+            .accessibilityAction {
+                if isTouch { tap() } else { _ = model.selectByClick(entry.id, .replace, count: 1) }
+            }
             .accessibilityAction(named: Text(.mainWindow("Open"))) { open() }
         if isInTrash {
             item
