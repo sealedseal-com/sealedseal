@@ -25,17 +25,28 @@ Chunks and thumbnails never change after the import, so sending one again is har
 
 ## The cycle
 
-One cycle runs at a time. It starts after an unlock, when the app becomes active, 2 seconds after the last change, after a notification, when the network returns and at the latest after 15 minutes.
+The structure of the vault, so folders, items, names and places, must reach the other devices within seconds, also while gigabytes of content are on their way. So one cycle does only that, and nothing large or slow belongs to it. One cycle runs at a time:
 
 1. **Account and zones.** The account must be the one the vault belongs to and the zones must have the identifiers this device knows. Otherwise the sync stops and nothing is sent, received or released.
 2. **Fetch.** Changes of the catalog come by pages. Each page and the position after it are stored together, so an interruption loses nothing. When iCloud no longer knows the position, everything is fetched again.
 3. **Apply.** The open vault merges what came. While it is locked, the changes wait on the device, still sealed.
-4. **Send.** The header, entries and thumbnails, then the entries of files whose content is complete, then deletions.
-5. **Transfers.** Chunks are uploaded and downloaded next to the cycles, six and three at once. What somebody is watching goes first.
+4. **Send.** The header and entries, then deletions. When the fetch fails, entries are sent all the same and deletions wait.
+
+What follows runs next to the cycles, and the next cycle does not wait for it: thumbnails, the entries of files whose content is complete, the removal of deleted content and the questions whether content is still in iCloud. Chunks are uploaded and downloaded next to both, six and three at once; what somebody is watching goes first. Only one of the two works with the entries at a time, and what runs next to the cycle never holds them while it waits for an answer about chunks.
+
+**When a cycle starts:**
+
+- After an unlock, when the app becomes active, after a notification, when the network returns and at the latest after 15 minutes.
+- One second after a change. Further changes do not move that time, so a long import is sent as it goes; what comes during a cycle goes with the next one. When the user leaves the app on iPhone or iPad, waiting changes are sent at once.
+- When iCloud has something new. Nothing promises that a notification comes, or when. So while the vault is open and the app can be seen, the device asks every 10 seconds whether the catalog has changed: one small request, whose answer is never stored. Anything new starts a cycle, which checks the account and the zones first. After an error the wait doubles up to 15 minutes, and when iCloud asks to wait, the questions wait at least as long. A Mac app counts as seen while a part of its window is.
+
+A request of the catalog is small, so it is repeated after 30 seconds without an answer, and each further attempt gets twice as long. A slow line gets through.
 
 After a return to the app the transfers go on at once, without waiting for the cycle, once a cycle has checked the account and the zones since they were last stopped. The answers count only under the conditions below.
 
-A locked vault has no key. It can still send and receive sealed data, but it merges nothing and sends no new entries until the unlock.
+One device cannot know about changes another one has not sent yet. Nothing in iCloud says that they exist.
+
+A locked vault has no key. It can still send and receive sealed data, but it merges nothing until the unlock. A new entry is sent only when the device still remembers from the time before the lock whether it is a file or a folder. Only that is kept, only in memory and only until the entry is sent.
 
 While the first catalog of a joined vault is loading, each page can be browsed as soon as it arrives. Content is downloaded only when it is opened or kept on the device; a Mac keeps everything unless this is turned off.
 
@@ -98,7 +109,7 @@ The trash is emptied after 30 days by the first device that is unlocked and onli
 | No connection | Requests are repeated after 1 to 15 seconds, without a limit, and at once when the network returns |
 | iCloud is busy | The same, at least as long as iCloud asks. After a minute of waiting the app says so and until when |
 | A chunk does not move | After 30 seconds the app says that nothing is moving. After 120 seconds the chunk is cancelled and transferred again, see below |
-| Another request gets no answer | It is cancelled after 300 seconds and repeated |
+| Another request gets no answer | It is cancelled after 300 seconds, one of the catalog after 30 and then twice as long each time, and repeated |
 | The storage of iCloud is full | Uploads stop, everything stays on the device. Downloads and deletions go on, and what was handed over to the system before is settled without sending the rest. It is tried again after an hour, or at once when the user asks |
 | The device is full | Downloads stop, uploads go on |
 | The app ends at any moment | The next start goes on from what was confirmed; at most the chunks on their way are sent again |
@@ -130,11 +141,11 @@ The icon of a status is animated by that and by nothing else:
 
 A file that another device is uploading has no content here, only its entry with `content` = 0. To show how far it is, the device asks iCloud which chunks exist, without loading them. A chunk is there only when all of it was saved.
 
-- **When.** Only while the vault is unlocked, the app is not covered and the file or a folder it is in is on the screen. A question comes 20 seconds after the last one, never during a cycle, and nothing waits for it.
+- **When.** Only while the vault is unlocked, the app is not covered and the file or a folder it is in is on the screen. A question comes 20 seconds after the last one, and nothing waits for it.
 - **How much.** Only chunks that were not found yet, at most 200 in one request and in random order. More files take turns. Only when everything asked for was there, up to three requests follow at once, so a file of 2 GB catches up in one round.
 - **Errors.** After a failure the wait doubles up to 15 minutes. When iCloud asks to wait, whichever request it was, the questions wait at least as long. They show no error and no pause.
 - **For display only.** What was found stays in memory until the lock. It is no confirmation, changes nothing in the database and starts no download.
-- **The end.** When all chunks are there, the file stays at 99 % until its entry says `content` = 1. The device looks for the entry with a cycle at once, then after 20, 40, 80 seconds and so on, at most every 15 minutes, because the other device may have been closed. A file to be kept here is then downloaded by the same cycle.
+- **The end.** When all chunks are there, the file stays at 99 % until its entry says `content` = 1. The entry comes like any other change, see "The cycle". A file to be kept here is then downloaded.
 - **Standing.** Nobody can know whether the other device is working right now. When no new chunk was found for 180 seconds, the number stays and the icon stands still, also while the next question waits for the server or for a cycle.
 
 ### Uploads without the app
@@ -159,6 +170,7 @@ A change is first saved in iCloud and only then applied on the device, so it nee
 
 - The number of records, their sizes and the times of their changes.
 - Which chunks belong to one file, so its approximate size, and whether its upload is complete.
+- When a device has the vault open and the app on the screen: it asks for changes every 10 seconds.
 - When a device with the open vault shows a file that another one is uploading, or its folder: it asks for the missing chunks. It never asks for an entry together with them.
 - The random identifier of the vault, the parameters of the password derivation and the two wrapped keys.
 
@@ -174,6 +186,9 @@ When the account changes in the middle of an upload, a few sealed chunks and ent
 
 - `TwoDevicesTests`: a Mac and a phone through the whole service, with files up to 100 MB.
 - `StalledTransferTests`: requests without an answer, a transfer that stops in the middle or is only slow, a suspension, a long throttling and the return after an expired background task, with a clock the test controls.
+- `CatalogFirstTests`: changes of the structure during a long import and while a transfer, a thumbnail, a question or the subscription stands; the catalogs of two devices are compared whole.
+- `CatalogWatchTests`: the questions every 10 seconds, when they stop and how they slow down.
+- `CatalogSimulation`: how many seconds a change takes to the other device during an import of 130 files with 1.8 GB. It measures and runs only with `SIMULATE=1`.
 - `ElsewhereTests`: the progress of another device, how often and about what iCloud is asked, an entry that comes late or never.
 - `BackgroundUploadTests`: `FakeDaemon` goes on with uploads after the app was closed; the return to finished, running, failed and forgotten operations, a loss or a deletion meanwhile.
 - `LongRunTests`: a device offline for 200 days, and 2,000 random steps with failures and changes of the account. After each step every file that was not deleted is whole on a device or in iCloud.

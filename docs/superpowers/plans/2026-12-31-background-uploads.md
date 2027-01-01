@@ -77,6 +77,12 @@ Rules:
 - **The exception** for one file is stored by the identifier of its content, until its upload is finished or it is deleted. It never leaves the device.
 - **Cellular data** means that the system uses only that. A personal hotspot joined over Wi-Fi counts as Wi-Fi, as it does for `allowsCellularAccess`.
 
+## The catalog next to handed-over chunks (#253)
+
+The app hands over up to 64 operations at once. The documentation of CloudKit does not say whether the system sends other requests of the app before them, next to them or after them. If it kept them in one line, changes of the structure would wait for content, whatever the app does. A simulation with such a line gives a median of 17 s and a maximum of 42 s instead of 8 and 17 s.
+
+**Only a device can tell.** The measurement is in `docs/sync-manual-test.md`, "The structure during a large upload". It compares an iPhone, which hands chunks over, with a Mac, which sends them itself. The number of handed-over operations stays until it shows that the catalog waits for them, because fewer operations mean less sent without the app.
+
 ## The last entry
 
 After the last chunk the entry with `content = 1` must be sent, otherwise other devices do not see the file as complete. Only the open vault knows which entry belongs to which file, and the storage never writes it down, so that the database does not reveal it. The sync remembers it in memory.

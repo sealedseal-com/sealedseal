@@ -44,6 +44,27 @@ The texts of the app are given in English, with the Czech ones in brackets.
 | 18a | **iPhone:** import a video of about 1 GB, leave the app when a few percent are sent and lock the iPhone for an hour, once also in Low Power Mode. Then open the app | The percentage moves within a minute without closing the app. If it does not, note the exact text of the status |
 | 18b | **iPhone and Mac:** while a video of about 1 GB is being uploaded and then downloaded on the other device, look at its icon in the list, in the grid, in the open file, at its folder and at the status bar. Scroll a long list meanwhile. Then turn on airplane mode, and later Reduce Motion | The arrow moves gently up for the upload and down for the download, the text does not move and the list scrolls smoothly. In airplane mode the icon stops and the status bar says why. With Reduce Motion it is always still |
 
+## The structure during a large upload
+
+Folders, items, names and places must be the same on both devices within seconds, also while content is being uploaded. This measures it, and also answers what the documentation does not: whether iOS lets small requests wait behind the chunks the app has handed over to it.
+
+Prepare two different made-up videos of about 2 GB and a folder with about 100 small files in several subfolders. Put both devices on the same Wi-Fi and a charger, set the automatic lock so that neither locks, and keep both apps open, unlocked and on the screen the whole time. Use a clock with seconds. **One measurement** is: make a folder on the first device, and note the seconds until it appears on the second one without touching it. Always make five, about 30 seconds apart.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| C1 | Nothing is being uploaded. Measure **iPhone → Mac**, then **Mac → iPhone** | Usually up to 10 seconds, never more than 30 |
+| C2 | **iPhone:** import the first video and wait for the message **The upload goes on without the app** (Nahrávání pokračuje i bez aplikace); all its chunks are then handed over. Confirm it, stay in the app and measure **iPhone → Mac** while the percentage grows | The same as C1. Note all five numbers and the percentage at the first and the last one |
+| C3 | The same upload still runs. Measure **Mac → iPhone** | The same as C1 |
+| C4 | Wait for the end of the upload. **Mac:** import the second video and measure **Mac → iPhone** while the percentage grows | The same as C1. This is the comparison for C2: a Mac hands nothing over |
+| C5 | During an upload, **iPhone:** import the folder with small files. At once, **Mac:** rename a folder, move a file into another folder, put one into the trash, restore it and delete another one permanently | Within 30 seconds after the last change both devices show the same folders, names, places, trash and numbers of items. Files not uploaded yet are in their right places too |
+| C6 | **Mac:** lock the vault. **iPhone:** make two folders and rename a third one. **Mac:** unlock | All three changes within a few seconds, before any content |
+
+**What the numbers mean.** Send all of them, also when they are good.
+
+- C2 about as fast as C1: the system does not hold the catalog back. Nothing more is needed.
+- C2 much slower than C1, and C4 fast: the system probably keeps small requests behind the chunks. The app should then hand over fewer operations at once.
+- C2 and C4 both slow: the upload fills the line, whoever sends it. Fewer operations would not help.
+
 ## Upload of another device
 
 | # | Do | Expect |
