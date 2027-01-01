@@ -106,10 +106,14 @@ struct HeaderView: View {
         VStack(alignment: .leading, spacing: 2) {
             let path = model.isShowingResults ? [] : model.currentPath
             if !path.isEmpty {
-                Text(verbatim: path.map(\.entry.name).joined(separator: " / "))
-                    .font(Theme.Fonts.caption)
-                    .foregroundStyle(Theme.Colors.textSecondary)
-                    .truncationMode(.head)
+                if isTouch {
+                    Text(verbatim: path.map(\.entry.name).joined(separator: " / "))
+                        .font(Theme.Fonts.caption)
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .truncationMode(.head)
+                } else {
+                    FolderPathView(model: model, path: path)
+                }
             }
             (model.resultsTitle.map { Text($0) } ?? model.title)
                 .font(Theme.Fonts.title).tracking(-0.22).accessibilityAddTraits(.isHeader)

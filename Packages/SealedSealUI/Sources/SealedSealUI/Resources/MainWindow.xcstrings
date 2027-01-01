@@ -942,6 +942,16 @@
         }
       }
     },
+    "Folders Above" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nadřazené složky"
+          }
+        }
+      }
+    },
     "Grid" : {
       "localizations" : {
         "cs" : {
@@ -1214,6 +1224,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Otevřít"
+          }
+        }
+      }
+    },
+    "Path" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cesta"
           }
         }
       }
