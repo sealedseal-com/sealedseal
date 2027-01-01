@@ -17,12 +17,34 @@ extension VaultStore {
     /// Makes the thumbnail of a video from `frame`, which must be upright. Replaces the one it has, also on the other
     /// devices. Throws `StorageError.itemNotFound` for what is not a video or is in the trash.
     public func setThumbnail(_ frame: CGImage, of id: FileID) async throws {
-        try checkVideo(id)
+        try checkIsLive(id, .video)
         guard let image = await SystemThumbnailRenderer.thumbnail(of: frame) else {
             throw StorageError.sourceUnreadable
         }
         // It may have been deleted or locked meanwhile.
-        try checkVideo(id)
+        try checkIsLive(id, .video)
+        try choose(image, of: id)
+    }
+
+    /// Makes the picture of a folder from `image`, which must be upright, or removes it, also on the other devices. It is
+    /// stored as the thumbnail of the folder, and nothing says what it was made from. Throws `StorageError.itemNotFound`
+    /// for what is not a folder or is in the trash.
+    public func setPicture(_ image: CGImage?, ofFolder id: FileID) async throws {
+        try checkIsLive(id, .folder)
+        guard let image else {
+            // A deleted record would not reach the other devices, so an empty picture takes its place.
+            if try thumbnail(of: id) != nil { try choose(Data(), of: id) }
+            return
+        }
+        guard let picture = await SystemThumbnailRenderer.folderPicture(of: image) else {
+            throw StorageError.sourceUnreadable
+        }
+        // It may have been deleted or locked meanwhile.
+        try checkIsLive(id, .folder)
+        try choose(picture, of: id)
+    }
+
+    private func choose(_ image: Data, of id: FileID) throws {
         let sealed = try ThumbnailCipher(vaultKey: try vaultKey()).seal(image, for: id)
         let database = try openDatabase()
         try database.transaction {
@@ -35,8 +57,8 @@ extension VaultStore {
         }
     }
 
-    private func checkVideo(_ id: FileID) throws {
-        guard try storedEntry(id).entry.kind == .video, try !catalog().isInTrash(id) else {
+    private func checkIsLive(_ id: FileID, _ kind: EntryKind) throws {
+        guard try storedEntry(id).entry.kind == kind, try !catalog().isInTrash(id) else {
             throw StorageError.itemNotFound
         }
     }
