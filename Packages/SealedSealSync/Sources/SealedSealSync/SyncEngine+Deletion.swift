@@ -1,3 +1,4 @@
+import Foundation
 import SealedSealCore
 import SealedSealStorage
 
@@ -95,5 +96,16 @@ extension SyncEngine {
         sendingChunks[id] = sendingChunks[id].flatMap { $0 > 1 ? $0 - 1 : nil }
         guard sendingChunks[id] == nil, awaitedChunks.remove(id) != nil, !Task.isCancelled else { return }
         startCycle()
+    }
+
+    func deleteThumbnails() async throws {
+        while true {
+            let names = try await store.thumbnailsToDelete(limit: batchLimit(in: .thumbnails))
+            if names.isEmpty { return }
+            try await delete(names.map(\.name), in: .thumbnails)
+            try await store.confirm(
+                names, systemFields: Dictionary(uniqueKeysWithValues: names.map { ($0.name, Data()) }),
+                ifSuspensionsAre: suspensions)
+        }
     }
 }

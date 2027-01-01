@@ -25,6 +25,7 @@ private final class WakeGate: Sendable {
 /// Only remembers the order of the calls.
 private actor RecordingTarget: SyncTarget {
     func setVisible(_ isVisible: Bool) {}
+    func setRegistered(_ isRegistered: Bool) {}
     func sendChanges() {}
     func isAllHandedOver() -> Bool { false }
 

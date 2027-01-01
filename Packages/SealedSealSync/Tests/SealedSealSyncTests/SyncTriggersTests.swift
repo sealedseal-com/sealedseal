@@ -36,6 +36,8 @@ import Testing
 /// Only counts what it is asked for.
 private actor FakeTarget: SyncTarget {
     func setVisible(_ isVisible: Bool) {}
+    func setRegistered(_ isRegistered: Bool) { registered.append(isRegistered) }
+    private(set) var registered: [Bool] = []
     func sendChanges() {}
     private(set) var isHandedOver = false
     func setHandedOver() { isHandedOver = true }
@@ -182,6 +184,12 @@ private actor FakeTarget: SyncTarget {
         await running.value
         #expect(await target.calls == [.synchronize, .resume, .synchronize, .networkReturned])
         #expect(await target.networks == kinds)
+    }
+
+    @Test func refusedRegistrationIsPassedOn() async {
+        let target = FakeTarget()
+        for answer in [false, true] { await SyncTriggers(target: target).registered(answer) }
+        #expect(await target.registered == [false, true])
     }
 
     /// A request that waits is repeated at once, not after its delay.

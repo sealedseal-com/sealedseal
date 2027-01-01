@@ -104,6 +104,9 @@ extension SealedSealUI.SyncState {
         keyNotice = state.keyNotice.map(KeyNotice.init)
         (loadedItems, thumbnailVersion) = (state.loadedItems, state.thumbnailVersion)
         contentVersion = state.contentVersion
+        (checkedAt, hasFilesToFinish) = (state.checkedAt, state.hasFilesToFinish)
+        (unreadableItems, itemsWithoutFolder) = (state.unreadableItems, state.itemsWithoutFolder)
+        lacksNotifications = state.lacksNotifications
         (waitingChanges, waitingBytes) = (state.waitingChanges, state.waitingBytes)
         (waitingForWiFi, wifiBytes) = (state.waitingForWiFi, state.wifiBytes)
         (transferRequests, isHandedOver) = (state.transferRequests, state.isHandedOver)

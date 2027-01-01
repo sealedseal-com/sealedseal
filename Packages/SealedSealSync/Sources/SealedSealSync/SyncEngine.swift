@@ -21,7 +21,12 @@ public actor SyncEngine {
     let freeBytes: (@Sendable () -> Int64?)?
 
     private(set) var vault: VaultStore? {
-        didSet { if vault !== oldValue { forgetElsewhere() } }
+        didSet {
+            guard vault !== oldValue else { return }
+            forgetElsewhere()
+            // What came while it was locked is not in it yet.
+            if vault != nil { publisher.update { $0.checkedAt = nil } }
+        }
     }
     private(set) var onChange: @Sendable (CatalogChanges) -> Void = { _ in }
     /// Of the files being uploaded whose entries iCloud has, so that they can be completed also after the vault locks.
@@ -91,6 +96,12 @@ public actor SyncEngine {
     /// start them without waiting for another one.
     var mayTransfer = false
     var isSubscribed = false
+    var notificationsFail = (subscription: false, registration: false) {
+        didSet {
+            let isFailing = notificationsFail.subscription || notificationsFail.registration
+            publisher.update { $0.lacksNotifications = isFailing }
+        }
+    }
 
     /// Of the confirmations in the store when this part of the sync began, so that no late answer counts.
     var suspensions: Int {
@@ -159,6 +170,7 @@ public actor SyncEngine {
     /// To be called after each change of the vault.
     public func vaultChanged() async {
         startCycleSoon()
+        await countWaitingChanges()
         // The vault may be locked before the cycle begins.
         await rememberNewContents()
     }
@@ -316,7 +328,7 @@ public actor SyncEngine {
         do {
             try await fetchCatalog()
             show(.applying)
-            try await applyInbox()
+            if try await applyInbox() { catalogIsCurrent() }
             try await expireTrash()
             publisher.update { $0.loadedItems = nil }
         } catch  where Self.leavesSending(error) {
@@ -462,6 +474,7 @@ extension SyncEngine {
                 position = last.sequence
             } else {
                 try await send(records)
+                await countWaitingChanges()
             }
         }
         if let vault, let names = try? await vault.recordNames(of: store.unconfirmedContents()) { recordNames = names }
@@ -528,17 +541,6 @@ extension SyncEngine {
                 let saved = try await save(records, in: .thumbnails).saved
                 try await store.confirm(records, systemFields: saved, ifSuspensionsAre: suspensions)
             }
-        }
-    }
-
-    private func deleteThumbnails() async throws {
-        while true {
-            let names = try await store.thumbnailsToDelete(limit: batchLimit(in: .thumbnails))
-            if names.isEmpty { return }
-            try await delete(names.map(\.name), in: .thumbnails)
-            try await store.confirm(
-                names, systemFields: Dictionary(uniqueKeysWithValues: names.map { ($0.name, Data()) }),
-                ifSuspensionsAre: suspensions)
         }
     }
 

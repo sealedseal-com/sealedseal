@@ -44,6 +44,15 @@ public struct SyncState: Sendable, Equatable {
     public internal(set) var wasInterrupted = false
     /// What went wrong in the last cycle and waits for the next one.
     public internal(set) var failure: Failure?
+    /// When iCloud last had nothing that the open vault does not show, to about 20 seconds. `nil` until that is known after
+    /// an unlock.
+    public internal(set) var checkedAt: Date?
+    /// Items received from iCloud that this version of the app cannot read or store.
+    public internal(set) var unreadableItems = 0
+    /// Items shown nowhere yet, because their folder has not arrived.
+    public internal(set) var itemsWithoutFolder = 0
+    /// iCloud does not tell this device about changes, so it only asks for them.
+    public internal(set) var lacksNotifications = false
     /// How many items have arrived, until a vault that was joined has its whole catalog.
     public internal(set) var loadedItems: Int?
     /// Changes of the catalog.

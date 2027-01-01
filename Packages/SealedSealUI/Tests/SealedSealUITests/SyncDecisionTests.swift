@@ -23,7 +23,7 @@ import Testing
             await service.setState(state, of: try await service.addFile(named: name, content: Data("a".utf8)).id)
         }
         var state = SyncState()
-        (state.phase, state.pause) = (.idle, pause)
+        (state.phase, state.pause, state.checkedAt) = (.idle, pause, Date())
         service.setSyncState(state)
         await wait { model.sync.state.pause == pause }
         await model.sync.refresh()
@@ -101,7 +101,7 @@ import Testing
         await sync.askAboutAccount()
         #expect(sync.decision != nil)
         var state = SyncState()
-        state.phase = .idle
+        (state.phase, state.checkedAt) = (.idle, Date())
         service.setSyncState(state)
         await wait { sync.status == .synchronized }
         #expect(sync.decision == nil)

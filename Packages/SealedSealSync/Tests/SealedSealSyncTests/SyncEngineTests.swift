@@ -36,7 +36,7 @@ struct SyncEngineTests {
         // Nothing holds the catalog, and in it is first the header, without which no device could join.
         #expect(calls.compactMap(\.zone) == [.catalog, .catalog, .catalog, .catalog, .catalog, .thumbnails])
         #expect(calls[7].names == [SyncStore.headerName])
-        #expect(try await mac.state == SyncState())
+        #expect(try await mac.isSettled)
     }
 
     @Test func changesReachOtherDevice() async throws {
@@ -229,7 +229,7 @@ struct SyncEngineTests {
         #expect(try await mac.state.pause == .noAccount)
         mac.cloud.signIn(to: FakeCloud.defaultAccount)
         await mac.sync()
-        #expect(try await mac.state == SyncState())
+        #expect(try await mac.isSettled)
         #expect(await cloud.contents().count == 2)
     }
 

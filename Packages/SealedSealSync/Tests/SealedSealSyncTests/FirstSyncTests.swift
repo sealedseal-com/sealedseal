@@ -73,7 +73,7 @@ struct FirstSyncTests {
         #expect(pages.count == 4)
         for entry in entries { #expect(try await phone.vault.item(entry.id) == entry) }
         #expect(try await phone.vault.children(of: nil).count == 40)
-        #expect(try await phone.state == SyncState())
+        #expect(try await phone.isSettled)
         // The header came from there, so it is not sent.
         #expect(await cloud.calls.dropFirst(start).allSatisfy { $0.operation != .save })
     }
@@ -103,12 +103,14 @@ struct FirstSyncTests {
         await phone.engine.attach(phone.vault) { changes in added.withLock { $0.formUnion(changes.added) } }
         await phone.sync()
         #expect(shown.withLock { $0.allSatisfy(\.isEmpty) })
-        #expect(try await Set(phone.vault.children(of: nil).map(\.name)) == ["folder", "orphan"])
+        // The folder of the other one may still be on its way, and the status says so.
+        #expect(try await phone.vault.children(of: nil).map(\.name) == ["folder"])
+        #expect(try await phone.state.itemsWithoutFolder == 1)
         #expect(added.withLock { $0 } == [parent.id, child.id, orphan.id])
         await phone.close()
 
         let reopened = try vaults.open("Phone")
-        #expect(try await reopened.children(of: nil).count == 2)
+        #expect(try await reopened.children(of: nil).count == 1)
     }
 
     /// What is in a folder may not have arrived, so the user cannot have seen it.

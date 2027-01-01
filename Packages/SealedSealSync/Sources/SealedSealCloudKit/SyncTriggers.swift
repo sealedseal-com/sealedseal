@@ -55,6 +55,9 @@ public final class SyncTriggers: Sendable {
         }
     }
 
+    /// What the system answered to the request for notifications.
+    public func registered(_ isRegistered: Bool) async { await target.setRegistered(isRegistered) }
+
     /// Returns whether the cycle ended before the time for the notification did. It goes on in any case.
     public func notificationArrived() async -> Bool {
         let (results, continuation) = AsyncStream<Bool>.makeStream()

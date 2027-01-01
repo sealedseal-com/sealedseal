@@ -1,3 +1,4 @@
+import Foundation
 import SealedSealCore
 import SealedSealUI
 import Synchronization
@@ -135,7 +136,7 @@ extension InMemoryVaultService {
     private func startSyncing() {
         isInCloud = true
         var state = syncing.withLock { $0.state }
-        state.phase = .idle
+        (state.phase, state.checkedAt) = (.idle, Date())
         setSyncState(state)
     }
 }

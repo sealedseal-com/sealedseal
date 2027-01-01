@@ -61,6 +61,19 @@ struct SealedSealApp: App {
         if Self.syncTriggers != nil { NSApplication.shared.registerForRemoteNotifications() }
     }
 
+    func application(_ application: NSApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        didRegister(true)
+    }
+
+    func application(_ application: NSApplication, didFailToRegisterForRemoteNotificationsWithError error: any Error) {
+        didRegister(false)
+    }
+
+    private func didRegister(_ isRegistered: Bool) {
+        guard let triggers = Self.syncTriggers else { return }
+        Task { await triggers.registered(isRegistered) }
+    }
+
     /// The only notifications are those of iCloud, and they only hint that something changed.
     func application(_ application: NSApplication, didReceiveRemoteNotification userInfo: [String: Any]) {
         guard let triggers = Self.syncTriggers else { return }

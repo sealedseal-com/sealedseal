@@ -52,6 +52,8 @@ public actor StoredVaultService: VaultService {
     /// For an engine made later.
     var network = NetworkKind.wifi
     var isVisible = false
+    /// For notifications. Until the system refuses it.
+    var isRegistered = true
     /// The setting of this device.
     var waitsForWiFi: Bool
     let syncStatus = SyncStatus()
@@ -564,6 +566,7 @@ extension StoredVaultService {
         // A lock may have come during the `await`.
         guard store === opened else { return await engine?.detach(opened) ?? () }
         await engine?.setVisible(isVisible)
+        await engine?.setRegistered(isRegistered)
         await engine?.setShown(shownItems)
         await engine?.startCycle()
     }

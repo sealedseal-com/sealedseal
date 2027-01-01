@@ -318,7 +318,7 @@ extension SyncEngine {
         let record = try await request { try await cloud.record(name, in: .catalog) }
         if let entry = record.flatMap(ReceivedEntry.init) {
             try await store.receiveConflict(entry)
-            try await applyInbox()
+            _ = try await applyInbox()
         }
         _ = try await vault.item(chunk.file)
     }

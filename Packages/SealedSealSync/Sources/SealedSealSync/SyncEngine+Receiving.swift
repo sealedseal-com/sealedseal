@@ -10,7 +10,7 @@ extension SyncEngine {
         publisher.update { $0.loadedItems = loaded }
         let afterPage = {
             guard loaded != nil else { return }
-            try await self.applyInbox()
+            _ = try await self.applyInbox()
             let loaded = try await self.store.joinedItemCount()
             self.publisher.update { $0.loadedItems = loaded }
         }
@@ -60,14 +60,20 @@ extension SyncEngine {
         }
     }
 
-    func applyInbox() async throws {
-        guard let vault else { return }
+    /// Returns whether the open vault has everything that was received.
+    func applyInbox() async throws -> Bool {
+        guard let vault else { return false }
         do {
             let changes = try await vault.applyInbox()
             if !changes.isEmpty { onChange(changes) }
+            // Only here, because a busy vault must not hold back the other states.
+            let (unreadable, waiting) = (await vault.unreadableEntryCount, await vault.waitingForFolderCount)
+            publisher.update { ($0.unreadableItems, $0.itemsWithoutFolder) = (unreadable, waiting) }
+            return true
         } catch StorageError.closed {
             // Locked meanwhile; the inbox waits.
             detach(vault)
+            return false
         }
     }
 }

@@ -9,6 +9,7 @@ import Testing
     private struct WrongPhase: Error {}
 
     private let password = "correct horse battery"
+    private let start = Date()
 
     private func unlockedModel(_ service: InMemoryVaultService) async throws -> AppModel {
         let model = AppModel(service: service)
@@ -26,51 +27,12 @@ import Testing
 
     private func state(_ change: (inout SyncState) -> Void) -> SyncState {
         var state = SyncState()
-        state.phase = .idle
+        (state.phase, state.checkedAt) = (.idle, start)
         change(&state)
         return state
     }
 
     // MARK: Status
-
-    @Test func statusSaysFirstWhatStopsTheSync() {
-        #expect(VaultSyncStatus(SyncState()) == nil)
-        #expect(VaultSyncStatus(state { _ in }) == .synchronized)
-        #expect(VaultSyncStatus(state { $0.phase = .fetching }) == .synchronizing)
-        #expect(VaultSyncStatus(state { ($0.waitingBytes, $0.waitingChanges) = (5, 2) }) == .uploading(bytes: 5))
-        #expect(VaultSyncStatus(state { $0.waitingChanges = 2 }) == .waitingChanges(2))
-        // Only what can be sent now counts as being uploaded.
-        #expect(VaultSyncStatus(state { ($0.waitingBytes, $0.wifiBytes) = (5, 3) }) == .uploading(bytes: 2))
-        #expect(VaultSyncStatus(state { ($0.waitingBytes, $0.wifiBytes) = (5, 5) }) == .waitingForWiFi(bytes: 5))
-        #expect(VaultSyncStatus(state { $0.loadedItems = 3 }) == .loadingCatalog(items: 3))
-        #expect(VaultSyncStatus(state { $0.failure = .cloud(code: 1) }) == .failed(.cloud(code: 1)))
-        let pauses: [(SyncState.Pause, VaultSyncStatus)] = [
-            (.offline, .offline), (.stalled, .stalled), (.busy, .busy()), (.storageFull, .storageFull),
-            (.deviceFull, .deviceFull),
-            (.noAccount, .signedOut),
-            (.otherAccount, .otherAccount), (.otherVault, .otherVault), (.removedFromCloud, .removedFromCloud),
-        ]
-        for (pause, status) in pauses {
-            let paused = state { ($0.pause, $0.waitingBytes, $0.failure) = (pause, 5, .cloud(code: 1)) }
-            #expect(VaultSyncStatus(paused) == status)
-        }
-    }
-
-    /// A percentage that does not move is not enough.
-    @Test func statusSaysWhyTransfersStand() throws {
-        let date = Date(timeIntervalSince1970: 1_800_000_000)
-        let busy = try #require(VaultSyncStatus(state { ($0.pause, $0.retryAt) = (.busy, date) }))
-        #expect(busy == .busy(until: date))
-        let time = date.formatted(.dateTime.hour().minute())
-        #expect(String(localized: busy.title).contains(time))
-        #expect(try String(localized: #require(busy.explanation)).contains(time))
-        #expect(VaultSyncStatus.stalled.explanation != nil)
-
-        let resumed = VaultSyncStatus(state { ($0.waitingBytes, $0.wasInterrupted) = (5, true) })
-        #expect(resumed == .uploading(bytes: 5, wasInterrupted: true))
-        #expect(resumed?.explanation != nil)
-        #expect(VaultSyncStatus.uploading(bytes: 5).explanation == nil)
-    }
 
     @Test func fullStorageIsShownUntilResolved() async throws {
         let service = InMemoryVaultService(password: password)

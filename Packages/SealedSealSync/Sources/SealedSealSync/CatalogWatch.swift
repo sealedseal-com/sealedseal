@@ -110,7 +110,7 @@ extension SyncEngine {
             let page = try await Watchdog(sleep: sleep).run(
                 { try await cloud.changes(in: .catalog, since: token) }, limit: { limit })
             (failedQuestions, questionsWaitUntil) = (0, nil)
-            guard !page.records.isEmpty || !page.deletedNames.isEmpty || page.hasMore else { return }
+            guard !page.records.isEmpty || !page.deletedNames.isEmpty || page.hasMore else { return catalogIsCurrent() }
         } catch CloudError.throttled(let after) {
             return postponeQuestions(atLeast: after ?? 0)
         } catch CloudError.other, CloudError.stalled {
@@ -122,6 +122,24 @@ extension SyncEngine {
         }
         if !Task.isCancelled { startCycle() }
     }
+
+    /// At once, so that the status does not promise more than is sent.
+    func countWaitingChanges() async {
+        guard let changes = try? await store.waiting().changes else { return }
+        publisher.update { $0.waitingChanges = changes }
+    }
+
+    /// iCloud has just had nothing new. Not every question is worth a new state.
+    func catalogIsCurrent() {
+        guard vault != nil else { return }
+        let now = now()
+        publisher.update {
+            if let last = $0.checkedAt, abs(now.timeIntervalSince(last)) < Self.checkPrecision { return }
+            $0.checkedAt = now
+        }
+    }
+
+    private static let checkPrecision = 20.0
 
     private func postponeQuestions(atLeast seconds: Double) {
         failedQuestions += 1
@@ -153,7 +171,11 @@ extension SyncEngine {
         isSubscribedLate = !isSubscribed
     }
 
+    /// Whether the system registered this device for notifications.
+    public func setRegistered(_ isRegistered: Bool) { notificationsFail.registration = !isRegistered }
+
     private func didSubscribe(_ isDone: Bool) async {
+        if !Task.isCancelled { notificationsFail.subscription = !isDone }
         if isDone {
             isSubscribed = true
             if isSubscribedLate {

@@ -103,6 +103,190 @@
         }
       }
     },
+    "%lld items are not shown yet, because their folder has not arrived from another device. They will appear in it." : {
+      "localizations" : {
+        "cs" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld položka se zatím nezobrazuje, protože z jiného zařízení ještě nedorazila její složka. Pak se v ní objeví."
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld položky se zatím nezobrazují, protože z jiného zařízení ještě nedorazila jejich složka. Pak se v ní objeví."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld položek se zatím nezobrazuje, protože z jiného zařízení ještě nedorazila jejich složka. Pak se v ní objeví."
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld item is not shown yet, because its folder has not arrived from another device. It will appear in it."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld items are not shown yet, because their folder has not arrived from another device. They will appear in it."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld items cannot be read" : {
+      "localizations" : {
+        "cs" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld položku nelze přečíst"
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld položky nelze přečíst"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld položek nelze přečíst"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld item cannot be read"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld items cannot be read"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld items from iCloud cannot be read here. They may need a newer version of the app. They stay in iCloud unchanged." : {
+      "localizations" : {
+        "cs" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld položku z iCloudu tu nelze přečíst. Možná potřebuje novější verzi aplikace. Na iCloudu zůstává beze změny."
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld položky z iCloudu tu nelze přečíst. Možná potřebují novější verzi aplikace. Na iCloudu zůstávají beze změny."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld položek z iCloudu tu nelze přečíst. Možná potřebují novější verzi aplikace. Na iCloudu zůstávají beze změny."
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld item from iCloud cannot be read here. It may need a newer version of the app. It stays in iCloud unchanged."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld items from iCloud cannot be read here. They may need a newer version of the app. They stay in iCloud unchanged."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld items waiting for their folder" : {
+      "localizations" : {
+        "cs" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld položka čeká na svou složku"
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld položky čekají na svou složku"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld položek čeká na svou složku"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld item waiting for its folder"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld items waiting for their folder"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Another Apple Account" : {
       "localizations" : {
         "cs" : {
@@ -119,6 +303,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Jiné zařízení provedlo změnu dřív, takže nové heslo nebo obnovovací klíč z tohoto zařízení neplatí. Používejte ty z druhého zařízení."
+          }
+        }
+      }
+    },
+    "Checking for changes…" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontrolují se změny…"
+          }
+        }
+      }
+    },
+    "Checking iCloud for changes from your other devices. Until then, something may be missing here." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontrolují se změny z vašich ostatních zařízení na iCloudu. Do té doby tu může něco chybět."
           }
         }
       }
@@ -153,12 +357,42 @@
         }
       }
     },
+    "iCloud does not announce changes to this device now. While the app is open, it asks every few seconds." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud teď tomuto zařízení změny neoznamuje. Dokud je aplikace otevřená, ptá se na ně každých několik sekund."
+          }
+        }
+      }
+    },
     "iCloud is busy until %@" : {
       "localizations" : {
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "iCloud je přetížený do %@"
+          }
+        }
+      }
+    },
+    "iCloud was last checked %@. Newer changes from your other devices may not be here yet." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud byl naposledy zkontrolován %@. Novější změny z vašich ostatních zařízení tu ještě nemusí být."
+          }
+        }
+      }
+    },
+    "Last checked %@" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Poslední kontrola %@"
           }
         }
       }

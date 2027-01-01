@@ -11,6 +11,11 @@ extension StoredVaultService {
         await engine?.setVisible(isVisible)
     }
 
+    public func setRegistered(_ isRegistered: Bool) async {
+        self.isRegistered = isRegistered
+        await engine?.setRegistered(isRegistered)
+    }
+
     public func isAllHandedOver() async throws -> Bool { try await engine?.isAllHandedOver() ?? false }
 
     public func sendChanges() async { await engine?.sendChanges() }

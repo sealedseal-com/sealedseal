@@ -226,7 +226,7 @@ struct CatalogSimulation {
 
         let store = try SyncStore(root: vaults.directory.appending(path: "Phone"))
         var (delays, done): ([Double], Int) = ([], 0)
-        var (samples, different, claimed) = (0, 0, 0)
+        var (samples, different, claimed, claimedByA) = (0, 0, 0, 0)
         var (since, longest): (Double?, Double) = (nil, 0)
         var (finished, longestFinished): ([FileID: Double], Double) = ([:], 0)
         var equalAt: Double?
@@ -253,10 +253,8 @@ struct CatalogSimulation {
                 different += 1
                 since = since ?? now
                 longest = max(longest, now - (since ?? now))
-                var states = mac.states.makeAsyncIterator()
-                let state = await states.next()
-                let isQuiet = state?.phase == .idle && state?.pause == nil && state?.failure == nil
-                if isQuiet, state?.waitingChanges == 0 { claimed += 1 }
+                if await saysSynchronized(mac, at: time.date) { claimed += 1 }
+                if await saysSynchronized(phone, at: time.date) { claimedByA += 1 }
             }
             let complete = Set(try await store.contentsToComplete())
             finished = finished.filter { complete.contains($0.key) }
@@ -275,7 +273,8 @@ struct CatalogSimulation {
             """
             SIM \(scenario.rawValue): change to B median \(part(0.5)) s, 90 % \(part(0.9)) s, max \(part(1)) s, \
             arrived \(done), never \(left); different \(different * 100 / samples) % of samples, longest \(Int(longest)) s; \
-            B says idle with nothing waiting in \(different == 0 ? 0 : claimed * 100 / different) % of them; \
+            B says synchronized in \(claimed * 100 / max(1, different)) % of them, A in \
+            \(claimedByA * 100 / max(1, different)) %; \
             equal after the last change at \(equalAt.map { Int($0) } ?? -1) s \
             (last change 400 s, last import \(Int(log.importEnd.withLock { $0 })) s); \
             finished file waited up to \(Int(longestFinished)) s; \
@@ -291,4 +290,13 @@ struct CatalogSimulation {
 
 extension SyncEngine {
     fileprivate func forgetSubscription() { isSubscribed = false }
+}
+
+/// As the interface decides it.
+private func saysSynchronized(_ engine: SyncEngine, at date: Date) async -> Bool {
+    var states = engine.states.makeAsyncIterator()
+    guard let state = await states.next(), let checkedAt = state.checkedAt else { return false }
+    return state.phase == .idle && state.pause == nil && state.failure == nil && state.waitingChanges == 0
+        && state.waitingBytes == 0 && !state.hasFilesToFinish && state.unreadableItems == 0
+        && state.itemsWithoutFolder == 0 && date.timeIntervalSince(checkedAt) < 60
 }
