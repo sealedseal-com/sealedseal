@@ -38,20 +38,46 @@ import Testing
         item("small.pdf", size: 1, added: 40, original: 20),
     ]
 
-    @Test(arguments: [
-        (ItemOrder.Criterion.name, true, ["a folder", "b folder", "big.txt", "medium.jpg", "small.pdf"]),
-        (.name, false, ["b folder", "a folder", "small.pdf", "medium.jpg", "big.txt"]),
+    private nonisolated static let orders: [(ItemOrder, [String])] = [
+        (
+            ItemOrder(criterion: .name, isAscending: true),
+            ["a folder", "b folder", "big.txt", "medium.jpg", "small.pdf"]
+        ),
+        (
+            ItemOrder(criterion: .name, isAscending: false),
+            ["b folder", "a folder", "small.pdf", "medium.jpg", "big.txt"]
+        ),
         // The picture has only the date it was added.
-        (.date, true, ["b folder", "a folder", "big.txt", "small.pdf", "medium.jpg"]),
-        (.date, false, ["a folder", "b folder", "medium.jpg", "small.pdf", "big.txt"]),
-        (.size, true, ["a folder", "b folder", "small.pdf", "medium.jpg", "big.txt"]),
-        (.size, false, ["a folder", "b folder", "big.txt", "medium.jpg", "small.pdf"]),
+        (
+            ItemOrder(criterion: .date, isAscending: true),
+            ["b folder", "a folder", "big.txt", "small.pdf", "medium.jpg"]
+        ),
+        (
+            ItemOrder(criterion: .date, isAscending: false),
+            ["a folder", "b folder", "medium.jpg", "small.pdf", "big.txt"]
+        ),
+        (
+            ItemOrder(criterion: .size, isAscending: true),
+            ["a folder", "b folder", "small.pdf", "medium.jpg", "big.txt"]
+        ),
+        (
+            ItemOrder(criterion: .size, isAscending: false),
+            ["a folder", "b folder", "big.txt", "medium.jpg", "small.pdf"]
+        ),
         // PDF, Photo, Text
-        (.type, true, ["a folder", "b folder", "small.pdf", "medium.jpg", "big.txt"]),
-        (.type, false, ["a folder", "b folder", "big.txt", "medium.jpg", "small.pdf"]),
-    ])
-    func everyOrderHasFoldersFirst(criterion: ItemOrder.Criterion, ascending: Bool, expected: [String]) async {
-        #expect(await names(mixed, criterion, ascending: ascending) == expected)
+        (
+            ItemOrder(criterion: .type, isAscending: true),
+            ["a folder", "b folder", "small.pdf", "medium.jpg", "big.txt"]
+        ),
+        (
+            ItemOrder(criterion: .type, isAscending: false),
+            ["a folder", "b folder", "big.txt", "medium.jpg", "small.pdf"]
+        ),
+    ]
+
+    @Test(arguments: orders)
+    func everyOrderHasFoldersFirst(order: ItemOrder, expected: [String]) async {
+        #expect(await names(mixed, order.criterion, ascending: order.isAscending) == expected)
     }
 
     @Test(arguments: ItemOrder.Criterion.allCases, [true, false])
@@ -63,9 +89,9 @@ import Testing
         for _ in 0..<5 {
             #expect(order.sorted(await ItemOrder.byName(items.shuffled())).map(\.id) == first)
         }
-        let expected = ["a.txt"] + twins.map(\.name) + ["z.txt"]
-        let isReversed = criterion == .name && !ascending
-        #expect(await names(items, criterion, ascending: ascending) == (isReversed ? expected.reversed() : expected))
+        var expected: [String] = ["a.txt"] + twins.map(\CatalogEntry.name) + ["z.txt"]
+        if criterion == .name, !ascending { expected.reverse() }
+        #expect(await names(items, criterion, ascending: ascending) == expected)
     }
 
     @Test func missingSizeIsLastInBothDirections() async {
@@ -85,27 +111,33 @@ import Testing
         let numbers = ["Photo 10.jpg", "photo 2.jpg", "Photo 1.jpg"].map { Self.item($0) }
         #expect(await names(numbers, .name) == ["Photo 1.jpg", "photo 2.jpg", "Photo 10.jpg"])
 
-        let czech = ["Cibule", "Čaj", "Dům", "Hrad", "Chata", "Ivan", "Rys", "Řeka", "Zebra", "Žába"]
-        let items = czech.map { Self.item($0 + ".txt") }
-        #expect(await names(items, .name, language: "cs") == czech.map { $0 + ".txt" })
+        let czech: [String] = [
+            "Cibule", "Čaj", "Dům", "Hrad", "Chata", "Ivan", "Rys", "Řeka", "Zebra", "Žába",
+        ]
+        let items = czech.map { Self.item($0) }
+        #expect(await names(items, .name, language: "cs") == czech)
         // In the language of the tests the same as the system function without a locale.
-        let system = czech.map { $0 + ".txt" }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        let system = czech.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
         #expect(await ItemOrder.byName(items).map(\.name) == system)
     }
 
     @Test func largeFolderIsSorted() async {
-        let items = (0..<10_000).map { number in
-            Self.item(
-                "IMG_\(number * 7919 % 10_000).\(["jpg", "mov", "zip", "pdf", "txt"][number % 5])",
-                size: Int64(number * 31 % 5000), added: Double(number * 17 % 3000))
+        let extensions: [String] = ["jpg", "mov", "zip", "pdf", "txt"]
+        let items: [CatalogEntry] = (0..<10_000).map { (number: Int) -> CatalogEntry in
+            let shuffled: Int = number * 7919 % 10_000
+            let size: Int = number * 31 % 5000
+            let added: Int = number * 17 % 3000
+            let name: String = "IMG_\(shuffled).\(extensions[number % 5])"
+            return Self.item(name, size: Int64(size), added: TimeInterval(added))
         }
         let byName = await ItemOrder.byName(items)
         #expect(byName[9].name.hasPrefix("IMG_9."))
         for criterion in ItemOrder.Criterion.allCases {
-            let sorted = ItemOrder(criterion: criterion, isAscending: false).sorted(byName)
-            #expect(Set(sorted.map(\.id)).count == items.count)
+            let sorted: [CatalogEntry] = ItemOrder(criterion: criterion, isAscending: false).sorted(byName)
+            let ids: Set<FileID> = Set(sorted.map(\CatalogEntry.id))
+            #expect(ids.count == items.count)
             guard criterion == .size else { continue }
-            let sizes = sorted.compactMap(\.layout?.plaintextLength)
+            let sizes: [Int64] = sorted.compactMap(\CatalogEntry.layout?.plaintextLength)
             #expect(sizes == sizes.sorted(by: >))
         }
     }
