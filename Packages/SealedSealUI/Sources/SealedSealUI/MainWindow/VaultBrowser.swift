@@ -151,6 +151,10 @@ public final class VaultBrowser {
     /// Called when a running import ends or is told to end, also by a lock. It may be called more than once.
     @ObservationIgnored var onImportEnd: () -> Void = {}
     @ObservationIgnored var backgroundImport: BackgroundImport?
+    /// Tests replace it.
+    @ObservationIgnored var photoLibrary: any PhotoLibrary = SystemPhotoLibrary()
+    /// The check of the originals in Photos before they are deleted.
+    @ObservationIgnored var photoCheck: Task<Void, Never>?
     /// Gets, after a lock, the number of files that were not imported and that the user has not been told about. It may
     /// be called more than once.
     @ObservationIgnored var onUnreportedFiles: (Int) -> Void = { _ in }
@@ -420,7 +424,7 @@ public final class VaultBrowser {
         thumbnails.close()
         importQueue = []
         importProgress = nil
-        importOutcome = nil
+        keepOriginals()
         problem = nil
         notImportedCount = 0
         folders = []
