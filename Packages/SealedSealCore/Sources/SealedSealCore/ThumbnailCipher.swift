@@ -8,7 +8,7 @@ import Foundation
 public struct ThumbnailCipher: Sendable {
     private static let formatVersion: UInt8 = 1
     /// The number of bytes a sealed thumbnail is longer than its plaintext.
-    private static let overhead = 29
+    public static let overhead = 29
 
     private let key: SymmetricKey
 

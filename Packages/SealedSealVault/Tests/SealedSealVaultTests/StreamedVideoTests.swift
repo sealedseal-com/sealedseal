@@ -57,7 +57,8 @@ import Testing
         try await mac.service.startSync()
         let source = mac.place.directory.appending(path: "video.mov")
         try await Self.makeVideo(at: source)
-        let entry = try await mac.service.importFile(at: source, into: nil) { _ in }
+        let folder = try await mac.service.createFolder(named: "Videos", in: nil).id
+        let entry = try await mac.service.importFile(at: source, into: folder) { _ in }
         #expect(try #require(entry.layout).chunkCount >= 4)
         await mac.sync()
 
@@ -81,6 +82,8 @@ import Testing
             try await wait { model.canUseAsThumbnail }
             await model.useAsThumbnail()
             #expect(model.thumbnailNotice == .saved)
+            await model.useAsFolderPicture()
+            #expect(model.thumbnailNotice == .folderSaved)
             #expect(await !phone.service.cache.isEmpty)
             model.close()
         }()
@@ -92,6 +95,13 @@ import Testing
         #expect(chosen != original)
         for device in [phone, mac] { await device.sync() }
         #expect(try await mac.service.thumbnail(of: entry.id) == chosen)
+        let picture = try #require(try await phone.service.thumbnail(of: folder))
+        #expect(try await mac.service.thumbnail(of: folder) == picture)
+        #expect(try await mac.service.foldersWithPicture(among: [folder]) == [folder])
+        try await mac.service.setPicture(nil, ofFolder: folder)
+        for device in [mac, phone] { await device.sync() }
+        #expect(try await phone.service.thumbnail(of: folder) == nil)
+        #expect(try await phone.service.foldersWithPicture(among: [folder]).isEmpty)
         // No part was downloaded twice.
         let loads = await cloud.calls.filter { $0.operation == .loadChunk }.flatMap(\.names)
         #expect(Set(loads).count == loads.count)

@@ -66,6 +66,9 @@ public final class AppModel {
     /// Lets an import finish in the background. Only iPhone and iPad set it, when the app starts.
     var backgroundImport: BackgroundImport?
 
+    /// What holds off the lock in the background. Only the Mac has it, from `BackgroundLock`.
+    @ObservationIgnored var backgroundHold: BackgroundHold?
+
     /// Files that were not imported before a lock, which ended the import or hid its result before the user confirmed
     /// it. Only the number, because names must not stay in memory while the vault is locked.
     @ObservationIgnored private(set) var unreportedFileCount = 0
@@ -115,6 +118,7 @@ public final class AppModel {
             autoLock?.workDidProgress(shareOut.isPreparing ? .sharingOut : nil)
         }
         shareOut.onPreparationEnd = { [weak self] in self?.autoLock?.screen.workDidEnd(.sharingOut) }
+        gate.onPrompt = { [weak self] in self?.backgroundHold?.promptChanged(isOpen: $0) }
         sharing.start { [weak self] in self?.beginLocking() }
     }
 
@@ -167,6 +171,7 @@ public final class AppModel {
         sync.vaultDidLock()
         shareOut.vaultDidLock()
         autoLock?.screen.endAll()
+        backgroundHold?.endAll()
         isShowingSettings = false
         switch phase {
         case .unlocked(let browser):
@@ -294,10 +299,16 @@ public final class AppModel {
             onLocked: { [weak self] in self?.beginLocking(isByHand: true) })
         browser.isCovered = isCovered
         browser.backgroundImport = backgroundImport
+        browser.backgroundHold = backgroundHold
         browser.onImportProgress = { [weak self, weak browser] in
             self?.autoLock?.workDidProgress(browser?.isImportRunning == true ? .importing : nil)
+            // It may have locked the vault, which ends the import.
+            if browser?.isImportRunning == true { self?.backgroundHold?.keep(.importing) }
         }
-        browser.onImportEnd = { [weak self] in self?.autoLock?.screen.workDidEnd(.importing) }
+        browser.onImportEnd = { [weak self] in
+            self?.autoLock?.screen.workDidEnd(.importing)
+            self?.backgroundHold?.end(.importing)
+        }
         browser.onPhotoCheckProgress = { [weak self, weak browser] in
             self?.autoLock?.workDidProgress(browser?.isPhotoCheckRunning == true ? .checkingPhotos : nil)
         }

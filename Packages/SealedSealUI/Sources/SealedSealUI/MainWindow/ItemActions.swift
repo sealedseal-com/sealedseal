@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 
 /// What can be done with items.
 enum ItemAction: Hashable {
-    case open, showInFolder, rename, export, share, move, uploadOverCellular
+    case open, showInFolder, rename, choosePicture, removePicture, export, share, move, uploadOverCellular
     /// The mode of the content, or removing it from the device.
     case chooseMode
     case moveToTrash, restore, deletePermanently
@@ -20,6 +20,10 @@ extension VaultBrowser {
         if isInTrash { return [.restore, .deletePermanently] }
         var actions: Set<ItemAction> = [.move, .moveToTrash]
         if entries.count == 1 { actions.insert(.rename) }
+        if entries.count == 1, first.kind == .folder {
+            actions.insert(.choosePicture)
+            if foldersWithPicture.contains(first.id) { actions.insert(.removePicture) }
+        }
         // By touch selecting leaves out what goes elsewhere.
         if entries.count == 1, !isSelecting || !isTouch {
             if canOpen(first) { actions.insert(.open) }
@@ -98,6 +102,13 @@ struct ItemMenu: View {
             Button(.mainWindow("Show in Folder")) { Task { await model.showInFolder(entry.id) } }
         }
         if actions.contains(.rename) { Button(.mainWindow("Rename…")) { onPrompt(.rename(entry)) } }
+        if actions.contains(.choosePicture) {
+            Button(.mainWindow("Choose Picture…")) { onPrompt(.choosePicture(entry)) }
+                .disabled(!model.foldersWithPictureSources.contains(entry.id))
+        }
+        if actions.contains(.removePicture) {
+            Button(.mainWindow("Remove Picture")) { Task { await model.setPicture(of: entry.id, from: nil) } }
+        }
         if actions.contains(.export) {
             Button(.mainWindow("Export…")) { onPrompt(.export(entry)) }.disabled(model.isExporting)
         }

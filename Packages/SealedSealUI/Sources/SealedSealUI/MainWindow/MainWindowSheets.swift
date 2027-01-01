@@ -221,7 +221,7 @@ struct MoveSheet: View {
 }
 
 extension View {
-    fileprivate func sheetStyle(width: CGFloat) -> some View {
+    func sheetStyle(width: CGFloat) -> some View {
         modifier(SheetStyle(width: width))
     }
 }

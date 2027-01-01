@@ -88,6 +88,11 @@ Decisions of the owner of 30 December 2026:
 - Preparing files for another app on iPhone and iPad holds off the lock for inactivity in the same way as an import, because a large file is first downloaded from iCloud and a lock would throw the work away. The open share sheet does not, because then the app waits for the user and readable copies are on the disk.
 - The same progress keeps the screen of iPhone and iPad on. Otherwise the system would turn it off after as little as 30 seconds and lock the device, which locks the vault whatever the inactivity lock does. A work that stands still lets the screen go after the limit of the inactivity lock, so nothing can keep it on for good.
 
+Decision of the owner of 1 January 2027:
+
+- The Mac locks when the app goes to the background, at once by default, as iPhone and iPad do. Before that it only covered the window, so the keys stayed in memory and anyone at the Mac could return to an open vault until the limit for inactivity. Unlocking with Touch ID makes a frequent lock bearable.
+- Unlike on iPhone and iPad, running work holds it off. The Mac does not suspend an app in the background, and people switch to another app during a long import or export as a matter of course, so a lock would throw the work away each time. The same goes for a file dropped into another app, which may become active before the user has answered the warning. Everything is limited by the time for inactivity, so nothing that hangs keeps the vault open.
+
 ## 7. Organization of the vault
 
 Folders as in a file system were chosen over a gallery with a timeline and separate documents. The vault holds mixed content (PDFs next to photos), and one model for everything is simpler than two apps in one.

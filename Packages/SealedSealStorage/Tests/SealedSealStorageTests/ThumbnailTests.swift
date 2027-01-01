@@ -250,6 +250,114 @@ import Testing
         await #expect(throws: StorageError.closed) { try await store.setThumbnail(frame, of: video.id) }
     }
 
+    // MARK: Folders
+
+    private func image(width: Int, height: Int) throws -> CGImage {
+        let source = try #require(
+            CGImageSourceCreateWithData(TestMedia.photo(width: width, height: height) as CFData, nil))
+        return try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+    }
+
+    /// The middle of the picture, in the proportions of the icon and never enlarged.
+    @Test(arguments: [
+        ([2000, 1000], [384, 312]), ([1000, 2000], [384, 312]), ([512, 384], [384, 312]), ([64, 52], [64, 52]),
+        ([1, 1], [1, 1]), ([3000, 2], [2, 2]),
+    ])
+    func folderPictureHasTheShapeOfTheIcon(size: [Int], expected: [Int]) async throws {
+        let data = await SystemThumbnailRenderer.folderPicture(of: try image(width: size[0], height: size[1]))
+        let picture = try Picture(#require(data))
+        #expect(picture.type == "public.jpeg")
+        #expect(picture.size == expected)
+        if expected[0] > 2 {
+            #expect(picture.color(0.25, 0.5) == .red)
+            #expect(picture.color(0.75, 0.5) == .blue)
+        }
+    }
+
+    /// Two thumbnails of the same size in iCloud would tell that the photo is in the folder.
+    @Test func folderPictureIsNoCopyOfTheThumbnail() async throws {
+        let store = try vault.create()
+        let photo = try await store.importFile(at: makeSource("a.jpg", TestMedia.photo(width: 2000, height: 1500)))
+        let folder = try await store.createFolder(named: "a", in: nil)
+        let thumbnail = try #require(try await store.thumbnail(of: photo.id))
+        let source = try #require(CGImageSourceCreateWithData(thumbnail as CFData, nil))
+        let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        try await store.setPicture(image, ofFolder: folder.id)
+        let sizes = try vault.query("SELECT length(sealed) FROM thumbnails")
+        #expect(sizes.count == 2 && sizes.first != sizes.last)
+    }
+
+    @Test func folderPictureIsChosenReplacedAndRemoved() async throws {
+        let store = try vault.create()
+        let folder = try await store.createFolder(named: "a", in: nil)
+        #expect(try await store.thumbnail(of: folder.id) == nil)
+        // Nothing to remove, so nothing is sent.
+        try await store.setPicture(nil, ofFolder: folder.id)
+        #expect(try vault.query("SELECT 1 FROM outbox WHERE kind = 'thumbnail'").isEmpty)
+
+        try await store.setPicture(image(width: 200, height: 200), ofFolder: folder.id)
+        let first = try #require(try await store.thumbnail(of: folder.id))
+        let other = try await store.createFolder(named: "b", in: nil)
+        #expect(try await store.foldersWithPicture(among: [folder.id, other.id, FileID()]) == [folder.id])
+        try await store.setPicture(image(width: 100, height: 100), ofFolder: folder.id)
+        let second = try #require(try await store.thumbnail(of: folder.id))
+        #expect(first != second)
+        // The entry does not change.
+        #expect(try await store.item(folder.id) == folder)
+
+        try await store.setPicture(nil, ofFolder: folder.id)
+        #expect(try await store.thumbnail(of: folder.id) == nil)
+        #expect(try await store.foldersWithPicture(among: [folder.id, other.id]).isEmpty)
+        await store.close()
+        #expect(try await vault.open().thumbnail(of: folder.id) == nil)
+        #expect(
+            try vault.query("SELECT operation, choice FROM outbox WHERE kind = 'thumbnail'")
+                == [[.text("save"), .int(1)]])
+    }
+
+    @Test func folderPictureStaysWithTheFolder() async throws {
+        let store = try vault.create(thumbnails: FakeRenderer { Data("thumbnail".utf8) })
+        let parent = try await store.createFolder(named: "b", in: nil)
+        let folder = try await store.createFolder(named: "a", in: nil)
+        let photo = try await store.importFile(at: vault.makeSource("a.jpg", length: 10), into: folder.id)
+        let image = try image(width: 200, height: 200)
+        try await store.setPicture(image, ofFolder: folder.id)
+        let picture = try #require(try await store.thumbnail(of: folder.id))
+
+        try await store.moveToTrash(photo.id)
+        try await store.deletePermanently(photo.id)
+        _ = try await store.move(folder.id, into: parent.id)
+        _ = try await store.rename(folder.id, to: "c")
+        #expect(try await store.thumbnail(of: folder.id) == picture)
+        try await store.moveToTrash(folder.id)
+        for image in [image, nil] {
+            await #expect(throws: StorageError.itemNotFound) { try await store.setPicture(image, ofFolder: folder.id) }
+        }
+        _ = try await store.restore(folder.id)
+        #expect(try await store.thumbnail(of: folder.id) == picture)
+
+        try await store.moveToTrash(folder.id)
+        try await store.deletePermanently(folder.id)
+        #expect(try vault.query("SELECT 1 FROM thumbnails").isEmpty)
+    }
+
+    @Test func onlyFolderGetsPicture() async throws {
+        let store = try vault.create(thumbnails: FakeRenderer { Data("thumbnail".utf8) })
+        let image = try image(width: 20, height: 10)
+        let photo = try await store.importFile(at: vault.makeSource("a.jpg", length: 10))
+        let video = try await store.importFile(at: vault.makeSource("a.mov", length: 10))
+        let folder = try await store.createFolder(named: "a", in: nil)
+        for id in [photo.id, video.id, FileID()] {
+            for image in [image, nil] {
+                await #expect(throws: StorageError.itemNotFound) { try await store.setPicture(image, ofFolder: id) }
+            }
+        }
+        await #expect(throws: StorageError.itemNotFound) { try await store.setThumbnail(image, of: folder.id) }
+        #expect(try await store.thumbnail(of: photo.id) == Data("thumbnail".utf8))
+        await store.close()
+        await #expect(throws: StorageError.closed) { try await store.setPicture(image, ofFolder: folder.id) }
+    }
+
     #if os(macOS)
     /// The only exception is the first video a process renders: on macOS 26 the system then stores its compiled programs
     /// for the graphics chip. They are the same to the byte for different videos. Here it is an unrelated black video, so

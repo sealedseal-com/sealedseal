@@ -440,6 +440,36 @@
           }
         }
       }
+    },
+    "Use as Folder Picture" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Použít jako náhled složky"
+          }
+        }
+      }
+    },
+    "The folder picture was changed." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Náhled složky byl změněn."
+          }
+        }
+      }
+    },
+    "The folder picture could not be changed. Try again." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Náhled složky se nepodařilo změnit. Zkuste to znovu."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

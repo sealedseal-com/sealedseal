@@ -33,10 +33,17 @@ struct ThumbnailAction {
 
 struct ThumbnailButton: View {
     let action: ThumbnailAction
+    /// Makes the picture of the folder instead of the thumbnail of the file.
+    var isForFolder = false
     var onUse: () -> Void = {}
 
+    static let folderIcon = "plus.rectangle.on.folder"
+
     var body: some View {
-        IconButton(icon: "photo.badge.checkmark", title: .viewers("Use as Thumbnail")) {
+        IconButton(
+            icon: isForFolder ? Self.folderIcon : "photo.badge.checkmark",
+            title: isForFolder ? .viewers("Use as Folder Picture") : .viewers("Use as Thumbnail")
+        ) {
             action.run()
             onUse()
         }
@@ -55,7 +62,7 @@ struct ThumbnailNoticeView: View {
                 Label {
                     Text(notice.text)
                 } icon: {
-                    Image(systemName: notice == .saved ? "checkmark" : "exclamationmark.triangle")
+                    Image(systemName: notice.isSuccess ? "checkmark" : "exclamationmark.triangle")
                 }
                 .font(Theme.Fonts.body)
                 .foregroundStyle(.white)
@@ -81,6 +88,10 @@ extension ViewerModel.ThumbnailNotice {
         switch self {
         case .saved: .viewers("The thumbnail was changed.")
         case .failed: .viewers("The thumbnail could not be changed. Try again.")
+        case .folderSaved: .viewers("The folder picture was changed.")
+        case .folderFailed: .viewers("The folder picture could not be changed. Try again.")
         }
     }
+
+    var isSuccess: Bool { self == .saved || self == .folderSaved }
 }

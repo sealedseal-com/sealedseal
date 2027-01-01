@@ -94,6 +94,8 @@ struct FullScreenControlsView: View {
     let model: VideoPlayerModel
     let onLeave: () -> Void
     var thumbnail = ThumbnailAction()
+    /// `nil` when the video lies in no folder.
+    var folderPicture: ThumbnailAction?
     @Environment(\.isTouch) private var isTouch
 
     private var controls: FullScreenControls { model.controls }
@@ -106,6 +108,9 @@ struct FullScreenControlsView: View {
                 HStack(spacing: 12) {
                     LeaveFullScreenButton(action: onLeave)
                     ThumbnailButton(action: thumbnail) { controls.restart() }
+                    if let folderPicture {
+                        ThumbnailButton(action: folderPicture, isForFolder: true) { controls.restart() }
+                    }
                     Spacer(minLength: 0)
                     // The system shows its own volume only while this one is not there.
                     if controls.isShown { volume }

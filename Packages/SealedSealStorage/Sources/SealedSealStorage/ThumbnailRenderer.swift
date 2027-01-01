@@ -19,6 +19,8 @@ protocol ThumbnailRendering: Sendable {
 /// previews of its own on the disk.
 struct SystemThumbnailRenderer: ThumbnailRendering {
     static let maximumSide = 512
+    /// Enough for 72 points on the sharpest screens, in the proportions of the folder in `ItemIcon`.
+    static let folderPictureSize = CGSize(width: 384, height: 312)
     private static let quality = 0.8
     /// Two grays: black and white stand out against both, any other gray at least against one. The viewer in
     /// `SealedSealUI` has the same ones.
@@ -29,8 +31,8 @@ struct SystemThumbnailRenderer: ThumbnailRendering {
     @concurrent
     func render(_ source: URL, named name: String, kind: EntryKind) async -> Data? {
         switch kind {
-        case .photo: autoreleasepool { Self.photo(source).flatMap(Self.jpeg) }
-        case .video: await Self.videoFrame(source, named: name).flatMap(Self.jpeg)
+        case .photo: autoreleasepool { Self.photo(source).flatMap { Self.jpeg($0) } }
+        case .video: await Self.videoFrame(source, named: name).flatMap { Self.jpeg($0) }
         case .pdf: autoreleasepool { Self.firstPage(source).flatMap(Self.encoded) }
         case .text, .other, .folder: nil
         }
@@ -39,6 +41,26 @@ struct SystemThumbnailRenderer: ThumbnailRendering {
     /// Of a picture that is upright already.
     @concurrent
     static func thumbnail(of image: CGImage) async -> Data? { autoreleasepool { jpeg(image) } }
+
+    /// The middle of a picture that is upright already, in the shape in which a folder shows it.
+    ///
+    /// Never a copy of the thumbnail of the photo: both would have the same size in iCloud, which would tell the folder of
+    /// the photo.
+    @concurrent
+    static func folderPicture(of image: CGImage) async -> Data? {
+        autoreleasepool {
+            let (width, height) = (CGFloat(image.width), CGFloat(image.height))
+            let scale = min(width / folderPictureSize.width, height / folderPictureSize.height)
+            let size = CGSize(
+                width: max(1, (folderPictureSize.width * scale).rounded(.down)),
+                height: max(1, (folderPictureSize.height * scale).rounded(.down)))
+            let middle = CGRect(
+                origin: CGPoint(
+                    x: ((width - size.width) / 2).rounded(.down), y: ((height - size.height) / 2).rounded(.down)),
+                size: size)
+            return image.cropping(to: middle).flatMap { jpeg($0, maximumSide: folderPictureSize.width) }
+        }
+    }
 
     private static func photo(_ source: URL) -> CGImage? {
         guard
@@ -87,8 +109,9 @@ struct SystemThumbnailRenderer: ThumbnailRendering {
     }
 
     /// Drawing the image again leaves out everything but the pixels.
-    private static func jpeg(_ image: CGImage) -> Data? {
-        guard let (context, _) = canvas(for: CGSize(width: image.width, height: image.height)) else { return nil }
+    private static func jpeg(_ image: CGImage, maximumSide: CGFloat = CGFloat(maximumSide)) -> Data? {
+        let size = CGSize(width: image.width, height: image.height)
+        guard let (context, _) = canvas(for: size, maximumSide: maximumSide) else { return nil }
         if image.isTransparent { drawCheckerboard(in: context) }
         context.interpolationQuality = .high
         context.draw(image, in: CGRect(x: 0, y: 0, width: context.width, height: context.height))
@@ -106,9 +129,11 @@ struct SystemThumbnailRenderer: ThumbnailRendering {
     }
 
     /// White, of the given size or scaled down to the limit.
-    private static func canvas(for size: CGSize) -> (context: CGContext, scale: CGFloat)? {
+    private static func canvas(
+        for size: CGSize, maximumSide: CGFloat = CGFloat(maximumSide)
+    ) -> (context: CGContext, scale: CGFloat)? {
         guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0 else { return nil }
-        let scale = min(1, CGFloat(maximumSide) / max(size.width, size.height))
+        let scale = min(1, maximumSide / max(size.width, size.height))
         let width = max(1, Int((size.width * scale).rounded()))
         let height = max(1, Int((size.height * scale).rounded()))
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),

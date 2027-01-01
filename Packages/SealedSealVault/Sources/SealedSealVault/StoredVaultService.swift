@@ -306,10 +306,19 @@ public actor StoredVaultService: VaultService {
         return try await mappingErrors { try await store.thumbnail(of: id) }
     }
 
+    public func foldersWithPicture(among ids: [FileID]) async throws -> Set<FileID> {
+        let store = try openStore()
+        return try await mappingErrors { try await store.foldersWithPicture(among: ids) }
+    }
+
     // MARK: Changes
 
     public func setThumbnail(_ frame: CGImage, of id: FileID) async throws {
         try await change { try await $0.setThumbnail(frame, of: id) }
+    }
+
+    public func setPicture(_ image: CGImage?, ofFolder id: FileID) async throws {
+        try await change { try await $0.setPicture(image, ofFolder: id) }
     }
 
     public func createFolder(named name: String, in parent: FileID?) async throws -> CatalogEntry {

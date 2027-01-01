@@ -332,8 +332,7 @@ struct SharingRenderings {
         guard case .recoveryKeyRequest(let form) = model.keys.screen else { return }
         form.password = "made up password"
         await form.submit()
-        let defaults = MemoryDefaults()
-        let view = SettingsView(model: model, autoLock: AutoLock(defaults: defaults, onExpire: {}))
+        let view = macSettings(model)
         let size = CGSize(width: 460, height: 640)
         try await OffscreenRenderer.render(view, named: "sharing-4-settings-key", size: size)
         sharing.set(screen: .shared(target: nil))

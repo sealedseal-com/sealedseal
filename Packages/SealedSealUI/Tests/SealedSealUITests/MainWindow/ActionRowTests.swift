@@ -58,7 +58,7 @@ import Testing
         #expect(ActionBar(rowFor: browser).disabled.isEmpty)
         #expect(ActionBar(rowFor: browser).more.itemActions == [.open, .rename, .export])
         await select([fixture.folder], in: browser)
-        #expect(ActionBar(rowFor: browser).more.itemActions == [.open, .rename])
+        #expect(ActionBar(rowFor: browser).more.itemActions == [.open, .rename, .choosePicture])
         await select(fixture.files, in: browser)
         #expect(ActionBar(rowFor: browser).items == Self.folderItems)
         // Nothing is left for it.

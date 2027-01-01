@@ -342,8 +342,7 @@ import SwiftUI
         try await OffscreenRenderer.render(RootView(model: model), named: "biometrics-2-lost", size: size)
         try await unlockWithPassword(model)
         await model.keys.refreshBiometrics()
-        let autoLock = AutoLock(defaults: MemoryDefaults()) {}
-        let settings = SettingsView(model: model, autoLock: autoLock)
+        let settings = macSettings(model)
         try await OffscreenRenderer.render(settings, named: "biometrics-3-settings", size: size)
         model.keys.setBiometrics(true)
         try await OffscreenRenderer.render(settings, named: "biometrics-4-password", size: size)
