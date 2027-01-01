@@ -274,25 +274,60 @@ import Testing
         await #expect(throws: VaultError.locked) { try await reader.read(100..<200) }
     }
 
-    @Test func cacheKeepsTwoChunksUsedLast() throws {
+    @Test func cacheKeepsFourChunksUsedLast() async throws {
         let cache = ChunkCache()
         let (first, second) = (UUID(), UUID())
-        var decrypted: [Int] = []
-        func read(_ index: Int, _ reader: UUID) throws {
-            _ = try cache.chunk(index, of: reader) {
-                decrypted.append(index)
+        let decrypted = Mutex<[Int]>([])
+        func read(_ index: Int, _ reader: UUID) async throws {
+            _ = try await cache.chunk(index, of: reader) {
+                decrypted.withLock { $0.append(index) }
                 return Data([UInt8(index)])
             }
         }
-        for index in [0, 1, 0, 2, 0, 1] { try read(index, first) }
-        #expect(decrypted == [0, 1, 2, 1])
-        #expect(cache.count == 2)
-        try read(0, second)
+        for index in [0, 1, 2, 3, 0, 4, 0, 1] { try await read(index, first) }
+        #expect(decrypted.withLock { $0 } == [0, 1, 2, 3, 4, 1])
+        #expect(cache.count == ChunkCache.capacity && cache.count == 4)
+        try await read(0, second)
         cache.removeAll(of: first)
         #expect(cache.count == 1)
         cache.close()
         #expect(cache.isEmpty)
-        #expect(throws: VaultError.locked) { try read(0, second) }
+        await #expect(throws: VaultError.locked) { try await read(0, second) }
+    }
+
+    @Test func chunkIsDecryptedOnceForAll() async throws {
+        let cache = ChunkCache()
+        let reader = UUID()
+        let count = Mutex(0)
+        try await withThrowingTaskGroup { group in
+            for _ in 0..<20 {
+                group.addTask {
+                    try await cache.chunk(0, of: reader) {
+                        count.withLock { $0 += 1 }
+                        return Data([7])
+                    }
+                }
+            }
+            for try await data in group { #expect(data == Data([7])) }
+        }
+        #expect(count.withLock { $0 } == 1)
+        // A failure is not kept.
+        await #expect(throws: VaultError.contentNotLocal) {
+            try await cache.chunk(1, of: reader) { throw VaultError.contentNotLocal }
+        }
+        #expect(try await cache.chunk(1, of: reader) { Data([8]) } == Data([8]))
+    }
+
+    /// The vault locks while a chunk is being decrypted.
+    @Test func nothingIsKeptAfterLock() async {
+        let cache = ChunkCache()
+        await #expect(throws: VaultError.locked) {
+            try await cache.chunk(0, of: UUID()) {
+                cache.close()
+                return Data([7])
+            }
+        }
+        #expect(cache.isEmpty)
     }
 
     // MARK: Failures

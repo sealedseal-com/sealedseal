@@ -45,6 +45,14 @@ final class VideoLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sen
     /// Ends all requests; nothing is decrypted afterwards.
     func close() {
         lock.withLock { isClosed = true }
+        endRequests()
+    }
+
+    /// Ends the requests of this moment with what they already gave. To be called right after a seek, because the player
+    /// cancels them late or not at all, and chunks for the old position would hold up the new one. The player asks again
+    /// for what it still needs.
+    func endRequests() {
+        for task in lock.withLock({ Array(running.values) }) { task.cancel() }
     }
 
     var isReading: Bool { lock.withLock { !running.isEmpty } }
@@ -87,7 +95,7 @@ final class VideoLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sen
         let end = min(requestedEnd, limit, reader.length)
         do {
             // The request itself knows that it was cancelled; the delegate method may be called too late.
-            while offset < end, !request.isCancelled {
+            while offset < end, !request.isCancelled, !Task.isCancelled {
                 guard !lock.withLock({ isClosed }) else { throw CancellationError() }
                 // Whole chunks, so that none is decrypted twice for one request.
                 let next = min((offset / chunkSize + 1) * chunkSize, end)
@@ -104,6 +112,8 @@ final class VideoLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sen
             }
             data.respond(with: beginning[Int(offset)..<min(beginning.count, Int(end))])
             request.finishLoading()
+        } catch is CancellationError where !lock.withLock({ isClosed }) {
+            if !request.isCancelled { request.finishLoading() }
         } catch {
             if !(error is CancellationError) { onFailure(error) }
             // The original error stays here; the system logs errors of the player.

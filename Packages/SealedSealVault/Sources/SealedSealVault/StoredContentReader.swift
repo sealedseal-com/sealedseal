@@ -5,21 +5,23 @@ import SealedSealSync
 import SealedSealUI
 import Synchronization
 
-/// The last decrypted chunks of one unlocked session, only in memory. Viewers read in small pieces, and without it
-/// every piece would decrypt a whole chunk again.
+/// The last decrypted chunks of one unlocked session, only in memory. Viewers read in small pieces, and the player of a
+/// video asks for several parts at once; without it every piece would decrypt a whole chunk again.
 final class ChunkCache: Sendable {
-    private struct Entry {
+    private struct Key: Hashable {
         let reader: UUID
         let index: Int
-        let data: Data
     }
 
     private struct State {
         var isClosed = false
-        var entries: [Entry] = []
+        /// The chunk used last is at the end.
+        var entries: [(key: Key, data: Data)] = []
+        var decrypting: [Key: Task<Data, any Error>] = [:]
     }
 
-    private static let capacity = 2
+    /// Of at most 4 MiB each, so 16 MiB together. The spike of issue #6 found that the player needs no more.
+    static let capacity = 4
     private let state = Mutex(State())
 
     /// Drops everything for good, so that nothing decrypted outlives the lock.
@@ -31,30 +33,42 @@ final class ChunkCache: Sendable {
     }
 
     func removeAll(of reader: UUID) {
-        state.withLock { $0.entries.removeAll { $0.reader == reader } }
+        state.withLock { $0.entries.removeAll { $0.key.reader == reader } }
     }
 
-    func chunk(_ index: Int, of reader: UUID, decrypt: () throws -> Data) throws -> Data {
-        let cached = try state.withLock { state in
+    /// Who asks for a chunk that is being decrypted waits for it. The reader must exist until this returns.
+    func chunk(_ index: Int, of reader: UUID, decrypt: @escaping @Sendable () throws -> Data) async throws -> Data {
+        let key = Key(reader: reader, index: index)
+        let found: (data: Data?, task: Task<Data, any Error>?) = try state.withLock { state in
             guard !state.isClosed else { throw VaultError.locked }
-            guard let position = state.entries.firstIndex(where: { $0.reader == reader && $0.index == index })
-            else { return Data?.none }
-            // The chunk used last is at the end.
-            let entry = state.entries.remove(at: position)
-            state.entries.append(entry)
-            return entry.data
+            if let position = state.entries.firstIndex(where: { $0.key == key }) {
+                let entry = state.entries.remove(at: position)
+                state.entries.append(entry)
+                return (entry.data, nil)
+            }
+            if let running = state.decrypting[key] { return (nil, running) }
+            // Outside the lock, so that a long decryption does not delay locking the vault.
+            let task = Task.detached(priority: Task.currentPriority) {
+                let result = Result { try decrypt() }
+                return try self.store(result, as: key)
+            }
+            state.decrypting[key] = task
+            return (nil, task)
         }
-        if let cached { return cached }
-        // Outside the lock, so that a long decryption does not delay locking the vault.
-        let data = try decrypt()
+        if let data = found.data { return data }
+        guard let task = found.task else { throw VaultError.locked }
+        return try await task.value
+    }
+
+    private func store(_ result: Result<Data, any Error>, as key: Key) throws -> Data {
         try state.withLock { state in
+            state.decrypting[key] = nil
             guard !state.isClosed else { throw VaultError.locked }
-            // Another thread may have read the same chunk meanwhile.
-            state.entries.removeAll { $0.reader == reader && $0.index == index }
-            state.entries.append(Entry(reader: reader, index: index, data: data))
+            let data = try result.get()
+            state.entries.append((key, data))
             if state.entries.count > Self.capacity { state.entries.removeFirst() }
+            return data
         }
-        return data
     }
 
     func checkOpen() throws {
@@ -130,13 +144,13 @@ final class StoredContentReader: SealedSealUI.ContentReader {
     }
 
     private func readChunk(_ index: Int, _ range: Range<Int64>) async throws -> Data {
-        func read() throws -> Data {
-            try cache.chunk(index, of: id) { try mappingErrors { try reader.read(range) } }
+        func read() async throws -> Data {
+            try await cache.chunk(index, of: id) { [reader] in try mappingErrors { try reader.read(range) } }
         }
-        do { return try read() } catch VaultError.contentNotLocal where engine != nil {
+        do { return try await read() } catch VaultError.contentNotLocal where engine != nil {
             // The downloaded chunk was wrong and was dropped. The storage does so only once.
             try await download(range)
-            return try read()
+            return try await read()
         }
     }
 

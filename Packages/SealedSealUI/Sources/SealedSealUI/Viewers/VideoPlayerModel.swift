@@ -15,16 +15,31 @@ private final class DamageReport {
 @MainActor @Observable
 final class VideoPlayerModel {
     static let skipSeconds = 10.0
+    /// A video on this device is ready sooner, so nothing flashes over it.
+    static let loadingDelay = Duration.milliseconds(300)
 
-    private(set) var isReady = false
+    private(set) var isReady = false { didSet { updateLoading() } }
     /// Also while the player waits for data.
-    private(set) var isPlaying = false { didSet { controls.isPlaying = isPlaying } }
+    private(set) var isPlaying = false {
+        didSet {
+            controls.isPlaying = isPlaying
+            updateLoading()
+        }
+    }
     /// Whether the video really moves on.
-    private(set) var isRunning = false
+    private(set) var isRunning = false { didSet { updateLoading() } }
+    /// Whether to show that the video waits for its content: at the start, after a seek or during playback.
+    private(set) var isLoading = true
+    @ObservationIgnored private var loadingStart: Task<Void, Never>?
     private(set) var isDamaged = false { didSet { if isDamaged, !oldValue { controls.show() } } }
     /// The player gave up although nothing is wrong with the file, for example because the Mac plays no sound now.
     /// The video stays open at its place and `togglePlayback()` tries again, also when it has never been ready.
-    private(set) var isStuck = false { didSet { if isStuck { controls.show() } } }
+    private(set) var isStuck = false {
+        didSet {
+            if isStuck { controls.show() }
+            updateLoading()
+        }
+    }
     /// Seconds; during a seek already the target.
     private(set) var time = 0.0
     private(set) var duration = 0.0
@@ -50,7 +65,7 @@ final class VideoPlayerModel {
     @ObservationIgnored private var itemSubscriptions: Set<AnyCancellable> = []
     @ObservationIgnored private var timeObserver: Any?
     /// Until the last of the requested seeks ends.
-    private(set) var isSeeking = false
+    private(set) var isSeeking = false { didSet { updateLoading() } }
     @ObservationIgnored private var nextSeek: Double?
     @ObservationIgnored private var playsAfterSeek = false
     @ObservationIgnored private var seekNumber = 0
@@ -71,7 +86,7 @@ final class VideoPlayerModel {
     /// A click that waits for a possible second one.
     @ObservationIgnored private var click: Task<Void, Never>?
     /// Until the content that the player did not wait for arrives.
-    @ObservationIgnored private var lateContent: Task<Void, Never>?
+    @ObservationIgnored private var lateContent: Task<Void, Never>? { didSet { updateLoading() } }
 
     /// `onFailure` gets an error of the vault, `ViewerProblem.unreadable` when the content cannot be decoded,
     /// `ViewerProblem.copyProtected`, or `ViewerProblem.notPlayable` when the player refuses the video for another
@@ -161,6 +176,24 @@ final class VideoPlayerModel {
     private func report(_ problem: ViewerProblem) {
         guard let asset = item?.asset else { return onFailure(problem) }
         Task { [onFailure] in onFailure(await Self.isCopyProtected(asset) ? ViewerProblem.copyProtected : problem) }
+    }
+
+    private func updateLoading() {
+        let isWaiting =
+            item != nil && (!isReady && !isStuck || isSeeking || isPlaying && !isRunning || lateContent != nil)
+        guard isWaiting else {
+            loadingStart?.cancel()
+            loadingStart = nil
+            if isLoading { isLoading = false }
+            return
+        }
+        guard !isLoading, loadingStart == nil else { return }
+        loadingStart = Task { [weak self] in
+            try? await Task.sleep(for: Self.loadingDelay)
+            guard !Task.isCancelled, let self else { return }
+            self.loadingStart = nil
+            self.isLoading = true
+        }
     }
 
     private func itemIsReady(_ item: AVPlayerItem) {
@@ -274,7 +307,7 @@ final class VideoPlayerModel {
     func skip(by seconds: Double) { seek(to: time + seconds) }
 
     /// While one seek runs, only the last of the newer ones is remembered. Otherwise dragging the slider would cancel
-    /// every seek before it shows a picture.
+    /// every seek before it shows a picture. One that waits for its content from iCloud would only delay the newer one.
     func seek(to seconds: Double) {
         guard isReady || isStuck else { return }
         let target = healthyTime(from: min(max(seconds, 0), duration))
@@ -287,7 +320,7 @@ final class VideoPlayerModel {
         // Playback that ended or was paused by the system does not go on after the seek.
         if !isSeeking, lateContent == nil, player.timeControlStatus == .paused { startedAt = nil }
         // In a damaged video the running seek may never end.
-        guard !isSeeking || isDamaged else {
+        guard !isSeeking || isDamaged || isLoading else {
             nextSeek = target
             return
         }
@@ -314,6 +347,7 @@ final class VideoPlayerModel {
                 self.watchStall()
             }
         }
+        loader.endRequests()
     }
 
     // MARK: Failures
@@ -452,17 +486,34 @@ final class VideoPlayerModel {
         seek(to: gap.upperBound)
     }
 
-    /// The player may stop up to about a second before the damaged part, because it reads ahead, and waits forever.
+    /// The player reads ahead, and after a refused chunk it may wait forever, even long before the damaged part or behind
+    /// it. Content that is still on its way is no reason to skip anything.
     private func watchStall() {
         stall?.cancel()
         guard !gaps.isEmpty, player.timeControlStatus == .waitingToPlayAtSpecifiedRate else { return }
         stall = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(1))
-            guard !Task.isCancelled, let self else { return }
-            let now = self.time
-            if let gap = self.gaps.first(where: { $0.lowerBound - 2 < now && now < $0.upperBound }) {
-                self.seek(to: gap.upperBound)
+            var pause = Duration.seconds(1)
+            while true {
+                try? await Task.sleep(for: pause)
+                guard !Task.isCancelled, let self else { return }
+                if self.loader.isReading { continue }
+                self.leaveStall()
+                // Longer each time, because a busy device may only be slow.
+                pause *= 2
             }
+        }
+    }
+
+    private func leaveStall() {
+        let now = time
+        // It stops up to about a second before the damaged part.
+        if let gap = gaps.first(where: { $0.lowerBound - 2 < now && now < $0.upperBound }) {
+            seek(to: gap.upperBound)
+        } else if isSeeking {
+            seek(to: now)
+        } else {
+            // What it has is enough to get to the damaged part.
+            player.playImmediately(atRate: 1)
         }
     }
 }

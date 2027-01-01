@@ -21,7 +21,7 @@ struct VideoView<Info: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             picture
-                .overlay { if !model.isReady, !model.isStuck { ProgressView() } }
+                .overlay { if model.isLoading { LoadingMark(isLower: isFullScreen && model.controls.isShown) } }
                 .contentShape(Rectangle())
                 // Only there: a click on the Mac must not come from two places.
                 .gesture(TapGesture().onEnded(tapPicture), isEnabled: isTouch)
@@ -203,6 +203,22 @@ struct VideoPosition: View {
             .dynamicTypeSize(...DynamicTypeSize.accessibility2)
             .fixedSize()
             .frame(minWidth: 44)
+    }
+}
+
+/// Over the picture, whatever its colors are.
+struct LoadingMark: View {
+    /// Below the buttons in the middle.
+    let isLower: Bool
+
+    var body: some View {
+        ProgressView()
+            .environment(\.colorScheme, .dark)
+            .padding(12)
+            .background(.black.opacity(0.6), in: Circle())
+            .offset(y: isLower ? 76 : 0)
+            .allowsHitTesting(false)
+            .accessibilityLabel(Text(.viewers("Loading the video")))
     }
 }
 

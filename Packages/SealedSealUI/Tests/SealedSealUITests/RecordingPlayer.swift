@@ -33,6 +33,9 @@ final class RecordingPlayer: AVPlayer, @unchecked Sendable {
     private var onTime: (@Sendable (CMTime) -> Void)?
     /// Accepts the start, but the time does not move, as without a working sound output or when the data do not come.
     var hasNoSound = false
+    /// Accepts the start, but waits for more data than it gets, until it has to start at once.
+    var waitsForMore = false
+    private(set) var immediateStarts = 0
     private var heldAt: CMTime?
     private var isStalled = false {
         willSet { willChangeValue(for: \.timeControlStatus) }
@@ -67,8 +70,15 @@ final class RecordingPlayer: AVPlayer, @unchecked Sendable {
     override func play() {
         starts.append(currentTime().seconds)
         guard currentItem?.status != .failed else { return }
-        guard !hasNoSound else { return isStalled = true }
+        guard !hasNoSound, !waitsForMore else { return isStalled = true }
         super.play()
+    }
+
+    override func playImmediately(atRate rate: Float) {
+        immediateStarts += 1
+        guard !hasNoSound else { return }
+        isStalled = false
+        super.playImmediately(atRate: rate)
     }
 
     /// As the system after about 15 seconds without sound. It does not always send the notification.
