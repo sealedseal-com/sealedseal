@@ -61,6 +61,10 @@ On the device that imported the file, in this order:
 
 Only then may the local copy be released, by the user or by the limit of the cache. A sent request, a finished progress or a lost answer does not count.
 
+**When.** A file does not wait for the others. About a second after iCloud has confirmed its last chunk, steps 2 and 3 follow, whatever else is being uploaded; files finished within that second go together. Until then it says "Finishing". The steps also work after the vault has locked, as long as the app runs, because the device remembers the record in memory.
+
+**What failed** is tried again after 5 seconds, then after twice as long each time, up to 15 minutes, and a chunk goes before the chunks of later files. The app keeps the order of the import when it gives chunks to the system; in which order the system sends them is up to it.
+
 A device that downloaded the file has each chunk from iCloud, so it needs no confirmation of its own.
 
 Each answer of iCloud counts only when the account is still the one of the vault afterwards; when the device asks which chunks are there, also the zones must be the same. Otherwise nothing is stored and the next cycle finds out what changed. What was sent into another account in that moment is sent again after the return.
@@ -107,6 +111,7 @@ The trash is emptied after 30 days by the first device that is unlocked and onli
 | Situation | What happens |
 | --- | --- |
 | No connection | Requests are repeated after 1 to 15 seconds, without a limit, and at once when the network returns |
+| The account is not ready for a moment | Nothing is forgotten and confirmations stay. Only the account is asked about until it is ready. After a minute the app says that iCloud is not available |
 | iCloud is busy | The same, at least as long as iCloud asks. After a minute of waiting the app says so and until when |
 | A chunk does not move | After 30 seconds the app says that nothing is moving. After 120 seconds the chunk is cancelled and transferred again, see below |
 | Another request gets no answer | It is cancelled after 300 seconds, one of the catalog after 30 and then twice as long each time, and repeated |
@@ -170,11 +175,12 @@ A change is first saved in iCloud and only then applied on the device, so it nee
 
 - The number of records, their sizes and the times of their changes.
 - Which chunks belong to one file, so its approximate size, and whether its upload is complete.
+- Probably also which entry belongs to that file, and so its size: the entry is completed about a second after the last chunk. The owner chose this on 1 January 2027, because a file that is uploaded should be finished.
 - When a device has the vault open and the app on the screen: it asks for changes every 10 seconds.
 - When a device with the open vault shows a file that another one is uploading, or its folder: it asks for the missing chunks. It never asks for an entry together with them.
 - The random identifier of the vault, the parameters of the password derivation and the two wrapped keys.
 
-Not the names, types, folders, dates, thumbnails, content or the password. Entries are sent in random order, so that the order does not tell which entry belongs to which chunks.
+Not the names, types, folders, dates, thumbnails, content or the password. Names in one request are in random order, and files finished at nearly the same time go together, so then it stays open which entry belongs to which chunks.
 
 Somebody who controls the data in iCloud can withhold or damage them, or return an older version. They cannot read them, exchange chunks or forge a deletion.
 
@@ -187,6 +193,7 @@ When the account changes in the middle of an upload, a few sealed chunks and ent
 - `TwoDevicesTests`: a Mac and a phone through the whole service, with files up to 100 MB.
 - `StalledTransferTests`: requests without an answer, a transfer that stops in the middle or is only slow, a suspension, a long throttling and the return after an expired background task, with a clock the test controls.
 - `CatalogFirstTests`: changes of the structure during a long import and while a transfer, a thumbnail, a question or the subscription stands; the catalogs of two devices are compared whole.
+- `FinishedFilesTests`: a file is finished while others wait, also with the vault locked; the other device gets it at once; a failed chunk goes before later files; an account that is not ready; a chunk or an entry that iCloud has lost.
 - `CatalogWatchTests`: the questions every 10 seconds, when they stop and how they slow down.
 - `CatalogSimulation`: how many seconds a change takes to the other device during an import of 130 files with 1.8 GB. It measures and runs only with `SIMULATE=1`.
 - `ElsewhereTests`: the progress of another device, how often and about what iCloud is asked, an entry that comes late or never.
