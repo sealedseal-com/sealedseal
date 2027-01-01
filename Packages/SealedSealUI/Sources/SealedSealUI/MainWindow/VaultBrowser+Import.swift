@@ -135,7 +135,7 @@ extension VaultBrowser {
             onUnreportedFiles(outcome.failures.count)
             return
         }
-        if !outcome.originals.isEmpty || !outcome.failures.isEmpty || outcome.hasOriginalsToTrash {
+        if !outcome.originals.isEmpty || !outcome.failures.isEmpty || !outcome.folders.isEmpty {
             // The user may not have decided about an earlier import yet.
             let earlier = importOutcome ?? ImportOutcome()
             importOutcome = ImportOutcome(
@@ -188,8 +188,9 @@ extension VaultBrowser {
     /// Whether the folder may be offered for the Trash. It is read again, because the import may have taken long.
     private func check(_ folder: ImportedFolder) async -> ImportedFolder.State {
         guard folder.isStoredWhole else { return .incomplete }
+        // Neither this folder nor the next ones are read after the user has cancelled.
+        guard !isCurrentFileCancelled else { return .cancelled }
         importProgress?.fileName = folder.original.url.lastPathComponent
-        isCurrentFileCancelled = false
         filesInUse.enter()
         let task = Task { @concurrent [listFolder, filesInUse, weak self] in
             defer { filesInUse.leave() }
@@ -199,7 +200,8 @@ extension VaultBrowser {
         }
         cancelCurrentImport = { task.cancel() }
         defer { cancelCurrentImport = nil }
-        return await task.value ? .complete : .changed
+        let isUnchanged = await task.value
+        return isCurrentFileCancelled ? .cancelled : isUnchanged ? .complete : .changed
     }
 
     private func run(_ job: ImportJob, outcome: inout ImportOutcome) async {

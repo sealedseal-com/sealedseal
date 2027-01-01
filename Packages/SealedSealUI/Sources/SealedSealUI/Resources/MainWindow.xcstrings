@@ -689,6 +689,16 @@
         }
       }
     },
+    "You cancelled before it was checked for changes." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vkládání jste zrušili dřív, než se ověřilo, jestli se nezměnila."
+          }
+        }
+      }
+    },
     "Keep Originals" : {
       "localizations" : {
         "cs" : {

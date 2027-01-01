@@ -262,9 +262,40 @@ import Testing
         let browser = try await makeBrowser()
         onSecondReading(of: browser) { browser.cancelImport() }
         await browser.importItems([try makeTrip("a.txt")], into: nil)
-        #expect(browser.importOutcome?.folders.map(\.state) == [.changed])
+        #expect(browser.importOutcome?.folders.map(\.state) == [.cancelled])
         #expect(browser.importOutcome?.hasOriginalsToTrash == false && browser.importProgress == nil)
         #expect(try await tree() == ["Trip/", "Trip/a.txt"])
+    }
+
+    @Test func cancelStopsReadingOfAllFolders() async throws {
+        let browser = try await makeBrowser()
+        try write("Other/b.txt")
+        let listings = Mutex<[String]>([])
+        browser.listFolder = { url in
+            let count = listings.withLock { names in
+                names.append(url.lastPathComponent)
+                return names.count
+            }
+            if count == 3 { await browser.cancelImport() }
+            return try await OutsideFolder.list(url)
+        }
+        await browser.importItems([try makeTrip("a.txt"), directory.appending(path: "Other")], into: nil)
+        #expect(listings.withLock { $0 } == ["Trip", "Other", "Trip"])
+        #expect(browser.importOutcome?.folders.map(\.state) == [.cancelled, .cancelled])
+        #expect(try await tree() == ["Other/", "Other/b.txt", "Trip/", "Trip/a.txt"])
+    }
+
+    /// Nothing was stored but the folder, and the user is still told why it stays.
+    @Test func emptyFolderThatChangedIsReported() async throws {
+        let browser = try await makeBrowser()
+        try FileManager.default.createDirectory(
+            at: directory.appending(path: "Trip"), withIntermediateDirectories: true)
+        onSecondReading(of: browser) { [unowned self] in
+            #expect(throws: Never.self) { try write("Trip/new.txt") }
+        }
+        await browser.importItems([directory.appending(path: "Trip")], into: nil)
+        let outcome = try #require(browser.importOutcome)
+        #expect(outcome.folders.map(\.state) == [.changed] && !outcome.hasOriginalsToTrash)
     }
 
     @Test func filesAddedDuringSecondReadingAreImported() async throws {

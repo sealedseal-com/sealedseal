@@ -60,6 +60,8 @@ struct ImportedFolder: Sendable {
         case incomplete
         /// Everything that was read is in the vault, but the folder is different now or could not be read again.
         case changed
+        /// Everything that was read is in the vault, but the user cancelled before the folder was read again.
+        case cancelled
     }
 
     let original: ImportedOriginal

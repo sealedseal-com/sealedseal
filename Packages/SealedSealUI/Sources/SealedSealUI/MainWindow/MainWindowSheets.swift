@@ -67,14 +67,18 @@ struct ImportOutcomeView: View {
     private func rows(of folders: [ImportedFolder]) -> some View {
         LazyVStack(alignment: .leading, spacing: 10) {
             ForEach(Array(folders.enumerated()), id: \.offset) { _, folder in
-                row(
-                    folder.original.url.lastPathComponent,
-                    folder.state == .changed
-                        ? .mainWindow("It changed during the import or could not be read again.")
-                        : .mainWindow("Not everything in it was imported."))
+                row(folder.original.url.lastPathComponent, reason(for: folder.state))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func reason(for state: ImportedFolder.State) -> LocalizedStringResource {
+        switch state {
+        case .changed: .mainWindow("It changed during the import or could not be read again.")
+        case .cancelled: .mainWindow("You cancelled before it was checked for changes.")
+        case .unchecked, .complete, .incomplete: .mainWindow("Not everything in it was imported.")
+        }
     }
 
     private func row(_ name: String, _ message: LocalizedStringResource) -> some View {
