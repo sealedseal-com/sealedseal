@@ -116,6 +116,8 @@ import Testing
             let entry = try await service.addFile(named: "b.txt", content: content, into: nil)
             task = try #require(model.shareOut.confirm([entry]))
             gate = sharing
+        // See `PhotoOriginalsTests`.
+        case .checkingPhotos: throw WrongPhase()
         }
         for await report in gate.started { return Running(task: task, report: report, gate: gate) }
         throw WrongPhase()
@@ -125,6 +127,7 @@ import Testing
         switch work {
         case .importing: try browser().cancelImport()
         case .sharingOut: model.shareOut.cancelPreparation()
+        case .checkingPhotos: throw WrongPhase()
         }
     }
 

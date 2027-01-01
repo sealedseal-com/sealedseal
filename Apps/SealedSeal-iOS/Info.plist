@@ -19,6 +19,12 @@
 	<!-- Saving a shared file to Photos from the share sheet; also in InfoPlist.xcstrings. -->
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Photos and videos you share from the vault can be saved to Photos.</string>
+	<!-- Deleting the originals after an import, asked for only then; also in InfoPlist.xcstrings. -->
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>SealedSeal deletes the originals of imported photos and videos only when you choose it.</string>
+	<!-- With a limited access nothing is deleted, so the system has nothing to ask about. -->
+	<key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key>
+	<true/>
 	<!-- Items dragged within the window; see VaultItemsDrag. -->
 	<key>UTExportedTypeDeclarations</key>
 	<array>

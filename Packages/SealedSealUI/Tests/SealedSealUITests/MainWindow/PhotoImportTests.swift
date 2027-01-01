@@ -13,6 +13,8 @@ import Testing
 
         let file: URL
         var arriving: Arriving?
+        let identifier: String? = nil
+        let isLivePhoto = false
         var name: String { file.lastPathComponent }
 
         func store(

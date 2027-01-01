@@ -18,15 +18,18 @@ struct PickedPhoto: PhotoToImport {
     private nonisolated(unsafe) let provider: NSItemProvider
     /// `nil` when there is nothing the app could store.
     private let type: UTType?
+    let identifier: String?
     private let freeBytes: @Sendable () -> Int64?
     private let pause: @Sendable () async throws -> Void
 
     /// Tests replace the free space and the pause between two looks at it.
     init(
-        _ provider: NSItemProvider, freeBytes: @escaping @Sendable () -> Int64? = ReadableCopies.standard.freeBytes,
+        _ provider: NSItemProvider, identifier: String? = nil,
+        freeBytes: @escaping @Sendable () -> Int64? = ReadableCopies.standard.freeBytes,
         pause: (@Sendable () async throws -> Void)? = nil
     ) {
         self.provider = provider
+        self.identifier = identifier
         self.freeBytes = freeBytes
         self.pause = pause ?? { try await Task.sleep(for: .seconds(1)) }
         type = Self.originalType(of: provider.registeredContentTypes)
@@ -38,6 +41,10 @@ struct PickedPhoto: PhotoToImport {
     }
 
     var name: String { suggestedName ?? Self.title(isVideo ? .video : .photo) }
+
+    var isLivePhoto: Bool {
+        provider.registeredContentTypes.contains { $0.conforms(to: .livePhoto) || $0.identifier.contains("live-photo") }
+    }
 
     private var isVideo: Bool { type?.conforms(to: .audiovisualContent) == true }
 
@@ -140,7 +147,8 @@ struct PhotosPickerView: UIViewControllerRepresentable {
     let onFinish: ([PickedPhoto]) -> Void
 
     func makeUIViewController(context: Context) -> PHPickerViewController {
-        var configuration = PHPickerConfiguration()
+        // With the library the results have identifiers, still without a permission.
+        var configuration = PHPickerConfiguration(photoLibrary: .shared())
         configuration.selectionLimit = 0
         configuration.filter = .any(of: [.images, .videos])
         // The original format, not a converted one.
@@ -162,7 +170,7 @@ struct PhotosPickerView: UIViewControllerRepresentable {
         init(_ onFinish: @escaping ([PickedPhoto]) -> Void) { self.onFinish = onFinish }
 
         func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
-            onFinish(results.map { PickedPhoto($0.itemProvider) })
+            onFinish(results.map { PickedPhoto($0.itemProvider, identifier: $0.assetIdentifier) })
         }
     }
 }
