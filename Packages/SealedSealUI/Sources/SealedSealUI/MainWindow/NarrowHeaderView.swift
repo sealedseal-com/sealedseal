@@ -90,6 +90,7 @@ struct NarrowHeaderView: View {
         } label: {
             Text(.mainWindow("View"))
         }
+        SortMenu(model: model)
         if model.location != .trash {
             Button(.mainWindow("Trash"), systemImage: "trash") { go(to: .trash) }
         }

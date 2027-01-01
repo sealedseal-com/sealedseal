@@ -393,6 +393,16 @@
         }
       }
     },
+    "Ascending" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vzestupně"
+          }
+        }
+      }
+    },
     "Automatic" : {
       "localizations" : {
         "cs" : {
@@ -439,6 +449,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vytvořit"
+          }
+        }
+      }
+    },
+    "Date" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Datum"
           }
         }
       }
@@ -519,6 +539,16 @@
         }
       }
     },
+    "Descending" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sestupně"
+          }
+        }
+      }
+    },
     "Done" : {
       "localizations" : {
         "cs" : {
@@ -565,6 +595,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nevložilo se z ní všechno."
+          }
+        }
+      }
+    },
+    "Sort By" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seřadit podle"
+          }
+        }
+      }
+    },
+    "Sorted by %@, %@" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seřazeno podle: %1$@, %2$@"
           }
         }
       }

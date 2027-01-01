@@ -11,6 +11,7 @@ struct ItemsView: View {
     private static let tileSpacing: CGFloat = 12
     @FocusState private var isFocused: Bool
     @State private var width: CGFloat = 0
+    @State private var place = ScrollPlace()
     @Environment(\.isTouch) private var isTouch
     @Environment(\.isNarrow) private var isNarrow
 
@@ -56,13 +57,22 @@ struct ItemsView: View {
         } else if !model.items.isEmpty {
             ScrollViewReader { scroll in
                 VStack(spacing: 0) {
-                    if layout == .list, !isTouch { ListHeading() }
+                    if layout == .list, !isTouch { ListHeading(model: model) }
                     ScrollView { items.padding(.bottom, 16) }
+                        .onScrollTargetVisibilityChange(idType: FileID.self) { place.visible = Set($0) }
                 }
                 .padding(.top, 8)
                 .padding(.horizontal, edge)
                 .onChange(of: model.cursor) { _, cursor in
                     if let cursor { scroll.scrollTo(cursor) }
+                }
+                .onChange(of: Shown(order: model.order, items: model.items)) { old, new in
+                    if old.order != new.order {
+                        // What was on the screen may now be anywhere.
+                        if let id = model.cursor ?? new.items.first?.id { scroll.scrollTo(id) }
+                    } else if let id = place.itemToKeep(from: old.items, to: new.items) {
+                        scroll.scrollTo(id, anchor: .top)
+                    }
                 }
             }
         } else if model.location == .trash {
@@ -101,6 +111,7 @@ struct ItemsView: View {
                         .modifier(interactions(for: entry))
                 }
             }
+            .scrollTargetLayout()
         case .grid:
             LazyVGrid(
                 columns: [GridItem(.adaptive(minimum: Self.tileWidth), spacing: Self.tileSpacing)],
@@ -111,6 +122,7 @@ struct ItemsView: View {
                         .modifier(interactions(for: entry))
                 }
             }
+            .scrollTargetLayout()
             .padding(.top, 8)
             .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
         }
@@ -163,6 +175,28 @@ struct ItemsView: View {
     }
 }
 
+private struct Shown: Equatable {
+    let order: ItemOrder
+    let items: [CatalogEntry]
+}
+
+/// Which items are on the screen, so that a change above them does not move them away. Not observed: scrolling must not
+/// draw the whole list again.
+@MainActor private final class ScrollPlace {
+    var visible: Set<FileID> = []
+
+    /// The item that should be the first on the screen again. `nil` when nothing has moved, and at the top, where new
+    /// items should be seen.
+    func itemToKeep(from old: [CatalogEntry], to new: [CatalogEntry]) -> FileID? {
+        guard let top = old.firstIndex(where: { visible.contains($0.id) }), top > 0 else { return nil }
+        let places = Dictionary(uniqueKeysWithValues: new.enumerated().map { ($1.id, $0) })
+        guard let kept = old[top...].first(where: { visible.contains($0.id) && places[$0.id] != nil }) else {
+            return nil
+        }
+        return places[kept.id] == top ? nil : kept.id
+    }
+}
+
 private struct EmptyState<Detail: View>: View {
     let icon: String
     let title: LocalizedStringResource
@@ -199,22 +233,23 @@ private struct Columns<Name: View, Kind: View, Size: View, Status: View>: View {
 }
 
 private struct ListHeading: View {
+    let model: VaultBrowser
+
     var body: some View {
         Columns {
-            Text(.mainWindow("Name"))
+            SortHeading(model: model, criterion: .name)
         } kind: {
-            Text(.mainWindow("Type"))
+            SortHeading(model: model, criterion: .type)
         } size: {
-            Text(.mainWindow("Size"))
+            SortHeading(model: model, criterion: .size)
         } status: {
-            Text(.mainWindow("Status"))
+            Text(.mainWindow("Status")).accessibilityHidden(true)
         }
         .font(Theme.Fonts.sectionHeading)
         .tracking(Theme.Fonts.sectionHeadingTracking)
         .textCase(.uppercase)
         .foregroundStyle(Theme.Colors.textSecondary)
         .padding(.vertical, 10)
-        .accessibilityHidden(true)
     }
 }
 
