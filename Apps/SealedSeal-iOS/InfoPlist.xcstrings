@@ -34,6 +34,23 @@
           }
         }
       }
+    },
+    "NSPhotoLibraryUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SealedSeal smaže originály importovaných fotek a videí, jen když si to zvolíte."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SealedSeal deletes the originals of imported photos and videos only when you choose it."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

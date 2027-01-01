@@ -4,6 +4,10 @@ import SealedSealCore
 protocol PhotoToImport: Sendable {
     /// The one for the vault, which may still add a number to it.
     var name: String { get }
+    /// The one of the library, `nil` when it is not known. It must never be written anywhere.
+    var identifier: String? { get }
+    /// Only its still photo is stored.
+    var isLivePhoto: Bool { get }
     /// Gets the original and stores it with `service`. On any error nothing is left in the vault.
     ///
     /// A cancellation ends the waiting for the original at once. When this ends, nothing of the original is used any
