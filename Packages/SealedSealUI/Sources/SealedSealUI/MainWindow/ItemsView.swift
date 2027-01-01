@@ -70,7 +70,7 @@ struct ItemsView: View {
             ScrollViewReader { scroll in
                 VStack(spacing: 0) {
                     #if os(macOS)
-                    if layout == .list, !isTouch { ListHeading(model: model, columns: shownColumns) }
+                    if layout == .list, !isTouch { ListHeading(model: model, columns: columns) }
                     #endif
                     ScrollView { items.padding(.bottom, 16) }
                         .onScrollTargetVisibilityChange(idType: FileID.self) { model.visibleItems = Set($0) }
@@ -151,16 +151,11 @@ struct ItemsView: View {
     private func row(_ entry: CatalogEntry) -> some View {
         let isSelected = model.selection.contains(entry.id)
         #if os(macOS)
-        return ItemRow(model: model, entry: entry, isSelected: isSelected, columns: shownColumns)
+        return ItemRow(model: model, entry: entry, isSelected: isSelected, columns: columns)
         #else
         return ItemRow(model: model, entry: entry, isSelected: isSelected)
         #endif
     }
-
-    #if os(macOS)
-    /// The trash is ordered by another date, which it does not show.
-    private var shownColumns: ListColumns { model.location == .trash ? columns.withoutDate : columns }
-    #endif
 
     private func interactions(for entry: CatalogEntry) -> ItemInteractions {
         ItemInteractions(model: model, entry: entry, onPrompt: onPrompt) { isFocused = true }

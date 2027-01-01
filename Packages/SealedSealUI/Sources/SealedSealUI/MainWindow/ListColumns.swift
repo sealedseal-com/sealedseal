@@ -24,8 +24,6 @@ struct ListColumns: Equatable {
     private(set) var hasType = false
     private(set) var hasDate = false
 
-    var withoutDate: ListColumns { ListColumns(hasType: hasType) }
-
     /// - Parameter width: Of a whole row.
     @MainActor mutating func adapt(to width: CGFloat, texts: ListTextWidths) {
         func fits(_ needed: CGFloat, _ isShown: Bool) -> Bool { width >= needed + (isShown ? 0 : Self.reserve) }
@@ -158,7 +156,6 @@ struct ItemColumns: View {
     let entry: CatalogEntry
     let isSelected: Bool
     let columns: ListColumns
-    @Environment(\.locale) private var locale
 
     var body: some View {
         ColumnsLayout(columns: columns) {
@@ -173,15 +170,38 @@ struct ItemColumns: View {
         } kind: {
             Text(entry.typeTitle).foregroundStyle(Theme.Colors.textSecondary)
         } day: {
-            Text(verbatim: CatalogEntry.shortDate(entry.shownDate, in: locale))
-                .foregroundStyle(Theme.Colors.textSecondary)
-                .help(Text(verbatim: CatalogEntry.fullDate(entry.shownDate, in: locale)))
+            ItemDate(date: model.listDate(of: entry), isDeletion: model.location == .trash)
         } size: {
             ItemSize(model: model, entry: entry)
         } status: {
             ItemStatusLabel(model: model, id: entry.id, isOnTwoLines: true)
         }
     }
+}
+
+/// The date of an item in its column: of the file, in the trash of the deletion, which only VoiceOver has to be told.
+private struct ItemDate: View {
+    let date: Date?
+    let isDeletion: Bool
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        if let date {
+            let short = CatalogEntry.shortDate(date, in: locale)
+            Text(verbatim: short)
+                .foregroundStyle(Theme.Colors.textSecondary)
+                .accessibilityLabel(isDeletion ? Text(.mainWindow("Deleted on \(short)")) : Text(verbatim: short))
+                .help(Text(verbatim: CatalogEntry.fullDate(date, in: locale)))
+        } else {
+            // Without any view the column would be missing and the others would move.
+            Text(verbatim: " ").accessibilityHidden(true)
+        }
+    }
+}
+
+extension VaultBrowser {
+    /// The date in the list, in the trash that of the deletion; `nil` when it is not known.
+    func listDate(of entry: CatalogEntry) -> Date? { location == .trash ? entry.trashedAt : entry.shownDate }
 }
 
 extension CatalogEntry {

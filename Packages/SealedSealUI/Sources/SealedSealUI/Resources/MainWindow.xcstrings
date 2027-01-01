@@ -742,6 +742,26 @@
         }
       }
     },
+    "Deleted" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Smazáno"
+          }
+        }
+      }
+    },
+    "Deleted on %@" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Smazáno %@"
+          }
+        }
+      }
+    },
     "Descending" : {
       "localizations" : {
         "cs" : {
