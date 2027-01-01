@@ -1,6 +1,6 @@
 # SealedSeal
 
-<img src="assets/brand/app-icon.svg" alt="SealedSeal app icon: a seal looking out of a vault door" width="160">
+<img src="assets/brand/app-icon.svg" alt="SealedSeal app icon: the head of a seal on a turquoise background" width="160">
 
 An encrypted vault for sensitive and private files on iPhone, iPad and Mac. The vault syncs across one user's devices through iCloud (CloudKit) and is encrypted inside the app, so its content is invisible to Apple, to the network and to anyone with access to the disk.
 

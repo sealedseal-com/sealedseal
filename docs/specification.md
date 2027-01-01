@@ -326,14 +326,14 @@ A modern, minimalist interface with the emphasis on Mac, where there is room for
 
 ### Locked screen
 
-- The same on iPhone, iPad and Mac: the seal with the metal door from the app icon (`assets/brand/lock-seal.svg`, 150 points wide), the title and the form described in section 3.
+- The same on iPhone, iPad and Mac: the seal with the metal door (`assets/brand/lock-seal.svg`, 150 points wide), the title and the form described in section 3.
 - On Mac the seal and the title are centered above the form, in the middle of the width of the window. On iPhone and iPad the seal is in the middle of the whole display, or of the window on iPad, with the title and the form under it, and the cover shows it at the same place. When the form does not fit there, the seal first moves up.
 - In a low window, above the software keyboard or with large text the picture gets smaller, down to 48 points, so that the controls fit. VoiceOver skips it.
 
 ### About window on Mac
 
-- The item About SealedSeal in the menu of the app opens a small window with the seal from the app icon, the name, the version and the copyright. The version is one number; the build number is not shown anywhere.
-- The whole window has the background color of the app icon in the light and dark mode of the system.
+- The item About SealedSeal in the menu of the app opens a small window with the seal with the metal door, as on the locked screen, the name, the version and the copyright. The version is one number; the build number is not shown anywhere.
+- The whole window has the dark blue color `#102235` behind the seal in the light and dark mode of the system. It is not a color of the app icon, which has only the head of the seal on a turquoise background.
 - It has no buttons. It closes by Escape, Cmd+W, the escape gesture of VoiceOver and a click anywhere outside it, also into another app.
 - It shows nothing from the vault, so it opens also while the vault is locked, has no cover and is not restored after a restart.
 
