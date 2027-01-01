@@ -6,6 +6,9 @@ TEST_PACKAGES ?= $(patsubst %/Package.swift,%,$(sort $(wildcard Packages/*/Packa
 # Folders with Swift code that exist (Apps and Spikes come later).
 SWIFT_DIRS := $(wildcard Apps Packages Spikes)
 JOBS ?= 4
+# Tests of SealedSealUI that run at once. Nearly all of them need the main actor: without a limit they all start together
+# and wait for it, and the time limit of a test counts that waiting. It does not count the waiting for a turn.
+UI_TEST_WIDTH ?= 2
 CONFIGURATION ?= Debug
 PROJECT := SealedSeal.xcodeproj
 
@@ -14,7 +17,8 @@ PROJECT := SealedSeal.xcodeproj
 # The build system is given because the default one of Xcode 26 does not compile asset catalogs, so pictures are missing.
 test:
 	@set -e; for p in $(TEST_PACKAGES); do \
-		echo "== $$p"; scripts/safetest.sh swift test --build-system swiftbuild --package-path $$p -j $(JOBS); \
+		case $$p in *SealedSealUI|*SealedSealUI/) width=$(UI_TEST_WIDTH);; *) width=;; esac; \
+		echo "== $$p"; SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH=$$width scripts/safetest.sh swift test --build-system swiftbuild --package-path $$p -j $(JOBS); \
 	done
 
 lint:
