@@ -75,6 +75,7 @@ public final class AppModel {
     @ObservationIgnored var makePlaybackSession: @MainActor () -> (any PlaybackSession)? = PlaybackSessions.system
     private let gate: VaultGate
     private let clipboard: RecoveryKeyClipboard
+    @ObservationIgnored private let defaults: UserDefaults
 
     /// Create it before the first window, so that no change of the sharing is missed.
     public convenience init(service: any VaultService, sharingSource: any SharingSource) {
@@ -83,9 +84,10 @@ public final class AppModel {
 
     init(
         service: any VaultService, sharingSource: any SharingSource, clipboard: RecoveryKeyClipboard,
-        copies: ReadableCopies = .standard
+        copies: ReadableCopies = .standard, defaults: UserDefaults = .standard
     ) {
         self.service = service
+        self.defaults = defaults
         self.clipboard = clipboard
         let sharing = SharingGuard(source: sharingSource)
         self.sharing = sharing
@@ -281,7 +283,7 @@ public final class AppModel {
         // Confirming the recovery key may come long after the vault was opened.
         guard !sharing.refresh(), gate.isOpen else { return showLocked() }
         let browser = VaultBrowser(
-            service: service, onOpenFile: { [weak self] in self?.openViewer(for: $0) },
+            service: service, defaults: defaults, onOpenFile: { [weak self] in self?.openViewer(for: $0) },
             // The Lock button.
             onLocked: { [weak self] in self?.beginLocking(isByHand: true) })
         browser.isCovered = isCovered
@@ -332,7 +334,8 @@ public final class AppModel {
         viewer?.close()
         viewer = ViewerModel(
             service: service, entry: entry, folderItems: browser.items,
-            folderName: browser.currentFolder?.entry.name,
+            folderName: browser.isShowingResults
+                ? String(localized: .mainWindow("Search Results")) : browser.currentFolder?.entry.name,
             onClose: { [weak self] in
                 // The view of an older viewer may disappear after a new one is open, which is not closed.
                 if case .closed = self?.viewer?.content { self?.viewer = nil }

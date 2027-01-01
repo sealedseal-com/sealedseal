@@ -45,7 +45,12 @@ public final class VaultBrowser {
     public private(set) var location = VaultLocation.folder(nil)
     /// The whole folder tree in the order it is shown, each folder followed by its subfolders.
     public private(set) var folders: [FolderNode] = []
+    /// The content of `location`, or the results of a search instead of it, in the order it is shown.
     public private(set) var items: [CatalogEntry] = []
+    private(set) var order: ItemOrder
+    var search = VaultSearch()
+    /// The list scrolls there and sets it to `nil`.
+    var scrollRequest: ScrollRequest?
     public internal(set) var usage: StorageUsage?
     /// Whether the vault synchronizes. Until then nothing in the window speaks of iCloud.
     public private(set) var isSynchronized = false
@@ -94,6 +99,17 @@ public final class VaultBrowser {
     @ObservationIgnored private let onLocked: () -> Void
     @ObservationIgnored private var anchor: FileID?
     @ObservationIgnored private var loadNumber = 0
+    @ObservationIgnored private let defaults: UserDefaults
+    /// A folder sorted by name, which is what `order` needs, and the trash as the vault gives it.
+    @ObservationIgnored private var loadedItems: [CatalogEntry] = [] { didSet { arrangeItems() } }
+    /// Everything outside of the trash, for the search.
+    @ObservationIgnored private(set) var tree: [PlacedEntry] = []
+    @ObservationIgnored var indexing: Task<Void, Never>?
+    /// The `revision` whose index is being made.
+    @ObservationIgnored var indexedRevision: Int?
+    /// The items that are really on the screen, unlike `shownRows`. Not observed: scrolling must not draw the whole list
+    /// again.
+    @ObservationIgnored var visibleItems: Set<FileID> = []
     /// The question for `usage` that runs now. There is never more than one, because each goes through all files.
     @ObservationIgnored var usageQuery: Task<Void, any Error>?
     /// Something has changed since the last question for `usage` began.
@@ -142,13 +158,14 @@ public final class VaultBrowser {
     @ObservationIgnored let filesInUse = DispatchGroup()
 
     /// - Parameters:
+    ///   - defaults: Keeps the order of the items.
     ///   - trashOriginal: Moves an imported original to the Trash of the Mac.
     ///   - onOpenFile: The one entry point for viewers. It gets a file, never a folder.
     ///     Without it, opening files is not offered.
     ///   - onLocked: Called once, after the Lock button or when the vault turns out to be locked. The browser is
     ///     already empty; the receiver locks the vault itself.
     public init(
-        service: any VaultService,
+        service: any VaultService, defaults: UserDefaults = .standard,
         trashOriginal: @escaping @Sendable (URL) throws -> Void = {
             try FileManager.default.trashItem(at: $0, resultingItemURL: nil)
         },
@@ -156,6 +173,8 @@ public final class VaultBrowser {
         onLocked: @escaping () -> Void
     ) {
         self.service = service
+        self.defaults = defaults
+        order = ItemOrder(from: defaults)
         thumbnails = Thumbnails { try await service.thumbnail(of: $0) }
         self.trashOriginal = trashOriginal
         self.onOpenFile = onOpenFile
@@ -199,10 +218,13 @@ public final class VaultBrowser {
         items.first { $0.id == id } ?? folder(id)?.entry
     }
 
+    /// Ends the search.
     public func go(to location: VaultLocation) async {
+        endSearch()
         if location != self.location {
             self.location = location
-            items = []
+            loadedItems = []
+            scrollRequest = nil
             isLoaded = false
             loadFailed = false
             endSelecting()
@@ -226,28 +248,32 @@ public final class VaultBrowser {
         loadNumber += 1
         let number = loadNumber
         do {
-            let newFolders = try await loadFolders()
+            let (newFolders, newTree) = try await loadFolders()
             let newLocation = remainingLocation(in: newFolders)
             let newItems =
                 switch newLocation {
-                case .folder(let id): try await service.children(of: id)
+                case .folder(let id): await ItemOrder.byName(try await service.children(of: id))
                 case .trash: try await service.trash()
                 }
             let newIsSynchronized = try await service.isSynchronized()
             guard number == loadNumber else { return }
             try await loadUsage()
+            let newIndex = search.isActive ? await NameIndex.make(of: newTree) : nil
             // A newer load, or a lock, has replaced this one.
             guard number == loadNumber else { return }
             folders = newFolders
+            tree = newTree
             // The open folder is gone.
-            if newLocation != location { endSelecting() }
+            if newLocation != location, !isShowingResults { endSelecting() }
             location = newLocation
-            items = newItems
+            loadedItems = newItems
+            search.index = newIndex
             isSynchronized = newIsSynchronized
             isLoaded = true
             loadFailed = false
             revision += 1
-            let ids = Set(newItems.map(\.id))
+            updateResults()
+            let ids = Set(items.map(\.id))
             let shown = ids.union(newFolders.map(\.id))
             statuses = statuses.filter { shown.contains($0.key) }
             currentStatuses = []
@@ -265,11 +291,14 @@ public final class VaultBrowser {
         let depth: Int
     }
 
-    private func loadFolders() async throws -> [FolderNode] {
+    /// All folders and everything in them.
+    private func loadFolders() async throws -> ([FolderNode], [PlacedEntry]) {
         var result: [FolderNode] = []
         var seen: Set<FileID> = []
         // A stack instead of recursion: folders may be nested to any depth.
-        var pending = try await service.children(of: nil).filter { $0.kind == .folder }.reversed()
+        let top = try await service.children(of: nil)
+        var tree = top.map { PlacedEntry(entry: $0, parent: nil) }
+        var pending = top.filter { $0.kind == .folder }.reversed()
             .map { PendingFolder(entry: $0, parent: nil, depth: 0) }
         while let next = pending.popLast() {
             let id = next.entry.id
@@ -280,10 +309,11 @@ public final class VaultBrowser {
             }
             result.append(
                 FolderNode(entry: next.entry, parent: next.parent, depth: next.depth, itemCount: children.count))
+            tree += children.map { PlacedEntry(entry: $0, parent: id) }
             pending += children.filter { $0.kind == .folder }.reversed()
                 .map { PendingFolder(entry: $0, parent: id, depth: next.depth + 1) }
         }
-        return result
+        return (result, tree)
     }
 
     private func remainingLocation(in newFolders: [FolderNode]) -> VaultLocation {
@@ -291,6 +321,21 @@ public final class VaultBrowser {
         let remaining = Set(newFolders.map(\.id))
         while let id = candidate, !remaining.contains(id) { candidate = folder(id)?.parent }
         return .folder(candidate)
+    }
+
+    // MARK: Order
+
+    /// Choosing the same criterion again turns the direction. The selection stays.
+    func sort(by criterion: ItemOrder.Criterion) {
+        guard !isLocked, location != .trash else { return }
+        order = order.choosing(criterion)
+        order.store(in: defaults)
+        arrangeItems()
+    }
+
+    /// Call it when the results of the search have changed.
+    func arrangeItems() {
+        items = location == .trash ? loadedItems : order.sorted(search.results ?? loadedItems)
     }
 
     // MARK: Selection
@@ -335,7 +380,7 @@ public final class VaultBrowser {
         anchor = nil
     }
 
-    private func keepSelection(of ids: Set<FileID>) {
+    func keepSelection(of ids: Set<FileID>) {
         selection.formIntersection(ids)
         if let id = cursor, !ids.contains(id) { cursor = nil }
         if let id = anchor, !ids.contains(id) { anchor = nil }
@@ -379,7 +424,13 @@ public final class VaultBrowser {
         problem = nil
         notImportedCount = 0
         folders = []
-        items = []
+        indexing?.cancel()
+        // First, because the items are made from it.
+        search = VaultSearch()
+        loadedItems = []
+        tree = []
+        visibleItems = []
+        scrollRequest = nil
         usage = nil
         isSynchronized = false
         statuses = [:]

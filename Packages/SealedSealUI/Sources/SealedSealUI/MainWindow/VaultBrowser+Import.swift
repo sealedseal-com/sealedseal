@@ -101,7 +101,7 @@ struct ImportJob {
 
 extension VaultBrowser {
     /// Files can be added to a folder, not to the trash.
-    public var canImport: Bool { location != .trash && !isLocked }
+    public var canImport: Bool { showsFolder && !isLocked }
 
     /// Imports files one after another. When an import is already running, they are added to it.
     public func importFiles(_ sources: [URL], into parent: FileID?) async {

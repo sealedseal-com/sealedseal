@@ -145,10 +145,20 @@ The vault is a tree of folders holding files; photos, videos, PDF and TXT open i
 - Folders as in a file system, nested to any depth.
 - A folder is shown as a list or as a grid of thumbnails.
 - The list is compact and has no lines, neither between the rows nor under the headings of the columns on the Mac. On iPhone and iPad the size and the status are close under the name, and a row is at least 44 points high. The icon of a folder or of a file without a thumbnail fills the same square as a thumbnail (36 points on iPhone and iPad, 28 on the Mac), so all names start at the same edge. In a narrow window the way back, the title, the pictures and the status bar start at one left edge, 16 points from the window, and the background of a selected row reaches a little beyond its content. The same holds in the trash and while selecting.
+- **Order:** the items of a folder are sorted by name, date, size or type, ascending or descending. The date is the original date of the file, or the date it was added when there is none. Folders are always before files: with size and type they go by name, with date by the date they were created. Equal items go by name and then by their identifiers, in both directions; a file without a known size is last. Names compare as in the Finder, in the language of the app. The choice is in Sort By in the menu of the header, and choosing the same again turns the direction; a new choice of the date starts with the newest and of the size with the largest. In the list on the Mac a click on the heading of the name, type or size does the same. There is one choice for the whole vault on each device. It is an ordinary setting without names or identifiers and is not synchronized; the default is the name, ascending. Selecting, dragging and paging in the viewer follow the order shown. When the content changes, for example by a sync, the selection and the place in the list stay. The trash has its own order, the last deleted first.
 - Actions on an item: open, choose the mode of its content or remove it from the device, rename, move, export, delete.
 - iPhone and iPad: Select in the menu of the header or of an item starts selecting several items, in the list and in the grid. Taps then select and deselect. The header shows the number, Select All, Done and a menu with the actions for all selected items: share, move, choose the mode or remove from the device, delete; in the trash restore and delete permanently. An action that is not possible for all of them is disabled. Done, another folder and a lock end the selecting; an action does not.
 - Status on every item: on device, on device in part with a percentage of the size, in iCloud only, waiting for upload, waiting for Wi-Fi, transfer in progress with a percentage, uploading from another device with the percentage iCloud already has. The percentage of a folder is over the size of all files in it, so a finished file does not take it back. Icons tell always offline and always online apart in every state.
 - Vault trash: deleted items are removed permanently after 30 days. On a device that is loading the vault from iCloud for the first time, folders cannot be deleted permanently until everything has arrived.
+
+### Search
+
+- Finds files and folders in the whole vault by a part of the name, while the user types. Upper and lower case and accents do not matter. Several words must all be in the name, in any order. The Trash is not searched, and there is no search in it.
+- A result looks as in the list or the grid and also says which folder it is in. All actions work as there. The results are in the order chosen for the folders, with folders before files, and it can be changed also there.
+- Opening a file opens the viewer, and paging through photos goes through the results. Opening a folder goes there and ends the search. Show in Folder in the menu goes to the folder of the item and selects it. Nothing can be imported or created while the results are shown, because no folder is open.
+- iPhone and iPad: a button in the header opens the field; with very large text it is in the menu of the header. Cancel returns to the same folder and place. Mac: a field in the header and Command-F; Escape ends the search. In an open document Command-F searches in the document.
+- VoiceOver says the number of results after the user stops typing.
+- The search runs only in memory over the unlocked catalog. The text and the results are never stored, logged or given to the system, and there is no history. The field has correction, prediction and spell checking turned off, and nothing can be copied from it. A lock wipes the text and the results at once.
 
 ### Viewers
 
@@ -317,6 +327,11 @@ A modern, minimalist interface with the emphasis on Mac, where there is room for
 - The whole window has the background color of the app icon in the light and dark mode of the system.
 - It has no buttons. It closes by Escape, Cmd+W, the escape gesture of VoiceOver and a click anywhere outside it, also into another app.
 - It shows nothing from the vault, so it opens also while the vault is locked, has no cover and is not restored after a restart.
+
+### About section on iPhone and iPad
+
+- The last section of the settings shows the version, one number without the build number, and a link to https://sealedseal.com.
+- The link opens in the browser. The address has no parameters and says nothing about the device, the version or the vault; the app itself makes no request. Opening it leaves the app, so the usual rules of locking apply.
 
 The screens for iPhone (file list), the sharing warning, vault setup and settings have not been designed yet.
 

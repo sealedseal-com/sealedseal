@@ -30,6 +30,9 @@ struct ItemMenu: View {
                 if model.canOpen(entry) {
                     Button(.mainWindow("Open")) { Task { await model.open(entry.id) } }
                 }
+                if model.isShowingResults {
+                    Button(.mainWindow("Show in Folder")) { Task { await model.showInFolder(entry.id) } }
+                }
                 Button(.mainWindow("Rename…")) { onPrompt(.rename(entry)) }
                 if entry.kind != .folder, !isTouch {
                     Button(.mainWindow("Export…")) { onPrompt(.export(entry)) }.disabled(model.isExporting)

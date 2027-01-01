@@ -8,31 +8,35 @@ struct HeaderView: View {
     let onImport: (ImportChoice) -> Void
     @Environment(\.isTouch) private var isTouch
     @State private var anchor = ShareAnchor()
+    @State private var width = CGFloat.infinity
+
+    /// The names of the switch would leave too little for the title and the search.
+    private var isTight: Bool { width < (isTouch ? 680 : 800) }
 
     var body: some View {
         HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                let path = model.currentPath
-                if !path.isEmpty {
-                    Text(verbatim: path.map(\.entry.name).joined(separator: " / "))
-                        .font(Theme.Fonts.caption)
-                        .foregroundStyle(Theme.Colors.textSecondary)
-                        .truncationMode(.head)
+            if isTouch, model.search.isOpen {
+                VaultSearchField(model: model).frame(maxWidth: .infinity, minHeight: 50)
+                CancelSearchButton(model: model).fixedSize()
+            } else {
+                title
+                if isTouch {
+                    if model.canSearch { SearchButton(model: model) }
+                } else if model.canSearch {
+                    VaultSearchField(model: model).frame(minWidth: 110, maxWidth: 220)
                 }
-                model.title.font(Theme.Fonts.title).tracking(-0.22).accessibilityAddTraits(.isHeader)
             }
-            .lineLimit(1)
-            .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
-
             let selected = model.selectedItems
-            if isTouch || !selected.isEmpty {
+            if isTouch || !selected.isEmpty || model.location != .trash {
                 Menu {
                     if isTouch { StartSelectingButton(model: model) }
                     if !selected.isEmpty {
                         ItemMenu(
                             model: model, entries: selected, isInTrash: model.location == .trash, onPrompt: onPrompt,
                             anchor: anchor)
+                        if model.location != .trash { Divider() }
                     }
+                    SortMenu(model: model)
                 } label: {
                     HeaderIcon(name: "ellipsis")
                 }
@@ -54,10 +58,11 @@ struct HeaderView: View {
                 .keyboardShortcut("n", modifiers: [.command, .shift])
                 .accessibilityLabel(Text(.mainWindow("New Folder")))
                 .help(Text(.mainWindow("New Folder")))
+                .disabled(!model.showsFolder)
             }
             HStack(spacing: 0) {
-                switchPart(.list, title: .mainWindow("List"))
-                switchPart(.grid, title: .mainWindow("Grid"))
+                switchPart(.list, title: .mainWindow("List"), icon: "list.bullet")
+                switchPart(.grid, title: .mainWindow("Grid"), icon: "square.grid.2x2")
             }
             .padding(3)
             .background(Theme.Colors.control, in: RoundedRectangle(cornerRadius: Theme.Metrics.controlRadius))
@@ -74,6 +79,7 @@ struct HeaderView: View {
                     .menuIndicator(.hidden)
                     .buttonStyle(.themePrimary)
                     .fixedSize()
+                    .disabled(!model.showsFolder)
                 } else {
                     Button {
                         onImport(.files)
@@ -82,11 +88,29 @@ struct HeaderView: View {
                     }
                     .buttonStyle(.themePrimary)
                     .keyboardShortcut("i")
+                    .disabled(!model.showsFolder)
                 }
             }
         }
         .padding(.horizontal, 28)
         .padding(.vertical, 16)
+        .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
+    }
+
+    private var title: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            let path = model.isShowingResults ? [] : model.currentPath
+            if !path.isEmpty {
+                Text(verbatim: path.map(\.entry.name).joined(separator: " / "))
+                    .font(Theme.Fonts.caption)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .truncationMode(.head)
+            }
+            (model.resultsTitle.map { Text($0) } ?? model.title)
+                .font(Theme.Fonts.title).tracking(-0.22).accessibilityAddTraits(.isHeader)
+        }
+        .lineLimit(1)
+        .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
     }
 
     private var importLabel: some View {
@@ -97,20 +121,26 @@ struct HeaderView: View {
         }
     }
 
-    private func switchPart(_ part: MainWindowView.ItemLayout, title: LocalizedStringResource) -> some View {
+    private func switchPart(
+        _ part: MainWindowView.ItemLayout, title: LocalizedStringResource, icon: String
+    ) -> some View {
         let isSelected = layout == part
         let shape = RoundedRectangle(cornerRadius: Theme.Metrics.smallRadius)
         return Button {
             layout = part
         } label: {
-            Text(title)
-                .foregroundStyle(isSelected ? Theme.Colors.textPrimary : Theme.Colors.textSecondary)
-                .padding(.horizontal, 14)
-                .frame(minHeight: Theme.Metrics.controlHeight)
-                .background(isSelected ? Theme.Colors.controlBorder : .clear, in: shape)
-                .contentShape(shape)
+            Group {
+                if isTight { HeaderIcon(name: icon) } else { Text(title).fixedSize() }
+            }
+            .foregroundStyle(isSelected ? Theme.Colors.textPrimary : Theme.Colors.textSecondary)
+            .padding(.horizontal, 14)
+            .frame(minHeight: Theme.Metrics.controlHeight)
+            .background(isSelected ? Theme.Colors.controlBorder : .clear, in: shape)
+            .contentShape(shape)
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(Text(title))
+        .help(Text(title))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

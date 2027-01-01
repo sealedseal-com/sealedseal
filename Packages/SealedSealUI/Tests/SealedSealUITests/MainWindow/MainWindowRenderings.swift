@@ -51,6 +51,16 @@ struct MainWindowRenderings {
                 pictured.allSatisfy { browser.thumbnails.cached($0, layout == .list ? .row : .tile) != nil }
             }
         }
+        for (name, text) in [("found", "ov"), ("nothing", "made up")] {
+            browser.search(for: text)
+            await browser.indexing?.value
+            for (name, layout) in [("\(name)-list", MainWindowView.ItemLayout.list), ("\(name)-grid", .grid)] {
+                try await OffscreenRenderer.render(
+                    MainWindowView(model: browser, layout: .constant(layout)), named: "main-10-\(name)",
+                    size: CGSize(width: 860, height: 720))
+            }
+        }
+        browser.endSearch()
         browser.importProgress = ImportProgress(
             fileName: "vypis-z-uctu.pdf", finishedFiles: 1, totalFiles: 3, fraction: 0.5)
         let grid = MainWindowView(model: browser, layout: .constant(.grid))
