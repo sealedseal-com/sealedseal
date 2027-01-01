@@ -91,16 +91,6 @@
         }
       }
     },
-    "Only files can be saved, not links, text or folders." : {
-      "localizations" : {
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Uložit lze jen soubory, ne odkazy, text nebo složky."
-          }
-        }
-      }
-    },
     "Open SealedSeal and unlock the vault first. Then share the files again." : {
       "localizations" : {
         "cs" : {
@@ -237,6 +227,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "V zařízení není dost volného místa."
+          }
+        }
+      }
+    },
+    "This app did not share the files themselves. In SealedSeal choose Import and pick the files or the folder there." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tato aplikace nesdílela samotné soubory. V SealedSealu zvolte Vložit a soubory nebo složku vyberte tam."
           }
         }
       }

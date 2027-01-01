@@ -113,7 +113,9 @@ public final class VaultBrowser {
     }
     @ObservationIgnored var shownItemsReport: Task<Void, Never>?
     @ObservationIgnored var importQueue: [ImportJob] = []
-    @ObservationIgnored var currentImport: Task<CatalogEntry, any Error>?
+    @ObservationIgnored var cancelCurrentImport: (() -> Void)?
+    /// Tests replace it.
+    @ObservationIgnored var listFolder: OutsideFolder.List = OutsideFolder.list
     /// The user has cancelled the current file, so it is not reported.
     @ObservationIgnored var isCurrentFileCancelled = false
     /// The vault was locked or the app ran out of time in the background, so the rest of the running import is only

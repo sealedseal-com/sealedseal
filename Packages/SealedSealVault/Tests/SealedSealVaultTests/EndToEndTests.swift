@@ -45,6 +45,35 @@ import Testing
         #expect(contents.values.reduce(0) { $0 + $1.count } > 13 << 20)
     }
 
+    @MainActor @Test func importedFolderKeepsStructureAndContent() async throws {
+        let sizes = [("Smlouva.pdf", 70_001), ("Deti/Prvni-kroky.mov", 9 << 20), ("Deti/Leto/Poznamka.txt", 0)]
+        let root = place.directory.appending(path: "Sources/Rodinny-archiv", directoryHint: .isDirectory)
+        for folder in ["Deti/Leto", "Prazdna"] {
+            try FileManager.default.createDirectory(
+                at: root.appending(path: folder), withIntermediateDirectories: true)
+        }
+        var contents: [String: Data] = [:]
+        for (path, size) in sizes {
+            contents[path] = try makeSource("Rodinny-archiv/\(path)", length: size).content
+        }
+        let service = StoredVaultService(root: place.root)
+        _ = try await service.createVault(password: password)
+        let browser = VaultBrowser(service: service, onLocked: {})
+        await browser.importFolders([root], into: nil)
+
+        #expect(browser.importOutcome?.originals.count == 3 && browser.importOutcome?.failures.isEmpty == true)
+        for (path, content) in contents {
+            var entry: CatalogEntry?
+            for name in ["Rodinny-archiv"] + path.split(separator: "/").map(String.init) {
+                entry = try #require(try await service.children(of: entry?.id).first { $0.name == name })
+            }
+            #expect(try await readAll(try #require(entry).id, from: service) == content, "\(path)")
+        }
+        let top = try #require(try await service.children(of: nil).first)
+        #expect(try await service.children(of: top.id).map(\.name) == ["Deti", "Prazdna", "Smlouva.pdf"])
+        await service.lock()
+    }
+
     @Test func wholeLifeOfVault() async throws {
         // One file of each type; the video has four chunks, the text is empty.
         let sizes = [

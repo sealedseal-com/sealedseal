@@ -579,12 +579,32 @@
         }
       }
     },
+    "Files…" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soubory…"
+          }
+        }
+      }
+    },
     "Folder" : {
       "localizations" : {
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Složka"
+          }
+        }
+      }
+    },
+    "Folder…" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Složku…"
           }
         }
       }

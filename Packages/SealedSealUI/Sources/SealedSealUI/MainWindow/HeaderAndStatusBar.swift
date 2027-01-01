@@ -5,7 +5,7 @@ struct HeaderView: View {
     let model: VaultBrowser
     @Binding var layout: MainWindowView.ItemLayout
     let onPrompt: (Prompt) -> Void
-    let onImport: () -> Void
+    let onImport: (ImportChoice) -> Void
     @Environment(\.isTouch) private var isTouch
     @State private var anchor = ShareAnchor()
 
@@ -63,20 +63,38 @@ struct HeaderView: View {
             .background(Theme.Colors.control, in: RoundedRectangle(cornerRadius: Theme.Metrics.controlRadius))
             .accessibilityElement(children: .contain)
             .accessibilityLabel(Text(.mainWindow("View")))
-            if model.location != .trash, !isTouch {
-                Button(action: onImport) {
-                    Label {
-                        Text(.mainWindow("Import"))
-                    } icon: {
-                        Image(systemName: "plus")
+            if model.location != .trash {
+                if isTouch {
+                    Menu {
+                        ImportButtons(onImport: onImport)
+                    } label: {
+                        importLabel
                     }
+                    .menuStyle(.button)
+                    .menuIndicator(.hidden)
+                    .buttonStyle(.themePrimary)
+                    .fixedSize()
+                } else {
+                    Button {
+                        onImport(.files)
+                    } label: {
+                        importLabel
+                    }
+                    .buttonStyle(.themePrimary)
+                    .keyboardShortcut("i")
                 }
-                .buttonStyle(.themePrimary)
-                .keyboardShortcut("i")
             }
         }
         .padding(.horizontal, 28)
         .padding(.vertical, 16)
+    }
+
+    private var importLabel: some View {
+        Label {
+            Text(.mainWindow("Import"))
+        } icon: {
+            Image(systemName: "plus")
+        }
     }
 
     private func switchPart(_ part: MainWindowView.ItemLayout, title: LocalizedStringResource) -> some View {
@@ -94,6 +112,20 @@ struct HeaderView: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+/// What the user is going to pick. On iPhone and iPad the system offers either files or folders, not both.
+enum ImportChoice {
+    case files, folder
+}
+
+struct ImportButtons: View {
+    let onImport: (ImportChoice) -> Void
+
+    var body: some View {
+        Button(.mainWindow("Files…"), systemImage: "doc") { onImport(.files) }
+        Button(.mainWindow("Folder…"), systemImage: "folder") { onImport(.folder) }
     }
 }
 

@@ -101,6 +101,8 @@ An error, a cancellation or closing the vault before the commit adds nothing.
 
 A file in a folder of a cloud service (OneDrive, iCloud Drive, Dropbox and others) may be only in the cloud. The app itself writes no readable copy of it. The download is made by the service, into its own folder and as if the user opened the file, so the readable file then stays there until the user or the service removes it. On the Mac the import shows how far the download is if the service publishes it to other programs.
 
+A folder chosen on iPhone or iPad is read by one coordinated read for each of its folders, for which the service can first download the list of what is inside. Each file is then imported as above, one after another. Whether a service downloads also the files already for the read of their folder is up to the service and the system.
+
 The original date (`originalDate` of the entry) is the first available of:
 
 1. The date in the file. Photo: EXIF `DateTimeOriginal` with `OffsetTimeOriginal`. Video: the creation date in its metadata. PDF: its creation date. A photo or PDF without an offset is taken to be in the current time zone of the device.
