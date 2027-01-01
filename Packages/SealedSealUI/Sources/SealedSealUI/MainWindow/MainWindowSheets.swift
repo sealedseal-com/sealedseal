@@ -155,6 +155,8 @@ struct MoveSheet: View {
         let folder: FileID?
     }
 
+    private static let iconSide: CGFloat = 20
+
     let folders: [FolderNode]
     /// Gets `nil` when the user cancels.
     let onFinish: (Target?) -> Void
@@ -165,9 +167,16 @@ struct MoveSheet: View {
             Text(.mainWindow("Move to")).font(Theme.Fonts.title)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 4) {
-                    row(Text(.mainWindow("Vault")), icon: "tray", depth: 0) { onFinish(Target(folder: nil)) }
+                    row(Text(.mainWindow("Vault")), depth: 0) {
+                        Image(systemName: "tray").foregroundStyle(Theme.Colors.textSecondary)
+                            .accessibilityHidden(true)
+                    } action: {
+                        onFinish(Target(folder: nil))
+                    }
                     ForEach(folders) { folder in
-                        row(Text(verbatim: folder.entry.name), icon: "folder", depth: folder.depth + 1) {
+                        row(Text(verbatim: folder.entry.name), depth: folder.depth + 1) {
+                            ItemIconView(icon: .folder, side: Self.iconSide)
+                        } action: {
                             onFinish(Target(folder: folder.id))
                         }
                     }
@@ -182,11 +191,13 @@ struct MoveSheet: View {
         .sheetStyle(width: 400)
     }
 
-    private func row(_ name: Text, icon: String, depth: Int, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private func row(
+        _ name: Text, depth: Int, @ViewBuilder icon: () -> some View, action: @escaping () -> Void
+    ) -> some View {
+        let icon = icon()
+        return Button(action: action) {
             HStack(spacing: 8) {
-                Image(systemName: icon).foregroundStyle(Theme.Colors.textSecondary).frame(width: 16)
-                    .accessibilityHidden(true)
+                icon.frame(width: Self.iconSide)
                 name.lineLimit(1)
             }
             .padding(.leading, 8 + CGFloat(min(depth, 7)) * 20)

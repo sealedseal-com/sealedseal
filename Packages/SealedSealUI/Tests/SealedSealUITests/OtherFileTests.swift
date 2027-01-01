@@ -54,13 +54,7 @@ import UniformTypeIdentifiers
         #expect(FileSort(forFilename: name) == sort)
         let entry = CatalogEntry(
             id: FileID(), parentID: nil, name: name, kind: .other, layout: nil, createdAt: Date(), modifiedAt: Date())
-        #expect(entry.icon == sort.icon && entry.typeTitle.key == sort.title.key)
-    }
-
-    @Test func everyIconExists() {
-        for sort in FileSort.allCases {
-            #expect(NSImage(systemSymbolName: sort.icon, accessibilityDescription: nil) != nil, "\(sort)")
-        }
+        #expect(ItemIcon(entry) == ItemIcon(sort) && entry.typeTitle.key == sort.title.key)
     }
 
     /// The system then lets the user choose any of them.
