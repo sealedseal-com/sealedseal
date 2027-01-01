@@ -3,6 +3,9 @@ import SwiftUI
 /// The path, the search, the list/grid switch and Import. On iPad also the actions on the selection; the Mac has them in
 /// `ActionRowView`.
 struct HeaderView: View {
+    /// The empty space on the left and on the right.
+    static let edge: CGFloat = 28
+
     let model: VaultBrowser
     @Binding var layout: MainWindowView.ItemLayout
     let onPrompt: (Prompt) -> Void
@@ -13,14 +16,17 @@ struct HeaderView: View {
 
     /// The names of the switch would leave too little for the title and the search.
     private var isTight: Bool { width < (isTouch ? 680 : 800) }
+    /// iPad upright and smaller windows: the path is the only way to the folders in between, so it needs some room.
+    private var hasImportIcon: Bool { isTouch && width < 600 }
+    private var hasNewFolderInMenu: Bool { isTouch && width < 500 }
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: hasNewFolderInMenu ? 8 : 12) {
             if isTouch, model.search.isOpen {
                 VaultSearchField(model: model).frame(maxWidth: .infinity, minHeight: 50)
                 CancelSearchButton(model: model).fixedSize()
             } else {
-                title
+                HeaderTitle(model: model)
                 if isTouch {
                     if model.canSearch { SearchButton(model: model) }
                 } else if model.canSearch {
@@ -37,6 +43,10 @@ struct HeaderView: View {
                             anchor: anchor)
                         if model.location != .trash { Divider() }
                     }
+                    if hasNewFolderInMenu, model.location != .trash {
+                        Button(.mainWindow("New Folder"), systemImage: "folder.badge.plus") { onPrompt(.newFolder) }
+                            .disabled(!model.showsFolder)
+                    }
                     SortMenu(model: model)
                 } label: {
                     HeaderIcon(name: "ellipsis")
@@ -47,13 +57,20 @@ struct HeaderView: View {
                 .fixedSize()
                 .shareAnchor(anchor)
                 .accessibilityLabel(Text(.mainWindow("Actions")))
+                .background {
+                    // A command in a closed menu may not get its keys.
+                    if hasNewFolderInMenu, model.location != .trash {
+                        Button("") { onPrompt(.newFolder) }.keyboardShortcut("n", modifiers: [.command, .shift])
+                            .disabled(!model.showsFolder).opacity(0).accessibilityHidden(true)
+                    }
+                }
                 .help(Text(.mainWindow("Actions")))
             }
             if model.location == .trash {
                 if isTouch {
                     EmptyTrashButton(model: model, onPrompt: onPrompt).buttonStyle(.themeSecondary).fixedSize()
                 }
-            } else {
+            } else if !hasNewFolderInMenu {
                 Button {
                     onPrompt(.newFolder)
                 } label: {
@@ -97,36 +114,22 @@ struct HeaderView: View {
                 }
             }
         }
-        .padding(.horizontal, 28)
+        .padding(.horizontal, Self.edge)
         .padding(.vertical, 16)
+        // The width there is, also when the content needs more.
+        .frame(minWidth: 0, maxWidth: .infinity)
         .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
     }
 
-    private var title: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            let path = model.isShowingResults ? [] : model.currentPath
-            if !path.isEmpty {
-                if isTouch {
-                    Text(verbatim: path.map(\.entry.name).joined(separator: " / "))
-                        .font(Theme.Fonts.caption)
-                        .foregroundStyle(Theme.Colors.textSecondary)
-                        .truncationMode(.head)
-                } else {
-                    FolderPathView(model: model, path: path)
-                }
+    @ViewBuilder private var importLabel: some View {
+        if hasImportIcon {
+            HeaderIcon(name: "plus").accessibilityLabel(Text(.mainWindow("Import")))
+        } else {
+            Label {
+                Text(.mainWindow("Import"))
+            } icon: {
+                Image(systemName: "plus")
             }
-            (model.resultsTitle.map { Text($0) } ?? model.title)
-                .font(Theme.Fonts.title).tracking(-0.22).accessibilityAddTraits(.isHeader)
-        }
-        .lineLimit(1)
-        .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
-    }
-
-    private var importLabel: some View {
-        Label {
-            Text(.mainWindow("Import"))
-        } icon: {
-            Image(systemName: "plus")
         }
     }
 

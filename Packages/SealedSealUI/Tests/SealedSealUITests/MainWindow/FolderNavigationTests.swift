@@ -7,7 +7,8 @@ import Testing
 
 @testable import SealedSealUI
 
-/// The sidebar with the top-level folders and the path in the header of the Mac, never in a shown window.
+/// The sidebar with the top-level folders and the path in the header of a wide window on the Mac and on iPad, never in
+/// a shown window.
 @MainActor @Suite(.serialized, .timeLimit(.minutes(1))) final class FolderNavigationTests {
     private struct Fixture {
         let service: InMemoryVaultService
@@ -56,19 +57,18 @@ import Testing
 
     @Test func sidebarHasOnlyTopLevelFolders() async throws {
         let browser = try await makeFixture().browser
-        #expect(browser.sidebarFolders(isTouch: false).map(\.entry.name) == ["Documents", "Photos"])
-        #expect(browser.sidebarFolders(isTouch: true) == browser.folders && browser.folders.count == 4)
+        #expect(browser.sidebarFolders.map(\.entry.name) == ["Documents", "Photos"])
+        #expect(browser.folders.count == 4)
     }
 
     @Test func topLevelFolderOfOpenOneIsHighlighted() async throws {
         let fixture = try await makeFixture()
         let (browser, chain) = (fixture.browser, fixture.chain)
-        func highlighted() -> FileID? { browser.highlightedFolder(isTouch: false) }
+        func highlighted() -> FileID? { browser.highlightedFolder }
         #expect(highlighted() == nil)
         for id in chain {
             await browser.go(to: .folder(id))
             #expect(highlighted() == chain[0])
-            #expect(browser.highlightedFolder(isTouch: true) == id)
         }
         browser.search(for: "photos")
         await browser.indexing?.value
@@ -85,25 +85,28 @@ import Testing
         await browser.go(to: .folder(documents))
         await browser.move([documents], into: fixture.photos)
         #expect(browser.location == .folder(documents))
-        #expect(browser.sidebarFolders(isTouch: false).map(\.id) == [fixture.photos])
-        #expect(browser.highlightedFolder(isTouch: false) == fixture.photos)
+        #expect(browser.sidebarFolders.map(\.id) == [fixture.photos])
+        #expect(browser.highlightedFolder == fixture.photos)
         await browser.move([documents], into: nil)
-        #expect(browser.sidebarFolders(isTouch: false).map(\.id) == [documents, fixture.photos])
-        #expect(browser.highlightedFolder(isTouch: false) == documents)
+        #expect(browser.sidebarFolders.map(\.id) == [documents, fixture.photos])
+        #expect(browser.highlightedFolder == documents)
     }
 
-    @Test func voiceOverTellsOpenFolderFromOneAroundIt() async throws {
+    @Test(arguments: [false, true]) func voiceOverTellsOpenFolderFromOneAroundIt(isTouch: Bool) async throws {
         let fixture = try await makeFixture()
         let browser = fixture.browser
         for (open, isSelected) in [(fixture.chain[0], true), (fixture.chain[2], false)] {
             await browser.go(to: .folder(open))
             let window = window(
-                with: SidebarView(model: browser, onPrompt: { _ in }, onSettings: nil),
+                with: SidebarView(model: browser, onPrompt: { _ in }, onSettings: nil)
+                    .environment(\.isTouch, isTouch),
                 size: CGSize(width: 232, height: 500))
             defer { window.close() }
             let row = try #require(Self.element("Documents", in: window))
             #expect(row.isSelected == isSelected)
             #expect((row.value as? String ?? "").isEmpty)
+            #expect(try #require(row.frame).height >= (isTouch ? 44 : 32))
+            #expect(Self.element("Photos", in: window) != nil)
             #expect(Self.element("Contracts", in: window) == nil)
         }
     }
@@ -113,9 +116,10 @@ import Testing
     /// What the narrowest window leaves next to the sidebar.
     private static let narrowest = CGSize(width: 860 - Theme.Metrics.sidebarWidth - 1, height: 90)
 
-    private func header(of browser: VaultBrowser, size: CGSize = narrowest) -> NSWindow {
+    private func header(of browser: VaultBrowser, isTouch: Bool, size: CGSize = narrowest) -> NSWindow {
         window(
-            with: HeaderView(model: browser, layout: .constant(.list), onPrompt: { _ in }, onImport: { _ in }),
+            with: HeaderView(model: browser, layout: .constant(.list), onPrompt: { _ in }, onImport: { _ in })
+                .environment(\.isTouch, isTouch),
             size: size)
     }
 
@@ -128,12 +132,12 @@ import Testing
         return window
     }
 
-    @Test func everyFolderOfShortPathOpens() async throws {
+    @Test(arguments: [false, true]) func everyFolderOfShortPathOpens(isTouch: Bool) async throws {
         let fixture = try await makeFixture()
         let browser = fixture.browser
         for (index, name) in Self.short.dropLast().enumerated() {
             await browser.go(to: .folder(fixture.chain[2]))
-            let window = header(of: browser, size: CGSize(width: 1000, height: 90))
+            let window = header(of: browser, isTouch: isTouch, size: CGSize(width: 1000, height: 90))
             defer { window.close() }
             #expect(Self.element("Folders Above", in: window) == nil)
             #expect(try #require(Self.element(name, in: window)).press())
@@ -141,17 +145,17 @@ import Testing
         }
     }
 
-    @Test func longPathKeepsParentInNarrowestWindow() async throws {
+    @Test(arguments: [false, true]) func longPathKeepsParentInNarrowestWindow(isTouch: Bool) async throws {
         for names in [Self.long, ["Documents", String(repeating: "Very long name, ", count: 12) + "end", "Open"]] {
             let fixture = try await makeFixture(names)
             let browser = fixture.browser
             await browser.go(to: .folder(try #require(fixture.chain.last)))
-            let window = header(of: browser)
+            let window = header(of: browser, isTouch: isTouch)
             defer { window.close() }
             let parent = try #require(Self.element(names[names.count - 2], in: window))
             let menu = try #require(Self.element("Folders Above", in: window))
             let (menuFrame, parentFrame) = (try #require(menu.frame), try #require(parent.frame))
-            #expect(menuFrame.maxX <= parentFrame.minX + 6)
+            #expect(menuFrame.maxX <= parentFrame.minX)
             #expect(parentFrame.width > 30)
             #expect(Self.element("Documents", in: window) == nil)
             #expect(parent.press())
@@ -159,31 +163,109 @@ import Testing
         }
     }
 
-    @Test func foldersOfPathTakeDrops() async throws {
+    /// On iPad at the edges of the targets, which are higher than the text. The drag is the one of the Mac also there: a
+    /// pasteboard cannot stand for a drag on iPad, because macOS 26 gives no data of our type from it. What iPad drags is
+    /// in `ItemsDragTests`.
+    @Test(arguments: [false, true]) func foldersOfPathTakeDrops(isTouch: Bool) async throws {
         for (names, size) in [(Self.short, CGSize(width: 1000, height: 90)), (Self.long, Self.narrowest)] {
             let fixture = try await makeFixture(names)
             let browser = fixture.browser
             let open = try #require(fixture.chain.last)
             await browser.go(to: .folder(open))
-            let shown = header(of: browser, size: size)
+            let shown = header(of: browser, isTouch: isTouch, size: size)
             defer { shown.close() }
             let targets = zip(names, fixture.chain).dropLast().filter { Self.element($0.0, in: shown) != nil }
             #expect(!targets.isEmpty)
             for (name, folder) in targets {
-                let file = try await fixture.service.addFile(
-                    named: "\(name).txt", content: Data("made up".utf8), into: open)
-                await browser.reload()
-                let drag = try #require(browser.startDrag(of: [file]))
-                let window = header(of: browser, size: size)
-                defer { window.close() }
-                let place = try #require(Self.element(name, in: window)?.frame)
-                let info = Drop(at: window.convertPoint(fromScreen: CGPoint(x: place.midX, y: place.midY)), in: window)
-                defer { info.draggingPasteboard.releaseGlobally() }
-                try #require(info.perform())
-                #expect(drag.takeForMove() == nil)
-                try await wait(for: "the move to \(name)") { !browser.items.contains { $0.id == file.id } }
-                #expect(try await fixture.service.children(of: folder).contains { $0.id == file.id })
+                for edge in isTouch ? [0.02, 0.98] : [0.5] {
+                    let file = try await fixture.service.addFile(
+                        named: "\(name) \(edge).txt", content: Data("made up".utf8), into: open)
+                    await browser.reload()
+                    let drag = try #require(browser.startDrag(of: [file]))
+                    let window = header(of: browser, isTouch: isTouch, size: size)
+                    defer { window.close() }
+                    let place = try #require(Self.element(name, in: window)?.frame)
+                    let point = CGPoint(x: place.midX, y: place.minY + place.height * edge)
+                    let info = Drop(at: window.convertPoint(fromScreen: point), in: window)
+                    defer { info.draggingPasteboard.releaseGlobally() }
+                    try #require(info.perform(), "\(name) at \(edge) of the height of \(place)")
+                    #expect(drag.takeForMove() == nil)
+                    try await wait(for: "the move to \(name)") { !browser.items.contains { $0.id == file.id } }
+                    #expect(try await fixture.service.children(of: folder).contains { $0.id == file.id })
+                }
             }
+        }
+    }
+
+    /// The sizes of the path and of the title on iPad from the smallest text to the largest one in a wide window.
+    private nonisolated static let textSizes: [(path: CGFloat, title: CGFloat)] = [(12, 19), (13, 22), (19, 28)]
+
+    private func title(of browser: VaultBrowser, _ size: (path: CGFloat, title: CGFloat), isTouch: Bool) -> some View {
+        HeaderTitle(model: browser)
+            .padding(.horizontal, HeaderView.edge).padding(.vertical, 16)
+            .environment(\.isTouch, isTouch).environment(\.headerFonts, Self.fonts(size))
+    }
+
+    private static func fonts(_ size: (path: CGFloat, title: CGFloat)) -> HeaderFonts {
+        HeaderFonts(path: .system(size: size.path), title: .system(size: size.title, weight: .semibold))
+    }
+
+    /// The header next to the sidebar of iPad: two thirds of a small iPad, iPad mini and iPad upright, iPad on its side.
+    private nonisolated static let touchWidths = [678, 744, 820, 1180].map { CGFloat($0) - 280 - 1 }
+
+    @Test(arguments: touchWidths) func pathHasRoomOnEveryIPad(width: CGFloat) async throws {
+        let fixture = try await makeFixture(Self.long)
+        let browser = fixture.browser
+        await browser.go(to: .folder(try #require(fixture.chain.last)))
+        for size in Self.textSizes {
+            let window = window(
+                with: HeaderView(model: browser, layout: .constant(.list), onPrompt: { _ in }, onImport: { _ in })
+                    .environment(\.isTouch, true).environment(\.headerFonts, Self.fonts(size)),
+                size: CGSize(width: width, height: 100))
+            defer { window.close() }
+            // The header learns its width only after the first layout.
+            try await wait(for: "the room for the path") {
+                Self.element("Import", in: window)?.frame.map {
+                    window.convertFromScreen($0).maxX <= width - HeaderView.edge + 1
+                } ?? false
+            }
+            let (menu, parent) = (
+                Self.element("Folders Above", in: window)?.frame, Self.element("Signed", in: window)?.frame
+            )
+            #expect(try #require(menu).width >= 40)
+            #expect(try #require(parent).width >= 30, "\(size)")
+            #expect((Self.element("New Folder", in: window) == nil) == (width < 500))
+        }
+    }
+
+    /// Nothing else moves because of the higher targets: the Mac has them just around the text.
+    @Test(arguments: textSizes) func targetsForFingerAreHighEnough(path: CGFloat, title: CGFloat) async throws {
+        for (names, width) in [(Self.short, 600), (Self.long, 300)] as [([String], CGFloat)] {
+            let fixture = try await makeFixture(names)
+            let browser = fixture.browser
+            await browser.go(to: .folder(try #require(fixture.chain.last)))
+            let views = [false, true].map { self.title(of: browser, (path, title), isTouch: $0) }
+            let heights = views.map {
+                NSHostingController(rootView: $0).sizeThatFits(in: CGSize(width: width, height: 500))
+            }
+            #expect(heights[0] == heights[1])
+            let windows = views.map { window(with: $0, size: CGSize(width: width, height: heights[0].height)) }
+            defer { for window in windows { window.close() } }
+            func frame(_ label: String, in window: NSWindow) -> CGRect? {
+                Self.element(label, in: window)?.frame.map { window.convertFromScreen($0) }
+            }
+            let name = try #require(names.last)
+            #expect(try #require(frame(name, in: windows[0])) == frame(name, in: windows[1]))
+
+            let labels = ["Folders Above"] + names.dropLast()
+            let targets = labels.compactMap { frame($0, in: windows[1]) }
+            #expect(targets.count >= 2 && targets.count == labels.count { frame($0, in: windows[0]) != nil })
+            for target in targets {
+                #expect(target.height >= 44)
+                // Nothing above the header or in the list under it.
+                #expect(target.minY >= 0 && target.maxY <= heights[0].height && target.minX >= 0)
+            }
+            for (left, right) in zip(targets, targets.dropFirst()) { #expect(left.maxX <= right.minX) }
         }
     }
 
@@ -205,17 +287,79 @@ import Testing
         }
     }
 
+    // MARK: List or grid
+
+    private func unlocked(_ service: InMemoryVaultService, _ defaults: UserDefaults) async throws -> AppModel {
+        let model = AppModel(
+            service: service, sharingSource: SharingStub(), clipboard: RecoveryKeyClipboard(), defaults: defaults)
+        await model.start()
+        try await unlock(model)
+        return model
+    }
+
+    private func unlock(_ model: AppModel) async throws {
+        guard case .locked(let unlock) = model.phase else { throw CocoaError(.featureUnsupported) }
+        unlock.password = "made-up password"
+        await unlock.submit()
+        guard case .unlocked = model.phase else { throw CocoaError(.featureUnsupported) }
+    }
+
+    /// The choice as the switch in the header shows it.
+    private func isGrid(in window: NSWindow) throws -> Bool {
+        let parts = try ["List", "Grid"].map { try #require(Self.element($0, in: window)?.isSelected) }
+        try #require(parts[0] != parts[1])
+        return parts[1]
+    }
+
+    @Test(arguments: [false, true]) func everyWindowHasChosenLayout(isTouch: Bool) async throws {
+        let (service, defaults) = (InMemoryVaultService(password: "made-up password"), MemoryDefaults())
+        func show(_ model: AppModel) -> NSWindow {
+            window(
+                with: RootView(model: model).environment(\.isTouch, isTouch), size: CGSize(width: 1000, height: 500))
+        }
+        let model = try await unlocked(service, defaults)
+        let first = show(model)
+        defer { first.close() }
+        #expect(try !isGrid(in: first))
+        #expect(try #require(Self.element("Grid", in: first)).press())
+        try await wait(for: "the grid") { (try? isGrid(in: first)) == true }
+        let second = show(model)
+        defer { second.close() }
+        #expect(try isGrid(in: second))
+
+        await model.lock()
+        try await unlock(model)
+        let afterLock = show(model)
+        defer { afterLock.close() }
+        #expect(try isGrid(in: afterLock))
+
+        await model.lock()
+        let afterLaunch = show(try await unlocked(service, defaults))
+        defer { afterLaunch.close() }
+        #expect(try isGrid(in: afterLaunch))
+    }
+
     // MARK: Pictures
 
     /// See `OffscreenRenderer`.
     @Test(.enabled(if: OffscreenRenderer.directory != nil)) func images() async throws {
         for (name, names) in [("short", Self.short), ("long", Self.long)] {
             let fixture = try await makeFixture(names)
-            await fixture.browser.go(to: .folder(try #require(fixture.chain.last)))
+            let browser = fixture.browser
+            await browser.go(to: .folder(try #require(fixture.chain.last)))
+            let view = MainWindowView(model: browser, layout: .constant(.list), onSettings: {})
             for width in [860, 1280] {
                 try await OffscreenRenderer.render(
-                    MainWindowView(model: fixture.browser, layout: .constant(.list)),
-                    named: "path-\(name)-\(width)", size: CGSize(width: width, height: 500))
+                    view, named: "path-\(name)-\(width)", size: CGSize(width: width, height: 500))
+            }
+            // The header has the width and the sizes of the text as on iPad; the sidebar is narrower on the Mac.
+            for width in Self.touchWidths {
+                for size in Self.textSizes {
+                    try await OffscreenRenderer.render(
+                        view.environment(\.isTouch, true).environment(\.headerFonts, Self.fonts(size)),
+                        named: "path-\(name)-touch-\(Int(width))-text-\(Int(size.path))",
+                        size: CGSize(width: width + Theme.Metrics.sidebarWidth + 1, height: 400), languages: ["cs"])
+                }
             }
         }
     }

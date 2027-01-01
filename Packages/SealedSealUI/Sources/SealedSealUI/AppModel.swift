@@ -26,6 +26,10 @@ public final class AppModel {
     public private(set) var viewer: ViewerModel?
     /// Whether the settings of iPhone and iPad take the place of the main window. The Mac has a window for them.
     private(set) var isShowingSettings = false
+    /// One for all folders and windows, kept also over a lock and the next start of the app.
+    var itemLayout: MainWindowView.ItemLayout {
+        didSet { itemLayout.store(in: defaults) }
+    }
     /// Whether the content of the window is hidden because the app is not active. A video stops then and stays paused
     /// after the return.
     public internal(set) var isCovered = false {
@@ -92,6 +96,7 @@ public final class AppModel {
     ) {
         self.service = service
         self.defaults = defaults
+        itemLayout = MainWindowView.ItemLayout(from: defaults)
         self.clipboard = clipboard
         let sharing = SharingGuard(source: sharingSource)
         self.sharing = sharing

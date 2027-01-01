@@ -4,7 +4,7 @@ extension EnvironmentValues {
     /// iPhone and iPad: a tap opens an item, there is no pointer, and commands that do not exist there yet are hidden.
     /// A value and not only `#if`, so that tests on the Mac can render these screens.
     @Entry var isTouch = Platform.isTouch
-    /// One column instead of the folder tree with the content next to it. Never on the Mac.
+    /// One column instead of the sidebar with the content next to it. Never on the Mac.
     @Entry var isNarrow = false
     /// The window is covered because the app is not active, so nothing under the cover should move.
     @Entry var isCovered = false

@@ -1,11 +1,11 @@
 import SealedSealCore
 import SwiftUI
 
-/// The window of an unlocked vault: the folder tree on the left, the open folder on the right. A narrow window has
+/// The window of an unlocked vault: the top-level folders on the left, the open folder on the right. A narrow window has
 /// only the open folder, a way back and a bar with the actions at the bottom. The Mac has the actions in a row under the
 /// header.
 struct MainWindowView: View {
-    enum ItemLayout {
+    enum ItemLayout: String {
         case list, grid
     }
 
