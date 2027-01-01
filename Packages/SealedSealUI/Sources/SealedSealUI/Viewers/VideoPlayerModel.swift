@@ -504,7 +504,9 @@ final class VideoPlayerModel {
         }
     }
 
-    private func leaveStall() {
+    func leaveStall() {
+        // It may have been paused just now, for example by the cover, and must not start again.
+        guard player.timeControlStatus == .waitingToPlayAtSpecifiedRate else { return }
         let now = time
         // It stops up to about a second before the damaged part.
         if let gap = gaps.first(where: { $0.lowerBound - 2 < now && now < $0.upperBound }) {

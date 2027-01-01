@@ -167,6 +167,11 @@ import Testing
         try await wait { video.time > 0.3 }
         #expect(player.immediateStarts >= 1)
         #expect(player.seeks.isEmpty)
+        // Paused, before the app learns about it from the player.
+        video.pause()
+        let starts = player.immediateStarts
+        video.leaveStall()
+        #expect(player.immediateStarts == starts && player.rate == 0)
         video.close()
     }
 

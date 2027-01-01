@@ -4,6 +4,7 @@ import ImageIO
 import SealedSealCore
 import SealedSealStorage
 import SealedSealUI
+import Synchronization
 import Testing
 
 @testable import SealedSealVault

@@ -52,6 +52,8 @@ struct SplitMix: RandomNumberGenerator {
     struct Timing {
         var frame: Double?
         var running: Double?
+        /// Whether the viewer said before the first picture that it is loading.
+        var showedLoading = false
     }
 
     let cloud: FakeCloud
@@ -96,6 +98,7 @@ struct SplitMix: RandomNumberGenerator {
         var timing = Timing()
         while ContinuousClock.now - start < .seconds(20) {
             try await Task.sleep(for: .milliseconds(2))
+            if timing.frame == nil, video.isLoading { timing.showedLoading = true }
             guard let time = nextFrameTime(), time > target - 0.04, time < target + 5 else { continue }
             let elapsed = (ContinuousClock.now - start) / .seconds(1)
             if timing.frame == nil { timing.frame = elapsed }
@@ -120,13 +123,21 @@ struct SplitMix: RandomNumberGenerator {
             let before = await downloads().count
             let start = ContinuousClock.now
             video.seek(to: target)
-            timings.append(try await waitForPlayback(at: target, since: start))
-            counts.append(await downloads().count - before)
+            let timing = try await waitForPlayback(at: target, since: start)
+            timings.append(timing)
+            let begun = await downloads().dropFirst(before).compactMap { $0.split(separator: "-").last }
+            counts.append(begun.count)
+            if timing.running ?? .infinity > 3 {
+                let chunks = begun.joined(separator: " ")
+                print("  \(name) to \(format(target)): \(format(timing.running)) s, chunks \(chunks)")
+            }
             _ = try await play(for: 0.5)
         }
         print("  \(name), first frame: \(summary(timings.map(\.frame)))")
         print("  \(name), running: \(summary(timings.map(\.running)))")
         print("  \(name), all: \(timings.map { format($0.running) }.joined(separator: " "))")
+        let slow = timings.filter { $0.frame ?? .infinity > 0.5 }
+        print("  \(name), first frame after 0.5 s: \(slow.count), with loading \(slow.filter(\.showedLoading).count)")
         print("  \(name), downloads begun until running: \(counts)")
     }
 

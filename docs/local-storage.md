@@ -161,6 +161,7 @@ A vault that does not synchronize keeps everything on every device. Once it sync
 
 - Files to be kept on this device wait in the table `downloads` and are downloaded whole, also while the vault is locked.
 - What a reader needs is requested from `SyncEngine.requestChunks` and only in memory: just those chunks are downloaded, before everything with a lower priority, and nothing is left in the queue when the reader stops waiting or the app ends. They belong to the cache.
+- A seek in a video ends the requests for the old place. Their chunks that have not started are not downloaded; those on their way are finished and stored.
 - Downloads leave at least 100 MB free on the device. When there is less, only they are paused.
 - A chunk that iCloud does not have is tried twice. It is then a damage, but only if the account and the zones are still those of the vault.
 - A reader without a connection gets an error after the second attempt, about a second later. Files to be kept wait for the network.
