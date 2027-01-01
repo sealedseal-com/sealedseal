@@ -9,7 +9,7 @@ struct ImportOutcomeView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(.mainWindow("\(outcome.originals.count) files imported")).font(Theme.Fonts.title)
+            Text(.mainWindow("\(outcome.importedCount) files imported")).font(Theme.Fonts.title)
             if !outcome.failures.isEmpty {
                 Text(.mainWindow("\(outcome.failures.count) files were not imported:"))
                     .font(Theme.Fonts.bodyEmphasized)

@@ -175,6 +175,8 @@ struct MainWindowView: View {
             if response == .OK { await model.importItems(openPanel.urls, into: folder) }
         }
         #else
+        // The picker of Photos is not here yet, see #265.
+        guard choice != .photos else { return }
         importChoice = choice
         isImporting = true
         #endif
