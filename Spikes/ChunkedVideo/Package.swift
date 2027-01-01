@@ -5,9 +5,23 @@ import PackageDescription
 let package = Package(
     name: "ChunkedVideo",
     platforms: [.macOS(.v26)],
+    dependencies: [
+        .package(path: "../../Packages/SealedSealCore"),
+        .package(path: "../../Packages/SealedSealStorage"),
+        .package(path: "../../Packages/SealedSealSync"),
+        .package(path: "../../Packages/SealedSealUI"),
+        .package(path: "../../Packages/SealedSealVault"),
+    ],
     targets: [
         .target(name: "ChunkedVideoKit"),
         .executableTarget(name: "chunked-video", dependencies: ["ChunkedVideoKit"]),
+        // Issue #48: the player of the app instead of the prototype, with the same video and connection.
+        .executableTarget(
+            name: "player-measurement",
+            dependencies: [
+                "ChunkedVideoKit", "SealedSealCore", "SealedSealStorage", "SealedSealSync", "SealedSealUI",
+                "SealedSealVault", .product(name: "SealedSealFakeCloud", package: "SealedSealSync"),
+            ]),
         .testTarget(name: "ChunkedVideoKitTests", dependencies: ["ChunkedVideoKit"]),
     ],
     swiftLanguageModes: [.v5]

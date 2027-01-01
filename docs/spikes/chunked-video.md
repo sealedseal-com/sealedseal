@@ -85,6 +85,34 @@ Measured locally, on the MP4 with the index at the end:
 8. Keep `automaticallyWaitsToMinimizeStalling` on. When it is off, the player pauses once it runs out of data and does not continue by itself.
 9. After locking or closing, end all requests, empty the chunk cache and release the player item, which holds decrypted data of its own (the whole process stayed at about 110 MB).
 
+## The player of the app (issue #48)
+
+Measured on 2027-01-01 with the real path of the app (`VideoPlayerModel`, `StoredContentReader`, `SyncEngine`) and the simulated cloud `FakeCloud`, with the video and the connection of the spike: MP4, index at the end, 100 ms and 50 Mbit/s. To take about a minute, the video has only about 450 MB (133 s) and each run has 12 random seeks, a return to the first four of them and a slider dragged over four places within 0.6 s. Two runs before the change and two after it, each with a newly made video, on a Mac that others were using too. Seconds, median / worst:
+
+| | Spike | Before, run 1 | Before, run 2 | After, run 1 | After, run 2 |
+| --- | --- | --- | --- | --- | --- |
+| Start: first picture | 1.51 | 2.42 | 2.41 | 2.46 | 2.40 |
+| Start: running | 3.06 | 2.63 | 2.63 | 2.67 | 2.62 |
+| Random seek: first picture | 1.85 / 2.43 | 2.06 / 3.68 | 2.06 / 3.01 | 1.47 / 5.31 | 1.74 / 2.77 |
+| Random seek: running | 2.80 / 5.80 | 2.53 / 3.97 | 2.82 / 3.69 | 1.93 / 6.19 | 1.96 / 3.28 |
+| Random seeks over 3 s | 12 of 24 | 4 of 12 | 4 of 12 | 4 of 12 | 2 of 12 |
+| Return to a place: running | not measured | 0.30 / 0.33 | 0.29 / 0.73 | 0.29 / 0.31 | 0.28 / 1.18 |
+| Dragged slider: running, from its first move | not measured | 6.39 | 7.78 | 3.99 | 3.49 |
+| Chunks begun during the drag | not measured | 8 | 11 | 6 | 5 |
+
+- **Clearly better is the dragged slider**: a seek that waits for its content no longer delays the next one.
+- **A single seek is not clearly faster.** The medians are lower, but the runs differ too much to say so, and the worst one is still over the limit of 3 s. The player waits there for 3 or 4 chunks of the new place. That is why the viewer shows that it is loading; it did so in all 15 seeks whose first picture came after more than 0.5 s.
+- No chunk was downloaded twice, before the change either: the app stores what it downloaded, sealed. So the later seeks find some chunks already here, which the spike never did.
+- From the disk after the change: start 0.32, random seeks 0.32 / 0.35. Every picture came within 0.2 s, before the loading state would show.
+
+Run it again:
+
+```sh
+scripts/safetest.sh swift run -c release -Xswiftc -enable-testing --package-path Spikes/ChunkedVideo player-measurement 400 100 50
+```
+
+With `local` at the end it measures content on the disk.
+
 ## Open points
 
 To verify on a real iPhone and iPad:

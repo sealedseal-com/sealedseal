@@ -41,7 +41,7 @@ public actor StoredVaultService: VaultService {
     /// `nil` while the vault is locked.
     private var store: VaultStore?
     /// Replaced by every lock, so that a reader from before it stays closed.
-    private var cache = ChunkCache()
+    private(set) var cache = ChunkCache()
     /// Grows with every `lock()`, so that an unlocking that was already running does not leave the vault open.
     private var lockCount = 0
     /// Held while the header is read, changed and stored, so that two changes never undo each other.

@@ -81,6 +81,16 @@
         }
       }
     },
+    "Loading the video" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Video se načítá"
+          }
+        }
+      }
+    },
     "Mute" : {
       "localizations" : {
         "cs" : {

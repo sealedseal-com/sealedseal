@@ -181,6 +181,8 @@ Everything is displayed from memory; no readable form is ever written to disk.
 
 **Thumbnail of a video:** it is made at the import from the frame at 1 second. Use as Thumbnail in the controls of an open video, also in full screen, makes it from the frame that is shown, and a short message confirms it. It works also for a video that is not whole on the device, and not for one in the trash. The new thumbnail replaces the old one on all devices; when two devices choose at the same time, the one saved in iCloud last stays.
 
+**Video that is only in iCloud:** it plays while its parts are being downloaded. Whenever the picture has to wait for them, at the start, after a seek and during playback, the viewer shows that it is loading. After a seek only what the new place needs is asked for; a part already on its way is finished. What was downloaded stays on the device, encrypted, so returning to a place downloads nothing again as long as the cache keeps it. At most four decrypted parts of 4 MiB are kept, only in memory, and they are wiped when the video is closed and when the vault locks.
+
 **Damaged video:** the healthy part plays and a message says that a part of the file is damaged. The player skips the time that depends on the damaged data, up to the next key frame. A chunk that fails authentication is never used. When the index of the video is damaged, nothing can be played and only a message is shown.
 
 **Video protected against copying:** a film bought in a shop (some M4V files) can be stored and shared like any other file. The viewer says that it plays only in the app of the shop it comes from, and never that it is damaged.
