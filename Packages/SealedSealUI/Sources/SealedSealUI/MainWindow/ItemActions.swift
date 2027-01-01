@@ -2,7 +2,38 @@ import SealedSealCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The actions on items, in context menus and in the header.
+/// What can be done with items.
+enum ItemAction: Hashable {
+    case open, showInFolder, rename, export, share, move, uploadOverCellular
+    /// The mode of the content, or removing it from the device.
+    case chooseMode
+    case moveToTrash, restore, deletePermanently
+}
+
+extension VaultBrowser {
+    /// Everything the menu of the items offers. Sharing also when it is disabled, see `ItemMenu`.
+    /// - Parameter isInTrash: Whether the items are there. The sidebar has folders of the vault also while it is open.
+    func itemActions(
+        for entries: [CatalogEntry], canShareOut: Bool, isInTrash: Bool, isTouch: Bool
+    ) -> Set<ItemAction> {
+        guard let first = entries.first else { return [] }
+        if isInTrash { return [.restore, .deletePermanently] }
+        var actions: Set<ItemAction> = [.move, .moveToTrash]
+        if entries.count == 1, !isSelecting {
+            actions.insert(.rename)
+            if canOpen(first) { actions.insert(.open) }
+            if isShowingResults { actions.insert(.showInFolder) }
+            if first.kind != .folder, !isTouch { actions.insert(.export) }
+        }
+        // While selecting, the actions stay at their places.
+        if canShareOut, isSelecting || ShareOut.canShare(entries) { actions.insert(.share) }
+        if !waitingForWiFi(entries).isEmpty { actions.insert(.uploadOverCellular) }
+        if modeChoice(for: entries) != nil { actions.insert(.chooseMode) }
+        return actions
+    }
+}
+
+/// The actions on items, in context menus, in the header and in the bar at the bottom.
 struct ItemMenu: View {
     let model: VaultBrowser
     let entries: [CatalogEntry]
@@ -12,53 +43,79 @@ struct ItemMenu: View {
     var anchor: ShareAnchor?
     /// Starts selecting by touch; `nil` where there is nothing to select or it already runs.
     var onSelect: (() -> Void)?
+    /// Leaves out the other actions, because they have their own buttons; `nil` shows all.
+    var only: Set<ItemAction>?
     @Environment(\.isTouch) private var isTouch
     @Environment(ShareOut.self) private var shareOut: ShareOut?
 
     private var ids: [FileID] { entries.map(\.id) }
 
     var body: some View {
+        let all = model.itemActions(for: entries, canShareOut: shareOut != nil, isInTrash: isInTrash, isTouch: isTouch)
+        let actions = only.map(all.intersection) ?? all
         if let onSelect {
             Button(.mainWindow("Select"), systemImage: "checkmark.circle", action: onSelect)
             Divider()
         }
         if isInTrash {
-            Button(.mainWindow("Restore")) { Task { await model.restore(ids) } }
-            Button(.mainWindow("Delete Permanently…"), role: .destructive) { onPrompt(.deletePermanently(ids)) }
-        } else {
-            if entries.count == 1, !model.isSelecting, let entry = entries.first {
-                if model.canOpen(entry) {
-                    Button(.mainWindow("Open")) { Task { await model.open(entry.id) } }
-                }
-                if model.isShowingResults {
-                    Button(.mainWindow("Show in Folder")) { Task { await model.showInFolder(entry.id) } }
-                }
-                Button(.mainWindow("Rename…")) { onPrompt(.rename(entry)) }
-                if entry.kind != .folder, !isTouch {
-                    Button(.mainWindow("Export…")) { onPrompt(.export(entry)) }.disabled(model.isExporting)
-                }
+            if actions.contains(.restore) {
+                Button(.mainWindow("Restore")) { Task { await model.restore(ids) } }
             }
-            // While selecting, the actions stay at their places.
-            if let shareOut, model.isSelecting || ShareOut.canShare(entries) {
+            if actions.contains(.deletePermanently) {
+                Button(.mainWindow("Delete Permanently…"), role: .destructive) { onPrompt(.deletePermanently(ids)) }
+            }
+        } else {
+            if let entry = entries.first { single(entry, actions) }
+            if let shareOut, actions.contains(.share) {
                 Button(.mainWindow("Share…")) { shareOut.ask(entries, from: anchor) }
                     .disabled(!ShareOut.canShare(entries))
             }
-            Button(.mainWindow("Move to…")) { onPrompt(.move(ids)) }
-            let waiting = model.waitingForWiFi(entries)
-            if !waiting.isEmpty {
+            if actions.contains(.move) { Button(.mainWindow("Move to…")) { onPrompt(.move(ids)) } }
+            if actions.contains(.uploadOverCellular) {
                 Divider()
-                Button(.mainWindow("Upload Over Cellular")) { Task { await model.uploadOverCellular(waiting) } }
-            }
-            if let choice = model.modeChoice(for: entries) {
-                Divider()
-                ModeChoiceItems(choice: choice) { mode in
-                    Task { await model.setMode(mode, of: ids) }
-                } onRemove: {
-                    Task { await model.removeFromDevice(ids) }
+                Button(.mainWindow("Upload Over Cellular")) {
+                    Task { await model.uploadOverCellular(model.waitingForWiFi(entries)) }
                 }
             }
-            Divider()
-            Button(.mainWindow("Move to Trash"), role: .destructive) { Task { await model.moveToTrash(ids) } }
+            if actions.contains(.chooseMode) {
+                Divider()
+                ItemModeChoice(model: model, entries: entries)
+            }
+            if actions.contains(.moveToTrash) {
+                Divider()
+                Button(.mainWindow("Move to Trash"), role: .destructive) { Task { await model.moveToTrash(ids) } }
+            }
+        }
+    }
+
+    /// The actions on one item only.
+    @ViewBuilder private func single(_ entry: CatalogEntry, _ actions: Set<ItemAction>) -> some View {
+        if actions.contains(.open) {
+            Button(.mainWindow("Open")) { Task { await model.open(entry.id) } }
+        }
+        if actions.contains(.showInFolder) {
+            Button(.mainWindow("Show in Folder")) { Task { await model.showInFolder(entry.id) } }
+        }
+        if actions.contains(.rename) { Button(.mainWindow("Rename…")) { onPrompt(.rename(entry)) } }
+        if actions.contains(.export) {
+            Button(.mainWindow("Export…")) { onPrompt(.export(entry)) }.disabled(model.isExporting)
+        }
+    }
+}
+
+/// Where the content of the items is kept, as items of a menu.
+struct ItemModeChoice: View {
+    let model: VaultBrowser
+    let entries: [CatalogEntry]
+
+    var body: some View {
+        if let choice = model.modeChoice(for: entries) {
+            let ids = entries.map(\.id)
+            ModeChoiceItems(choice: choice) { mode in
+                Task { await model.setMode(mode, of: ids) }
+            } onRemove: {
+                Task { await model.removeFromDevice(ids) }
+            }
         }
     }
 }

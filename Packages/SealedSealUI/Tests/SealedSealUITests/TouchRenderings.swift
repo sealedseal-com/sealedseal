@@ -135,6 +135,40 @@ struct TouchRenderings {
         ) { viewer.modeChoice != nil }
     }
 
+    /// The bar at the bottom in both languages.
+    @Test func actionBar() async throws {
+        let service = InMemoryVaultService(password: "made up")
+        try await service.unlock(password: "made up")
+        await service.setSynchronized(true)
+        for name in ["Dovolená", "Doklady"] { _ = try await service.createFolder(named: name, in: nil) }
+        for name in ["IMG_0412.heic", "IMG_0413.heic", "video.mp4"] {
+            let id = try await service.addFile(named: name, content: Data(count: 3_100_000), into: nil).id
+            await service.setThumbnail(try ThumbnailTests.thumbnail(), of: id)
+        }
+        let browser = VaultBrowser(service: service, onOpenFile: { _ in }, onLocked: {})
+        await browser.reload()
+        let folder = FileManager.default.testDirectory.appending(path: UUID().uuidString)
+        let view = MainWindowView(model: browser, layout: .constant(.list), onSettings: {})
+            .environment(ShareOut(service: service, copies: ReadableCopies(folder: folder)))
+            .environment(\.isTouch, true).environment(\.isNarrow, true)
+        func render(_ name: String) async throws {
+            try await OffscreenRenderer.render(view, named: "iphone-12-\(name)", size: Self.screens[0].size) {
+                browser.items.allSatisfy { browser.statuses[$0.id] != nil || browser.location == .trash }
+            }
+        }
+        try await render("bar")
+        browser.startSelecting()
+        try await render("bar-selecting-nothing")
+        let files = browser.items.filter { $0.kind != .folder }.map(\.id)
+        for id in files.prefix(2) { browser.select(id, .toggle) }
+        try await render("bar-selecting")
+        await browser.moveToTrash(files)
+        await browser.go(to: .trash)
+        try await render("bar-trash")
+        browser.startSelecting(with: files[0])
+        try await render("bar-trash-selecting")
+    }
+
     @Test func sharingOut() async throws {
         let service = InMemoryVaultService(password: "made up")
         try await service.unlock(password: "made up")
