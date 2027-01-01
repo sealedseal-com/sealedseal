@@ -10,6 +10,8 @@ final class SyncModel {
     /// After a part of a file has arrived or was removed. A video brings one after another, and its status need not follow
     /// each of them.
     static let contentInterval = Duration.seconds(1)
+    /// The measured time may also be that of a suspended app or a busy main actor, so the pause must have an end.
+    static let longestInterval = Duration.seconds(10)
 
     /// How long after a check the vault is still called synchronized. While the app is open, iCloud is asked every 10
     /// seconds and every 20 to 30 seconds it is written down.
@@ -44,6 +46,8 @@ final class SyncModel {
     @ObservationIgnored var onContentMove: () -> Void = {}
     /// While files are being imported the app must stay open.
     @ObservationIgnored var isImporting: () -> Bool = { false }
+    /// Tests replace it.
+    @ObservationIgnored var now: () -> ContinuousClock.Instant = { .now }
     @ObservationIgnored private let service: any VaultService
     @ObservationIgnored private let defaults: UserDefaults
     /// A large upload was added, but the system may not have all of it yet.
@@ -63,9 +67,8 @@ final class SyncModel {
         // The stream keeps only the newest state, so nothing piles up during the sleep.
         Task { [weak self, states = service.syncStates] in
             for await state in states {
-                guard let shown = self?.state, let change = self?.take(state) else { return }
+                guard let shown = self?.state, let start = self?.now(), let change = self?.take(state) else { return }
                 let hasMoved = (state.contentVersion, state.cacheVersion) != (shown.contentVersion, shown.cacheVersion)
-                let start = ContinuousClock.now
                 if hasMoved { self?.onContentMove() }
                 switch change {
                 case .none: break
@@ -75,7 +78,8 @@ final class SyncModel {
                 await self?.offerUploadHint()
                 // A large folder takes longer, and the vault must have time for other work.
                 let interval = hasMoved ? Self.contentInterval : Self.refreshInterval
-                await sleep(max(interval, start.duration(to: .now) * 4))
+                let elapsed = (self?.now()).map { start.duration(to: $0) } ?? .zero
+                await sleep(min(max(interval, elapsed * 4), Self.longestInterval))
             }
         }
     }

@@ -84,7 +84,8 @@ public final class AppModel {
 
     init(
         service: any VaultService, sharingSource: any SharingSource, clipboard: RecoveryKeyClipboard,
-        copies: ReadableCopies = .standard, defaults: UserDefaults = .standard
+        copies: ReadableCopies = .standard, defaults: UserDefaults = .standard,
+        pauseSync: (@Sendable (Duration) async -> Void)? = nil
     ) {
         self.service = service
         self.defaults = defaults
@@ -93,7 +94,7 @@ public final class AppModel {
         self.sharing = sharing
         gate = VaultGate(service: service) { sharing.refresh() }
         keys = KeySettingsModel(service: service, clipboard: clipboard)
-        sync = SyncModel(service: service)
+        sync = SyncModel(service: service, sleep: pauseSync)
         shareOut = ShareOut(service: service, copies: copies)
         sync.onCatalogChange = { [weak self] in await self?.vaultDidChange() }
         sync.onContentMove = { [weak self] in

@@ -442,4 +442,29 @@ extension SyncModelTests {
         browser.rowDisappeared(file)
         while await !service.shownItems.isEmpty { await Task.yield() }
     }
+
+    /// The app may be suspended, or the Mac asleep, while the list is loaded. That says nothing about the size of the folder.
+    @Test func pauseIsNotLongAfterSuspendedLoad() async {
+        let service = InMemoryVaultService(password: password)
+        let (pauses, pause) = AsyncStream<(Duration, CheckedContinuation<Void, Never>)>.makeStream()
+        let sync = SyncModel(service: service) { duration in
+            await withCheckedContinuation { _ = pause.yield((duration, $0)) }
+        }
+        var time = ContinuousClock.now
+        sync.now = { time }
+        var load = Duration.zero
+        sync.onCatalogChange = { time += load }
+        var waiting = pauses.makeAsyncIterator()
+        var last = await waiting.next()
+        for (version, (duration, expected)) in [
+            (Duration.zero, SyncModel.refreshInterval), (.seconds(1), .seconds(4)), (.seconds(3600), .seconds(10)),
+        ].enumerated() {
+            load = duration
+            service.setSyncState(state { $0.catalogVersion = version + 1 })
+            last?.1.resume()
+            last = await waiting.next()
+            #expect(last?.0 == expected)
+        }
+        last?.1.resume()
+    }
 }
