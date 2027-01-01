@@ -35,7 +35,7 @@ import Testing
     private func names(_ text: String, in browser: VaultBrowser) async -> [String]? {
         browser.search(for: text)
         await browser.indexing?.value
-        return browser.search.results?.map(\.name)
+        return browser.isShowingResults ? browser.items.map(\.name) : nil
     }
 
     // MARK: Matching
@@ -124,6 +124,39 @@ import Testing
         let title = try #require(browser.resultsTitle)
         #expect(try StringCatalogTests.text(title, in: "cs", argument: "2", count: 2) == "2 výsledky")
         #expect(try StringCatalogTests.text(title, in: "en", argument: "2", count: 2) == "2 results")
+    }
+
+    // MARK: Order
+
+    @Test func resultsFollowTheChosenOrder() async throws {
+        let service = InMemoryVaultService(password: "made up")
+        try await service.unlock(password: "made up")
+        let inner = try await service.createFolder(named: "x-folder", in: nil).id
+        _ = try await service.createFolder(named: "a-folder x", in: inner)
+        for (name, size, parent) in [("x1.txt", 30, nil), ("x2.pdf", 10, inner), ("x10.txt", 20, inner)] {
+            try await service.addFile(named: name, content: Data(count: size), into: parent)
+        }
+        let defaults = MemoryDefaults()
+        let browser = VaultBrowser(service: service, defaults: defaults, onLocked: {})
+        await browser.reload()
+        browser.sort(by: .size)
+        let folders = ["a-folder x", "x-folder"]
+        #expect(await names("x", in: browser) == folders + ["x1.txt", "x10.txt", "x2.pdf"])
+        // Also while the results are shown, with the selection.
+        let chosen = browser.items[2].id
+        browser.select(chosen)
+        browser.sort(by: .size)
+        #expect(browser.items.map(\.name) == folders + ["x2.pdf", "x10.txt", "x1.txt"])
+        #expect(browser.selection == [chosen] && browser.isShowingResults)
+        browser.sort(by: .name)
+        browser.sort(by: .name)
+        #expect(browser.items.map(\.name) == folders.reversed() + ["x10.txt", "x2.pdf", "x1.txt"])
+        // After a change from another device and back in the folder.
+        try await service.addFile(named: "x3.txt", content: Data(count: 1), into: inner)
+        await browser.reload()
+        #expect(browser.items.map(\.name) == folders.reversed() + ["x10.txt", "x3.txt", "x2.pdf", "x1.txt"])
+        browser.endSearch()
+        #expect(browser.items.map(\.name) == ["x-folder", "x1.txt"])
     }
 
     // MARK: Changes during the search
@@ -257,17 +290,20 @@ import Testing
         let words = ["Smlouva", "Předávací protokol", "Dovolená", "Účtenka", "Ředitel"]
         let items = (0..<10_000).map { Self.file("\(words[$0 % 5]) \(($0 * 7919) % 10_000) – kopie.pdf") }
         await hooked.setMadeUpItems(items, thumbnail: Data())
-        let browser = VaultBrowser(service: hooked, onLocked: {})
+        let browser = VaultBrowser(service: hooked, defaults: MemoryDefaults(), onLocked: {})
         await browser.reload()
         let clock = ContinuousClock()
         let first = await clock.measure { _ = await names("p", in: browser) }
         #expect(browser.items.count == 10_000)
         var slowest = Duration.zero
-        for text in ["pr", "pro", "prot", "proto", "protokol", "protokol 99", "k", "ko", ""] {
-            slowest = max(slowest, clock.measure { browser.search(for: text) })
+        for criterion in ItemOrder.Criterion.allCases {
+            browser.sort(by: criterion)
+            for text in ["pr", "pro", "prot", "proto", "protokol", "protokol 99", "k", "ko", ""] {
+                slowest = max(slowest, clock.measure { browser.search(for: text) })
+            }
         }
         print("10,000 items: index \(first), slowest key \(slowest)")
-        // The machine of the CI may be busy; usually it is a few milliseconds.
+        // The machine of the CI may be busy; usually it is much less.
         #expect(slowest < .milliseconds(250))
         #expect(await names("reditel 9999", in: browser)?.count == items.count { $0.name.hasPrefix("Ředitel 9999") })
     }

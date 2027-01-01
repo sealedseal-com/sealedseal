@@ -27,14 +27,16 @@ struct HeaderView: View {
                 }
             }
             let selected = model.selectedItems
-            if isTouch || !selected.isEmpty {
+            if isTouch || !selected.isEmpty || model.location != .trash {
                 Menu {
                     if isTouch { StartSelectingButton(model: model) }
                     if !selected.isEmpty {
                         ItemMenu(
                             model: model, entries: selected, isInTrash: model.location == .trash, onPrompt: onPrompt,
                             anchor: anchor)
+                        if model.location != .trash { Divider() }
                     }
+                    SortMenu(model: model)
                 } label: {
                     HeaderIcon(name: "ellipsis")
                 }

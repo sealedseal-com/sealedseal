@@ -11,29 +11,20 @@ struct PlacedEntry: Sendable {
 ///
 /// Folding and sorting take the most time, so they are done once. Then a search only compares bytes.
 struct NameIndex: Sendable {
-    /// In the order of the results: folders first, then by name.
+    /// By name, as `ItemOrder` needs it.
     private var items: [(entry: CatalogEntry, key: [UInt8])] = []
     private var placed: [FileID: PlacedEntry] = [:]
 
-    /// `nil` when the task was cancelled.
+    /// `nil` when the task was cancelled. An item that was moved while the tree was read can be in it twice.
     @concurrent static func make(of tree: [PlacedEntry]) async -> NameIndex? {
         var index = NameIndex()
-        let sorted = tree.sorted { first, second in
-            let (first, second) = (first.entry, second.entry)
-            guard (first.kind == .folder) == (second.kind == .folder) else { return first.kind == .folder }
-            switch first.name.localizedStandardCompare(second.name) {
-            case .orderedAscending: return true
-            case .orderedDescending: return false
-            case .orderedSame: return first.id.bytes.lexicographicallyPrecedes(second.id.bytes)
-            }
-        }
+        // The content of each folder stays together, because it is sorted already and that saves most of the time.
+        let unique = tree.filter { index.placed.updateValue($0, forKey: $0.entry.id) == nil }
+        let sorted = await ItemOrder.byName(unique.map(\.entry))
         index.items.reserveCapacity(sorted.count)
-        for item in sorted {
+        for entry in sorted {
             if Task.isCancelled { return nil }
-            // An item that was moved while the tree was read can be in it twice.
-            guard index.placed[item.entry.id] == nil else { continue }
-            index.items.append((item.entry, Array(fold(item.entry.name).utf8)))
-            index.placed[item.entry.id] = item
+            index.items.append((entry, Array(fold(entry.name).utf8)))
         }
         return index
     }

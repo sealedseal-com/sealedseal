@@ -6,7 +6,8 @@ struct VaultSearch {
     /// iPhone and iPad: the field is open. The Mac shows it always.
     var isOpen = false
     var text = ""
-    /// What is shown instead of the open folder; `nil` while there is nothing to search for.
+    /// What is shown instead of the open folder, by name as `ItemOrder` needs it; `nil` while there is nothing to search
+    /// for.
     var results: [CatalogEntry]?
     /// `nil` until somebody searches.
     var index: NameIndex?
@@ -44,7 +45,7 @@ extension VaultBrowser {
         guard canSearch, text != search.text else { return }
         search.text = text
         updateResults()
-        if let first = search.results?.first { scrollRequest = ScrollRequest(id: first.id, isAtTop: true) }
+        if isShowingResults, let first = items.first { scrollRequest = ScrollRequest(id: first.id, isAtTop: true) }
     }
 
     /// Returns to the open folder and the place in it.
@@ -69,7 +70,7 @@ extension VaultBrowser {
         isShowingResults ? search.index?.folderNames(above: id) : nil
     }
 
-    /// Filters again after a change of the text or of the vault. Fast enough for every key, see `NameIndexTests`.
+    /// Filters again after a change of the text or of the vault. Fast enough for every key, see `VaultSearchTests`.
     func updateResults() {
         let words = NameIndex.words(in: search.text)
         guard !words.isEmpty else { return showFolderAgain() }
@@ -81,12 +82,14 @@ extension VaultBrowser {
             search.place = first == items.first?.id ? nil : first
         }
         search.results = index.entries(with: words)
+        arrangeItems()
         if !selection.isEmpty || cursor != nil { keepSelection(of: Set(items.map(\.id))) }
     }
 
     private func showFolderAgain() {
         guard isShowingResults else { return }
         search.results = nil
+        arrangeItems()
         endSelecting()
         scrollRequest = search.place.map { ScrollRequest(id: $0, isAtTop: true) }
         search.place = nil
