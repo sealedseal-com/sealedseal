@@ -7,6 +7,9 @@ final class VaultGate {
     /// Whether the vault is open and nothing has locked it since. `false` as soon as a lock starts.
     private(set) var isOpen = false
 
+    /// Called when the prompt of the system opens and closes.
+    var onPrompt: (_ isOpen: Bool) -> Void = { _ in }
+
     private let service: any VaultService
     /// Reads the state now.
     private let isSharing: () -> Bool
@@ -52,6 +55,8 @@ final class VaultGate {
 
     /// Shows a prompt, which a lock closes. Throws `VaultError.locked` when a lock came or sharing started meanwhile.
     func unlockWithBiometrics(reason: String) async throws {
+        onPrompt(true)
+        defer { onPrompt(false) }
         try await open { try await $0.unlockWithBiometrics(reason: reason) }
         guard isOpen else { throw VaultError.locked }
     }

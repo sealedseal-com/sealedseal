@@ -23,6 +23,8 @@ final class ItemsDrag: NSObject, Identifiable {
     private var waiting: [CheckedContinuation<Bool, Never>] = []
     /// The files are written one after another.
     private var lastExport: Task<Bool, Never>?
+    /// The allowed files that are not written yet.
+    private var unwrittenCount = 0
 
     init(_ entries: [CatalogEntry], of model: VaultBrowser) {
         ids = entries.map(\.id)
@@ -43,8 +45,14 @@ final class ItemsDrag: NSObject, Identifiable {
 
     func end(with operation: NSDragOperation) {
         isRunning = false
-        if operation.isEmpty { answer(false) }
+        if operation.isEmpty { return answer(false) }
+        // The other app asks for the files a moment after the drop, and it may be active by then.
+        if answer == .unknown, waiting.isEmpty { model?.backgroundHold?.keepForMoment(holdReason) }
     }
+
+    /// Until the files are written, the drag holds off the lock in the background on its own, because it also waits for the
+    /// other app and for the user.
+    var holdReason: BackgroundHold.Reason { .drag(id) }
 
     // MARK: Export
 
@@ -54,6 +62,11 @@ final class ItemsDrag: NSObject, Identifiable {
         answer = isAllowed ? .allowed : .refused
         for continuation in waiting { continuation.resume(returning: isAllowed) }
         waiting = []
+        if isAllowed {
+            model?.backgroundHold?.keepForMoment(holdReason)
+        } else {
+            model?.backgroundHold?.end(holdReason)
+        }
         model?.exportQuestionAnswered(self)
     }
 
@@ -76,13 +89,24 @@ final class ItemsDrag: NSObject, Identifiable {
     /// The errors are read by another app, so they say nothing about the file.
     func write(_ id: FileID, to target: URL) async throws {
         guard promised.remove(id) != nil, await isAllowed(), let model else { throw CocoaError(.userCancelled) }
+        unwrittenCount += 1
         let previous = lastExport
         let export = Task {
             _ = await previous?.value
-            return await model.exportDragged(id, to: target)
+            return await model.exportDragged(id, of: self, to: target)
         }
         lastExport = export
         guard await export.value else { throw CocoaError(.fileWriteUnknown) }
+    }
+
+    /// Called before the export itself ends, so that nothing locks the vault between two files.
+    fileprivate func fileDidEnd() {
+        unwrittenCount -= 1
+        if unwrittenCount > 0 || !promised.isEmpty {
+            model?.backgroundHold?.keepForMoment(holdReason)
+        } else {
+            model?.backgroundHold?.end(holdReason)
+        }
     }
 
     // MARK: Dragging
@@ -193,10 +217,14 @@ extension VaultBrowser {
         let drag = ItemsDrag(entries, of: self)
         for entry in entries where drag.promised.contains(entry.id) { draggedNames[entry.id] = entry.name }
         self.drag = drag
+        if !drag.promised.isEmpty { backgroundHold?.keep(drag.holdReason) }
         return drag
     }
 
     fileprivate func ask(about drag: ItemsDrag) {
+        backgroundHold?.keep(drag.holdReason)
+        // The time may have been over, and then the drag is refused.
+        guard !isLocked else { return }
         if exportQuestion == nil { exportQuestion = drag } else { waitingQuestions.append(drag) }
     }
 
@@ -218,12 +246,13 @@ extension VaultBrowser {
     }
 
     /// Returns whether the whole file was written. Otherwise nothing is left of it and the user is told why.
-    fileprivate func exportDragged(_ id: FileID, to target: URL) async -> Bool {
+    fileprivate func exportDragged(_ id: FileID, of drag: ItemsDrag, to target: URL) async -> Bool {
         guard !isLocked else { return false }
-        runningExports += 1
-        defer { runningExports -= 1 }
         do {
-            try await Self.exportNewFile(id, to: target, from: service)
+            try await trackExport { [service] progress in
+                defer { drag.fileDidEnd() }
+                try await Self.exportNewFile(id, to: target, from: service, progress: progress)
+            }
             return true
         } catch {
             // Only the first of several failures is shown.
@@ -234,13 +263,14 @@ extension VaultBrowser {
 
     /// `VaultService.export` replaces the target, so the file is first created here, where an existing one is refused.
     @concurrent private nonisolated static func exportNewFile(
-        _ id: FileID, to target: URL, from service: any VaultService
+        _ id: FileID, to target: URL, from service: any VaultService,
+        progress: @escaping @Sendable (ExportStep) -> Void
     ) async throws {
         let path = target.path(percentEncoded: false)
         let file = Darwin.open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
         guard file >= 0 else { throw errno == ENOSPC ? VaultError.diskFull : VaultError.exportFailed }
         Darwin.close(file)
-        do { try await service.export(id, to: target) } catch {
+        do { try await service.export(id, to: target, progress: progress) } catch {
             unlink(path)
             throw error
         }

@@ -8,11 +8,13 @@ public struct SettingsView: View {
 
     private let model: AppModel
     @Bindable private var autoLock: AutoLock
+    @Bindable private var backgroundLock: BackgroundLock
     @Environment(\.openURL) private var openURL
 
-    public init(model: AppModel, autoLock: AutoLock) {
+    public init(model: AppModel, autoLock: AutoLock, backgroundLock: BackgroundLock) {
         self.model = model
         self.autoLock = autoLock
+        self.backgroundLock = backgroundLock
     }
 
     public var body: some View {
@@ -37,10 +39,15 @@ public struct SettingsView: View {
     private var overview: some View {
         VStack(alignment: .leading, spacing: 28) {
             SettingsSection(title: .settings("Locking")) {
+                Picker(selection: $backgroundLock.minutes) {
+                    ForEach(BackgroundLock.choices, id: \.self) { MinutesText(minutes: $0) }
+                } label: {
+                    Text(.settings("Lock after leaving the app"))
+                }
+                SettingsNote(
+                    text: .settings("The content is hidden at once. A running import or export is finished first."))
                 Picker(selection: $autoLock.minutes) {
-                    ForEach(AutoLock.choices, id: \.self) { minutes in
-                        Text(Duration.seconds(minutes * 60), format: .units(allowed: [.minutes], width: .wide))
-                    }
+                    ForEach(AutoLock.choices, id: \.self) { MinutesText(minutes: $0) }
                 } label: {
                     Text(.settings("Lock after inactivity"))
                 }

@@ -61,6 +61,8 @@ public final class AutoLock {
 
     var isWaiting: Bool { waiting != nil }
 
+    var limit: Duration { minute * minutes }
+
     /// Cheap enough to be called for every movement of the pointer.
     public func registerActivity() {
         // The time can be over before the wait notices it; then the activity comes too late.

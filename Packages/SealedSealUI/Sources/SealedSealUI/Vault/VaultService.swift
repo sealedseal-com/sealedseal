@@ -229,6 +229,18 @@ public enum ExportStep: Sendable, Equatable {
     /// The content is not whole on this device and is being downloaded.
     case downloading(Double)
     case writing(Double)
+
+    /// Whether the file really moved forward: more of it is downloaded or written than before.
+    func isAhead(of earlier: ExportStep) -> Bool {
+        switch (earlier, self) {
+        case (.downloading(let earlier), .downloading(let part)), (.writing(let earlier), .writing(let part)):
+            part > earlier
+        case (.downloading, .writing): true
+        case (.writing(let earlier), .downloading(let part)):
+            // A download comes only before the writing.
+            earlier == 0 && part > 0
+        }
+    }
 }
 
 /// Random access to the content of one file, decrypted only into memory. Release it when the viewer closes.
