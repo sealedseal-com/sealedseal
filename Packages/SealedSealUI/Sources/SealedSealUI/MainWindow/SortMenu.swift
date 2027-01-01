@@ -9,6 +9,9 @@ extension ItemOrder.Criterion {
         case .type: .mainWindow("Type")
         }
     }
+
+    /// Of the same column in the trash, where the date is that of the deletion.
+    var titleInTrash: LocalizedStringResource { self == .date ? .mainWindow("Deleted") : title }
 }
 
 extension ItemOrder {
@@ -72,7 +75,7 @@ struct SortHeading: View {
 
     var body: some View {
         if model.location == .trash {
-            Text(criterion.title).accessibilityHidden(true)
+            Text(criterion.titleInTrash).accessibilityHidden(true)
         } else {
             let isChosen = model.order.criterion == criterion
             Button(action: sort) {
