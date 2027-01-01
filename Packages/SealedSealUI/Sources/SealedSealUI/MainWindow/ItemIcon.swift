@@ -145,8 +145,8 @@ extension ItemIcon {
             in: CGRect(x: 15, y: 22.6, width: 6, height: 5.4), cornerSize: CGSize(width: 1.2, height: 1.2))
     }
 
-    private static let note = circle(x: 14.3, y: 25.3, radius: 2.5)
-        .union(circle(x: 22.3, y: 23.5, radius: 2.5))
+    private static let note = circle(at: CGPoint(x: 14.3, y: 25.3), radius: 2.5)
+        .union(circle(at: CGPoint(x: 22.3, y: 23.5), radius: 2.5))
         .union(
             polygon([
                 (15.3, 25.3), (15.3, 16.2), (24.8, 14), (24.8, 23.5), (23.1, 23.5), (23.1, 17.9), (17, 19.3),
@@ -154,10 +154,10 @@ extension ItemIcon {
             ]))
 
     private static let dots = Path { path in
-        for center in [13.0, 18, 23] { path.addPath(circle(x: center, y: 21.5, radius: 1.7)) }
+        for center in [13.0, 18, 23] { path.addPath(circle(at: CGPoint(x: center, y: 21.5), radius: 1.7)) }
     }
 
-    private static let landscape = circle(x: 13.6, y: 16.4, radius: 1.8)
+    private static let landscape = circle(at: CGPoint(x: 13.6, y: 16.4), radius: 1.8)
         .union(polygon([(10.4, 27), (15.6, 19.8), (18.7, 24), (21, 21.2), (25.8, 27)]))
 
     private static let play = polygon([(14.3, 15.6), (24, 21.4), (14.3, 27.2)])
@@ -190,8 +190,8 @@ extension ItemIcon {
         }
     }
 
-    private static func circle(x: Double, y: Double, radius: Double) -> Path {
-        Path(ellipseIn: CGRect(x: x - radius, y: y - radius, width: 2 * radius, height: 2 * radius))
+    private static func circle(at center: CGPoint, radius: Double) -> Path {
+        Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: 2 * radius, height: 2 * radius))
     }
 
     private static func polygon(_ points: [(Double, Double)]) -> Path {
