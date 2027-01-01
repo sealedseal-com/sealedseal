@@ -129,17 +129,27 @@ import Testing
 
     // MARK: Look
 
-    /// The color of the background is the one at the edge of the icon that the app really has.
-    @Test func backgroundIsThatOfIcon() throws {
-        let icon = URL(filePath: #filePath).deletingLastPathComponent()
-            .appending(path: "../../../../Apps/SealedSeal-macOS/Assets.xcassets/AppIcon.appiconset/icon-1024.png")
+    /// The picture of the seal has no background of its own, so the color of the window is all around it.
+    @Test func pictureHasNoBackground() throws {
+        let file = URL(filePath: #filePath).deletingLastPathComponent()
+            .appending(path: "../../Sources/SealedSealUI/Resources/Images.xcassets/LockSeal.imageset/lock-seal.svg")
             .standardized
-        let source = try #require(CGImageSourceCreateWithURL(icon as CFURL, nil))
-        let pixels = try Pixels(try #require(CGImageSourceCreateImageAtIndex(source, 0, nil)))
-        let background = try rgb(Theme.Colors.iconBackground)
-        for (left, top) in [(0.0, 0.0), (1, 0), (0, 1), (1, 1), (0.5, 0), (0, 0.5)] {
+        let image = try #require(NSImage(contentsOf: file))
+        let frame = CGRect(x: 0, y: 0, width: 240, height: 240)
+        let pixels = try Pixels(width: 240, height: 240) { context in
+            context.setFillColor(NSColor(Theme.Colors.sealBackground).cgColor)
+            context.fill(frame)
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+            image.draw(in: frame)
+            NSGraphicsContext.restoreGraphicsState()
+        }
+        let background = try rgb(Theme.Colors.sealBackground)
+        for (left, top) in [(0.0, 0.0), (1, 0), (0, 1), (1, 1)] {
             #expect(pixels.color(atX: left, y: top).distance(to: background) < 0.01)
         }
+        // The seal itself was drawn.
+        #expect(pixels.color(atX: 0.5, y: 0.5).distance(to: background) > 0.1)
     }
 
     /// The whole frame of the window, title bar included.
@@ -152,9 +162,9 @@ import Testing
             drawn = Result { try Pixels(of: frame) }
         }
         let pixels = try #require(drawn).get()
-        #expect(window.backgroundColor == NSColor(Theme.Colors.iconBackground))
+        #expect(window.backgroundColor == NSColor(Theme.Colors.sealBackground))
         #expect(window.titlebarAppearsTransparent)
-        let background = try rgb(Theme.Colors.iconBackground)
+        let background = try rgb(Theme.Colors.sealBackground)
         // The strip with the title bar, without the rounded corners.
         for left in stride(from: 0.1, through: 0.9, by: 0.1) {
             #expect(pixels.color(atX: left, y: 0.04).distance(to: background) < 0.02)
@@ -171,7 +181,7 @@ import Testing
     }
 
     @Test func textIsReadable() throws {
-        let background = try rgb(Theme.Colors.iconBackground).luminance
+        let background = try rgb(Theme.Colors.sealBackground).luminance
         for color in [Theme.Colors.textPrimary, Theme.Colors.textSecondary] {
             #expect(try (rgb(color).luminance + 0.05) / (background + 0.05) >= 4.5)
         }

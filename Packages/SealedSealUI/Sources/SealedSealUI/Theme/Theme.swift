@@ -6,8 +6,8 @@ public enum Theme {
         public static let background = Color(hex: 0x16181C)
         public static let sidebar = Color(hex: 0x111316)
         public static let player = Color(hex: 0x0E1013)
-        /// The background of the app icon, from `assets/brand/app-icon.svg`.
-        static let iconBackground = Color(hex: 0x102235)
+        /// The dark blue behind the seal with the door, `assets/brand/lock-seal.svg`, in the About window.
+        static let sealBackground = Color(hex: 0x102235)
         /// Lines between the parts of a window.
         public static let border = Color(hex: 0x262A31)
         /// Lines between rows of a list.
