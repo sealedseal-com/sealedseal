@@ -156,8 +156,9 @@ import Testing
         gate.change { $0.entry = true }
         await mac.engine.waitUntilIdle()
         #expect(await cloud.contents().values.first == 1)
-        // Nobody tells the phone, and its regular cycle is far away.
-        for _ in 0..<4 where await loads() == 0 { await nextRoundOrEnd(phone) }
+        // Nobody tells the phone, so it finds out by itself.
+        await phone.engine.askAboutCatalog()
+        await phone.engine.waitUntilIdle()
         #expect(await loads() == 10)
         #expect(try await phone.vault.status(of: file).state == .onDevice)
         await nextRoundOrEnd(phone)
@@ -205,7 +206,7 @@ import Testing
         for device in [mac, phone] { await device.close() }
     }
 
-    /// The other device was closed before it sent the entry. The phone looks for it less and less.
+    /// The other device was closed before it sent the entry. These questions never look for it.
     @Test func entryThatNeverComes() async throws {
         let gate = Gate(chunks: 10)
         let upload = try await startUpload(gate)
@@ -220,8 +221,7 @@ import Testing
         await phone.engine.setShown([file])
         await roundEnds(phone)
         for _ in 0..<40 { await nextRound(phone) }
-        // At once and after 1, 2, 4, 8 and 16 more rounds.
-        #expect(await cycles() - before == 6)
+        #expect(await cycles() == before)
         #expect(await questions().count == 2)
         #expect(try await percent(file, on: phone) == 99)
         #expect(await loads() == 0)

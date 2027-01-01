@@ -196,7 +196,7 @@ import Testing
             while !Task.isCancelled { try? await Task.sleep(for: .milliseconds(2)) }
         }
         await mac.engine.startCycle()
-        await pass(290)
+        await pass(20)
         #expect(await cloud.calls.count == 1)
         await cloud.setBeforeCall(nil)
         await pass(10)
@@ -324,6 +324,9 @@ private final class LateAnswer: Sendable {
 
 /// The user returns, and the app is told so, just before the pause takes effect.
 @MainActor private final class ReturningTarget: SyncTarget {
+    func setVisible(_ isVisible: Bool) {}
+    func sendChanges() {}
+
     private(set) var isActive = false
     private(set) var isPaused = false
 

@@ -1,33 +1,43 @@
 import SealedSealCore
 import SealedSealStorage
 
-/// Asks iCloud what it really has of files whose confirmations may not hold, without loading any content. Part of a
-/// cycle, after `applyInbox`; gives way to the next cycle after each request and goes on in it.
+/// Asks iCloud what it really has of files whose confirmations may not hold, without loading any content. Follows a
+/// cycle; gives way to what follows the next one after each request and goes on there.
 extension SyncEngine {
-    /// Returns `false` when it has to go on in the next cycle.
+    /// Returns `false` when it has to go on after the next cycle.
     func checkConfirmations(ifSuspensionsAre suspensions: Int) async throws -> Bool {
         // Only the open vault knows which entry belongs to which file.
         guard let vault else { return true }
-        var needsSending = false
+        var (needsSending, isComplete, hasAsked) = (false, true, false)
+        defer { if needsSending || (!isComplete && !needsRest), !Task.isCancelled { startCycle() } }
         do {
             var rest = try await vault.contentsToCheck()[...]
             let hasItems = !rest.isEmpty
             while !rest.isEmpty {
                 try Task.checkCancellation()
-                if needsCycle { return false }
+                // At least one each time, or a long import would put it off for ever.
+                if hasAsked, needsRest { return false }
+                hasAsked = true
                 let batch = nextBatch(of: &rest)
+                touched = []
                 let results = try await ask(about: batch)
-                if try await store.finishCheck(results, ifSuspensionsAre: suspensions) { needsSending = true }
+                // What a cycle sent or received meanwhile makes the answer old. Those files are asked about again.
+                let isNeeded = try await withCatalog {
+                    let current = results.filter { !touched.contains($0.item.recordName) }
+                    if current.count < results.count { isComplete = false }
+                    return try await store.finishCheck(current, ifSuspensionsAre: suspensions)
+                }
+                if isNeeded { needsSending = true }
                 // Each batch, because the user may be waiting to release a file.
                 try await vault.applyChecks()
             }
+            guard isComplete else { return false }
             try await store.finishAllChecks(ifSuspensionsAre: suspensions)
             if hasItems { startDownloads() }
         } catch StorageError.closed {
             // Locked meanwhile. What is left is found again after the unlock.
             return true
         }
-        if needsSending { needsCycle = true }
         return true
     }
 
@@ -62,7 +72,7 @@ extension SyncEngine {
         try await checkAccountCounts()
         let cloud = cloud
         guard try await request({ try await cloud.zoneIDs() }) == store.zoneIDs() else {
-            needsCycle = true
+            if !Task.isCancelled { startCycle() }
             throw CancellationError()
         }
     }
@@ -72,7 +82,7 @@ extension SyncEngine {
     func checkAccountCounts() async throws {
         let cloud = cloud
         guard try await request({ try await cloud.accountID() }) == store.account() else {
-            needsCycle = true
+            if !Task.isCancelled { startCycle() }
             throw CancellationError()
         }
     }

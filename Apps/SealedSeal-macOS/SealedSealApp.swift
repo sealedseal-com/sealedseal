@@ -24,6 +24,7 @@ struct SealedSealApp: App {
         if cloud != nil {
             let triggers = SyncTriggers(target: service)
             AppDelegate.syncTriggers = triggers
+            Visibility(target: service).followApp()
             let activations = SyncTriggers.activations(NSApplication.didBecomeActiveNotification)
             // Until the app ends, also with the vault locked.
             Task { await triggers.run(activations: activations, network: SyncTriggers.network()) }

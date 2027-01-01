@@ -132,7 +132,9 @@ private final class ChunkWatch: Sendable {
 extension SyncEngine {
     /// Repeats the request while waiting can help, and shows why it waits. One without an answer is given up.
     func request<Value: Sendable>(_ operation: @escaping @Sendable () async throws -> Value) async throws -> Value {
-        let (watchdog, patience) = (Watchdog(sleep: sleep), Patience(configuration.answerLimit))
+        var limit = configuration.answerLimit
+        if SyncLane.hasCatalog { limit = min(limit, configuration.catalogAnswerLimit) }
+        let (watchdog, patience) = (Watchdog(sleep: sleep), Patience(limit))
         return try await repeated(patience) {
             try await watchdog.run(operation, limit: { patience.limit })
         }
