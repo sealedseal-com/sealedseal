@@ -31,6 +31,16 @@
         }
       }
     },
+    "File" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soubor"
+          }
+        }
+      }
+    },
     "File %lld" : {
       "localizations" : {
         "cs" : {
@@ -97,6 +107,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nejdřív otevřete SealedSeal a odemkněte trezor. Potom soubory nasdílejte znovu."
+          }
+        }
+      }
+    },
+    "Photo" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fotka"
           }
         }
       }
@@ -237,6 +257,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "V nastavení SealedSealu zapněte Face ID nebo Touch ID. Potom soubory nasdílejte znovu."
+          }
+        }
+      }
+    },
+    "Video" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Video"
           }
         }
       }

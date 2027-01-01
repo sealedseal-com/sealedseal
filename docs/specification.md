@@ -184,6 +184,8 @@ Everything is displayed from memory; no readable form is ever written to disk.
 #### From the share sheet on iPhone and iPad
 
 - SealedSeal is offered when at least one file is shared, whatever its type is, and not for links and pieces of text alone. What is not a file is refused in the sheet, each with a message. A text that another app registers with the same type as a TXT file cannot be told from one, so SealedSeal is offered for it.
+- A caption or a link that comes with the files, or instead of a file, is not saved, and the sheet says so. A plain text that the other app gives without a file and without a name counts as such. When an item has both a text and the address of a file, the file is saved.
+- A file that comes without a name is called by its kind and the day, for example "Photo 2027-01-01.jpeg". A temporary name made by the system is never used.
 - Face ID or Touch ID is asked for at every use, also when the vault is open in the app. There is no password in the sheet; without biometrics, or without a vault, it says what to do in the app and saves nothing.
 - The files are encrypted in the sheet, one after another, with the progress of each. The sheet stays open until the last one is finished or cancelled. A file that is not finished leaves nothing behind.
 - The encrypted files wait outside of the vault, in a directory only the app and its extension can reach. The app adds them to the top level of the vault after the next unlock or return to the app, and at once when it is unlocked next to the other app on iPad. Only then are they synchronized.
