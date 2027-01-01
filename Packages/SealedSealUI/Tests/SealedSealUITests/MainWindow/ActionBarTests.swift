@@ -147,7 +147,7 @@ import Testing
         // While selecting, each is either in the bar or in More, never in both.
         browser.startSelecting()
         await select(files, in: browser)
-        let all = browser.itemActions(for: browser.selectedItems, canShareOut: true, isTouch: true)
+        let all = browser.itemActions(for: browser.selectedItems, canShareOut: true, isInTrash: false, isTouch: true)
         #expect(all == [.share, .move, .uploadOverCellular, .chooseMode, .moveToTrash])
         #expect(bar(browser).more.itemActions == all.subtracting([.share, .move, .chooseMode, .moveToTrash]))
     }
@@ -157,11 +157,23 @@ import Testing
         let fixture = try await makeFixture()
         let browser = fixture.browser
         await select([fixture.files[0]], in: browser)
-        let file = browser.itemActions(for: browser.selectedItems, canShareOut: false, isTouch: false)
+        let file = browser.itemActions(for: browser.selectedItems, canShareOut: false, isInTrash: false, isTouch: false)
         #expect(file == [.open, .rename, .export, .move, .chooseMode, .moveToTrash])
         await select([fixture.folder], in: browser)
-        let folder = browser.itemActions(for: browser.selectedItems, canShareOut: false, isTouch: false)
+        let folder = browser.itemActions(
+            for: browser.selectedItems, canShareOut: false, isInTrash: false, isTouch: false)
         #expect(folder == file.subtracting([.export]))
+    }
+
+    /// The sidebar stays next to the open trash, and its folders are not in it.
+    @Test func menuOfFolderInSidebarStaysWithOpenTrash() async throws {
+        let fixture = try await makeFixture()
+        let browser = fixture.browser
+        let folder = try #require(browser.folders.first).entry
+        await browser.go(to: .trash)
+        let actions = browser.itemActions(for: [folder], canShareOut: false, isInTrash: false, isTouch: false)
+        #expect(actions.isSuperset(of: [.rename, .move, .moveToTrash]))
+        #expect(actions.isDisjoint(with: [.restore, .deletePermanently]))
     }
 
     #if os(macOS)

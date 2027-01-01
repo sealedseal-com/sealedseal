@@ -12,9 +12,11 @@ enum ItemAction: Hashable {
 
 extension VaultBrowser {
     /// Everything the menu of the items offers. Sharing also when it is disabled, see `ItemMenu`.
-    func itemActions(for entries: [CatalogEntry], canShareOut: Bool, isTouch: Bool) -> Set<ItemAction> {
+    /// - Parameter isInTrash: Whether the items are there. The sidebar has folders of the vault also while it is open.
+    func itemActions(for entries: [CatalogEntry], canShareOut: Bool, isInTrash: Bool, isTouch: Bool) -> Set<ItemAction>
+    {
         guard let first = entries.first else { return [] }
-        if location == .trash { return [.restore, .deletePermanently] }
+        if isInTrash { return [.restore, .deletePermanently] }
         var actions: Set<ItemAction> = [.move, .moveToTrash]
         if entries.count == 1, !isSelecting {
             actions.insert(.rename)
@@ -48,7 +50,7 @@ struct ItemMenu: View {
     private var ids: [FileID] { entries.map(\.id) }
 
     var body: some View {
-        let all = model.itemActions(for: entries, canShareOut: shareOut != nil, isTouch: isTouch)
+        let all = model.itemActions(for: entries, canShareOut: shareOut != nil, isInTrash: isInTrash, isTouch: isTouch)
         let actions = only.map(all.intersection) ?? all
         if let onSelect {
             Button(.mainWindow("Select"), systemImage: "checkmark.circle", action: onSelect)

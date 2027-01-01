@@ -36,7 +36,8 @@ extension ActionBar {
     ) {
         let isInTrash = model.location == .trash
         let selected = model.selectedItems
-        let itemActions = model.itemActions(for: selected, canShareOut: canShareOut, isTouch: isTouch)
+        let itemActions = model.itemActions(
+            for: selected, canShareOut: canShareOut, isInTrash: isInTrash, isTouch: isTouch)
         var disabled: Set<Item> = []
         if model.isSelecting {
             if isInTrash {
