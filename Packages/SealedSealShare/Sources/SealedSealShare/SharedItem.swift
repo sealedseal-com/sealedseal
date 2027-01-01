@@ -100,7 +100,7 @@ public struct ProvidedItem: SharedItem {
     /// The first one is the closest to the original.
     private let type: UTType?
     private let access: ScopedAccess
-    /// The type was only that of a caption; the file is something else.
+    /// The type was that of the text next to the address and says nothing about the file.
     private let isCaptionType = Flag()
 
     public init(_ provider: NSItemProvider) { self.init(provider, access: ScopedAccess()) }
@@ -197,18 +197,15 @@ public struct ProvidedItem: SharedItem {
         switch url.map({ check($0, isInPlace: isInPlace, as: type) }) {
         case .file?, nil: delivery.deliver(url)
         case .notAFile?: delivery.deliver(nil, problem: .notARegularFile)
-        // Short, so its progress is not followed.
-        case .textWithAddress?: _ = loadByAddress(delivery)
+        case .textWithAddress?:
+            isCaptionType.set()
+            // Short, so its progress is not followed.
+            _ = loadByAddress(delivery)
         }
     }
 
     private func loadByAddress(_ delivery: Delivery) -> Progress {
-        provider.loadObject(ofClass: URL.self) { url, _ in
-            if let url, UTType(filenameExtension: url.pathExtension)?.conforms(to: .text) != true {
-                isCaptionType.set()
-            }
-            delivery.deliver(url)
-        }
+        provider.loadObject(ofClass: URL.self) { url, _ in delivery.deliver(url) }
     }
 }
 

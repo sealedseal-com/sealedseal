@@ -105,13 +105,16 @@ import UniformTypeIdentifiers
     // MARK: Stored
 
     /// One item with the address of a file and its caption.
-    @Test(arguments: [nil, "Archive.zip"]) func fileIsReadInsteadOfItsCaption(name: String?) async throws {
-        for type in [UTType.utf8PlainText, .plainText] {
-            let source = try place.makeSource("Archive.zip", "content")
+    @Test(arguments: ["Archive.zip", "table.csv", "data.json", "a.qqq"])
+    func fileIsReadInsteadOfItsCaption(file: String) async throws {
+        for (type, name) in [
+            (UTType.utf8PlainText, nil), (.utf8PlainText, file), (.plainText, nil), (.plainText, file),
+        ] {
+            let source = try place.makeSource(file, "content")
             let provider = content(type, name: name)
             provider.registerObject(source as NSURL, visibility: .all)
             let (saved, data) = try await read(provider)
-            #expect(saved == "Archive.zip" && data == Data("content".utf8))
+            #expect(saved == file && data == Data("content".utf8))
         }
     }
 
