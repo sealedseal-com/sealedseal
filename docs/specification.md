@@ -292,7 +292,7 @@ A modern, minimalist interface with the emphasis on Mac, where there is room for
 ### Layout by window width
 
 - Narrow window (iPhone, iPad in Split View): a single column with drill-down navigation into folders.
-- Wide window (iPad, Mac): the folder tree on the left, content on the right. The line between them has the whole height of the window, also in the area of the title bar or the status bar.
+- Wide window (iPad, Mac): the folder tree on the left, content on the right. On the Mac the left side has only the folders directly in the vault, and the one the open folder lies in is highlighted. The folders above the open one are in the path over its name; on the Mac each opens on a click and takes dropped items, and those for which there is no room are in the menu … at the start of the path. The line between them has the whole height of the window, also in the area of the title bar or the status bar.
 - Works in portrait and landscape, and on iPad in multiple windows next to other apps. An iPhone does not turn upside down. Turning the device keeps the open file and its state.
 - On iPhone in landscape an open file has the controls of a wide window, because the content needs the height.
 
@@ -354,7 +354,7 @@ The previews show the Czech localization. File names and numbers in them are sam
 
 <figure>
 <img src="screens/mac-file-list.png" alt="Mac – file list" />
-<figcaption><strong>Mac – file list.</strong> Folder tree on the left, a list with each item's status, the list/grid switch, the Import button, local storage use on this Mac and the Lock button.</figcaption>
+<figcaption><strong>Mac – file list.</strong> Folders on the left (now only those at the top level), a list with each item's status, the list/grid switch, the Import button, local storage use on this Mac and the Lock button.</figcaption>
 </figure>
 
 <figure>

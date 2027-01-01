@@ -5,8 +5,10 @@ struct SidebarView: View {
     let model: VaultBrowser
     let onPrompt: (Prompt) -> Void
     let onSettings: (() -> Void)?
+    @Environment(\.isTouch) private var isTouch
 
     var body: some View {
+        let highlighted = model.highlightedFolder(isTouch: isTouch)
         VStack(alignment: .leading, spacing: 0) {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 4) {
@@ -21,7 +23,9 @@ struct SidebarView: View {
                         }
                     )
                     .dropsIntoFolder(nil, of: model)
-                    ForEach(model.folders) { folder in row(for: folder) }
+                    ForEach(model.sidebarFolders(isTouch: isTouch)) { folder in
+                        row(for: folder, isHighlighted: folder.id == highlighted)
+                    }
                     SidebarRow(
                         isSelected: model.isShowing(.trash), action: { go(to: .trash) },
                         label: {
@@ -45,12 +49,12 @@ struct SidebarView: View {
         .background(Theme.Colors.sidebar)
     }
 
-    private func row(for folder: FolderNode) -> some View {
-        let isSelected = model.isShowing(.folder(folder.id))
-        return SidebarRow(
-            isSelected: isSelected, action: { go(to: .folder(folder.id)) },
+    private func row(for folder: FolderNode, isHighlighted: Bool) -> some View {
+        SidebarRow(
+            isSelected: isHighlighted, isOpen: model.isShowing(.folder(folder.id)),
+            action: { go(to: .folder(folder.id)) },
             label: {
-                SidebarLabel(text: Text(verbatim: folder.entry.name), icon: "folder", isSelected: isSelected)
+                SidebarLabel(text: Text(verbatim: folder.entry.name), icon: "folder", isSelected: isHighlighted)
                     // Very deep folders stay readable.
                     .padding(.leading, CGFloat(min(folder.depth, 6)) * 20)
             }
@@ -67,7 +71,8 @@ struct SidebarView: View {
         #else
         .onDrag { VaultItemsDrag.provider(for: [folder.id]) }
         #endif
-        .accessibilityValue(Text(.mainWindow("Level \(folder.depth + 1)")))
+        // Always the same on the Mac.
+        .accessibilityValue(isTouch ? Text(.mainWindow("Level \(folder.depth + 1)")) : Text(verbatim: ""))
         .contextMenu { ItemMenu(model: model, entries: [folder.entry], isInTrash: false, onPrompt: onPrompt) }
         .task(id: model.revision) { await model.loadStatusForMenu(of: folder.id) }
         .dropsIntoFolder(folder.id, of: model)
@@ -110,10 +115,26 @@ struct SidebarView: View {
 extension VaultBrowser {
     /// `nil` also for a vault without content, where "0 bytes of 0 bytes" would say nothing.
     var shownUsage: StorageUsage? { usage.flatMap { $0.vaultBytes > 0 ? $0 : nil } }
+
+    /// The Mac has only the folders directly in the vault, iPad the whole tree.
+    func sidebarFolders(isTouch: Bool) -> [FolderNode] {
+        isTouch ? folders : folders.filter { $0.depth == 0 }
+    }
+
+    /// The open folder or, on the Mac, the one of the sidebar it lies in. `nil` when no row of a folder is highlighted.
+    func highlightedFolder(isTouch: Bool) -> FileID? {
+        guard !isShowingResults, case .folder(let open?) = location else { return nil }
+        guard !isTouch, let index = folders.firstIndex(where: { $0.id == open }) else { return open }
+        // Each folder is followed by everything in it.
+        return folders[...index].last { $0.depth == 0 }?.id
+    }
 }
 
 private struct SidebarRow<Label: View>: View {
+    /// Highlighted.
     let isSelected: Bool
+    /// `false` when only a folder inside is open. `nil` means the same as `isSelected`.
+    var isOpen: Bool?
     let action: () -> Void
     @ViewBuilder let label: Label
     @Environment(\.isTouch) private var isTouch
@@ -128,7 +149,7 @@ private struct SidebarRow<Label: View>: View {
                 .contentShape(shape)
         }
         .buttonStyle(.plain)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityAddTraits(isOpen ?? isSelected ? .isSelected : [])
     }
 }
 
