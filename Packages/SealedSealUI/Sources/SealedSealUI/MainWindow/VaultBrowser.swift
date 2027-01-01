@@ -45,7 +45,9 @@ public final class VaultBrowser {
     public private(set) var location = VaultLocation.folder(nil)
     /// The whole folder tree in the order it is shown, each folder followed by its subfolders.
     public private(set) var folders: [FolderNode] = []
+    /// The content of `location` in the order it is shown.
     public private(set) var items: [CatalogEntry] = []
+    private(set) var order: ItemOrder
     public internal(set) var usage: StorageUsage?
     /// Whether the vault synchronizes. Until then nothing in the window speaks of iCloud.
     public private(set) var isSynchronized = false
@@ -94,6 +96,9 @@ public final class VaultBrowser {
     @ObservationIgnored private let onLocked: () -> Void
     @ObservationIgnored private var anchor: FileID?
     @ObservationIgnored private var loadNumber = 0
+    @ObservationIgnored private let defaults: UserDefaults
+    /// A folder sorted by name, which is what `order` needs, and the trash as the vault gives it.
+    @ObservationIgnored private var loadedItems: [CatalogEntry] = [] { didSet { arrangeItems() } }
     /// The question for `usage` that runs now. There is never more than one, because each goes through all files.
     @ObservationIgnored var usageQuery: Task<Void, any Error>?
     /// Something has changed since the last question for `usage` began.
@@ -142,13 +147,14 @@ public final class VaultBrowser {
     @ObservationIgnored let filesInUse = DispatchGroup()
 
     /// - Parameters:
+    ///   - defaults: Keeps the order of the items.
     ///   - trashOriginal: Moves an imported original to the Trash of the Mac.
     ///   - onOpenFile: The one entry point for viewers. It gets a file, never a folder.
     ///     Without it, opening files is not offered.
     ///   - onLocked: Called once, after the Lock button or when the vault turns out to be locked. The browser is
     ///     already empty; the receiver locks the vault itself.
     public init(
-        service: any VaultService,
+        service: any VaultService, defaults: UserDefaults = .standard,
         trashOriginal: @escaping @Sendable (URL) throws -> Void = {
             try FileManager.default.trashItem(at: $0, resultingItemURL: nil)
         },
@@ -156,6 +162,8 @@ public final class VaultBrowser {
         onLocked: @escaping () -> Void
     ) {
         self.service = service
+        self.defaults = defaults
+        order = ItemOrder(from: defaults)
         thumbnails = Thumbnails { try await service.thumbnail(of: $0) }
         self.trashOriginal = trashOriginal
         self.onOpenFile = onOpenFile
@@ -202,7 +210,7 @@ public final class VaultBrowser {
     public func go(to location: VaultLocation) async {
         if location != self.location {
             self.location = location
-            items = []
+            loadedItems = []
             isLoaded = false
             loadFailed = false
             endSelecting()
@@ -230,7 +238,7 @@ public final class VaultBrowser {
             let newLocation = remainingLocation(in: newFolders)
             let newItems =
                 switch newLocation {
-                case .folder(let id): try await service.children(of: id)
+                case .folder(let id): await ItemOrder.byName(try await service.children(of: id))
                 case .trash: try await service.trash()
                 }
             let newIsSynchronized = try await service.isSynchronized()
@@ -242,7 +250,7 @@ public final class VaultBrowser {
             // The open folder is gone.
             if newLocation != location { endSelecting() }
             location = newLocation
-            items = newItems
+            loadedItems = newItems
             isSynchronized = newIsSynchronized
             isLoaded = true
             loadFailed = false
@@ -291,6 +299,20 @@ public final class VaultBrowser {
         let remaining = Set(newFolders.map(\.id))
         while let id = candidate, !remaining.contains(id) { candidate = folder(id)?.parent }
         return .folder(candidate)
+    }
+
+    // MARK: Order
+
+    /// Choosing the same criterion again turns the direction. The selection stays.
+    func sort(by criterion: ItemOrder.Criterion) {
+        guard !isLocked, location != .trash else { return }
+        order = order.choosing(criterion)
+        order.store(in: defaults)
+        arrangeItems()
+    }
+
+    private func arrangeItems() {
+        items = location == .trash ? loadedItems : order.sorted(loadedItems)
     }
 
     // MARK: Selection
@@ -379,7 +401,7 @@ public final class VaultBrowser {
         problem = nil
         notImportedCount = 0
         folders = []
-        items = []
+        loadedItems = []
         usage = nil
         isSynchronized = false
         statuses = [:]
