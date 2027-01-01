@@ -66,11 +66,15 @@ enum OutsideFolder {
     }
 
     typealias List = @Sendable (URL) async throws -> [Item]
+    typealias Read = @Sendable (_ folder: URL, _ isCancelled: () -> Bool) throws -> [Item]
+
+    static func list(_ folder: URL) async throws -> [Item] { try await list(folder, with: read) }
 
     /// A coordinated read, so that the service the folder belongs to can first download what is in it. It blocks no thread
-    /// of the caller and ends soon after its task is cancelled.
-    @concurrent static func list(_ folder: URL) async throws -> [Item] {
-        let request = ListRequest()
+    /// of the caller and ends soon after its task is cancelled, but never while the folder is still being read: the system
+    /// ends an app that is suspended during a coordinated read.
+    @concurrent static func list(_ folder: URL, with read: @escaping Read) async throws -> [Item] {
+        let request = ListRequest(read: read)
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { request.start(folder, $0) }
         } onCancel: {
@@ -78,17 +82,33 @@ enum OutsideFolder {
         }
     }
 
-    fileprivate static func read(_ folder: URL) throws -> [Item] {
+    private static func read(_ folder: URL, isCancelled: () -> Bool) throws -> [Item] {
         let keys: Set<URLResourceKey> = [.isDirectoryKey, .isPackageKey, .isSymbolicLinkKey]
-        return try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys))
-            .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
-            .map { url in
-                // When nothing is known about an item, its import says what is wrong with it.
-                let values = try? url.resourceValues(forKeys: keys)
-                if values?.isSymbolicLink == true { return Item(url: url, kind: .other) }
-                guard values?.isDirectory == true else { return Item(url: url, kind: .file) }
-                return Item(url: url, kind: values?.isPackage == true ? .other : .folder)
-            }
+        var problem: (any Error)?
+        // One after another, so that a large folder can be left in the middle.
+        let found = FileManager.default.enumerator(
+            at: folder, includingPropertiesForKeys: Array(keys), options: .skipsSubdirectoryDescendants
+        ) { _, error in
+            problem = error
+            return false
+        }
+        guard let found else { throw VaultError.sourceUnreadable }
+        var items: [Item] = []
+        while !isCancelled(), let url = found.nextObject() as? URL {
+            items.append(Item(url: url, kind: kind(of: try? url.resourceValues(forKeys: keys))))
+        }
+        if let problem { throw problem }
+        if isCancelled() { throw CancellationError() }
+        return items.sorted {
+            $0.url.lastPathComponent.localizedStandardCompare($1.url.lastPathComponent) == .orderedAscending
+        }
+    }
+
+    /// When nothing is known about an item, its import says what is wrong with it.
+    private static func kind(of values: URLResourceValues?) -> Item.Kind {
+        if values?.isSymbolicLink == true { return .other }
+        guard values?.isDirectory == true else { return .file }
+        return values?.isPackage == true ? .other : .folder
     }
 
     fileprivate static func isOnlyInCloud(_ folder: URL) -> Bool {
@@ -98,48 +118,61 @@ enum OutsideFolder {
 }
 
 private final class ListRequest: Sendable {
-    private enum State {
-        case new
-        case waiting(CheckedContinuation<[OutsideFolder.Item], any Error>)
-        case finished
+    private struct State {
+        var continuation: CheckedContinuation<[OutsideFolder.Item], any Error>?
+        var isReading = false
+        var isCancelled = false
     }
 
-    private let state = Mutex(State.new)
+    private let read: OutsideFolder.Read
+    private let state = Mutex(State())
     private let queue = OperationQueue()
     // Not marked as sendable, but `cancel` may be called from any thread; nothing else is called twice.
     private nonisolated(unsafe) let coordinator = NSFileCoordinator()
 
+    init(read: @escaping OutsideFolder.Read) { self.read = read }
+
     func start(_ folder: URL, _ continuation: CheckedContinuation<[OutsideFolder.Item], any Error>) {
         let isCancelled = state.withLock { state in
-            if case .finished = state { return true }
-            state = .waiting(continuation)
-            return false
+            if !state.isCancelled { state.continuation = continuation }
+            return state.isCancelled
         }
         guard !isCancelled else { return continuation.resume(throwing: CancellationError()) }
         let wasInCloud = OutsideFolder.isOnlyInCloud(folder)
         let intent = NSFileAccessIntent.readingIntent(with: folder)
         coordinator.coordinate(with: [intent], queue: queue) { [self] error in
-            do {
-                if let error { throw error }
-                finish(.success(try OutsideFolder.read(intent.url)))
-            } catch {
-                // The error of the system contains the path.
-                finish(.failure(wasInCloud ? VaultError.sourceDownloadFailed : .sourceUnreadable))
+            let canRead = state.withLock { state in
+                state.isReading = !state.isCancelled
+                return state.isReading
             }
+            // Cancelled while it was waiting, so the task has its answer.
+            guard canRead else { return }
+            let result = Result {
+                if let error { throw error }
+                return try read(intent.url) { self.state.withLock { $0.isCancelled } }
+            }.mapError { error -> any Error in
+                if error is CancellationError { return error }
+                // The error of the system contains the path.
+                return wasInCloud ? VaultError.sourceDownloadFailed : .sourceUnreadable
+            }
+            finish(result)
         }
     }
 
     func cancel() {
-        finish(.failure(CancellationError()))
+        let isWaiting = state.withLock { state in
+            state.isCancelled = true
+            return !state.isReading
+        }
+        if isWaiting { finish(.failure(CancellationError())) }
         coordinator.cancel()
     }
 
     /// Only the first result counts.
     private func finish(_ result: Result<[OutsideFolder.Item], any Error>) {
-        let continuation = state.withLock { state -> CheckedContinuation<[OutsideFolder.Item], any Error>? in
-            defer { state = .finished }
-            if case .waiting(let continuation) = state { return continuation }
-            return nil
+        let continuation = state.withLock { state in
+            defer { state.continuation = nil }
+            return state.continuation
         }
         continuation?.resume(with: result)
     }

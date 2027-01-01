@@ -1,6 +1,7 @@
 import Foundation
 import SealedSealCore
 import SealedSealInMemoryVault
+import Synchronization
 import Testing
 
 @testable import SealedSealUI
@@ -187,6 +188,38 @@ import Testing
         await browser.importFolders([try makeFolder("Trip", ["a.txt"])], into: nil)
         #expect(try await tree().isEmpty)
         #expect(browser.importOutcome == nil && browser.importProgress == nil && browser.importQueue.isEmpty)
+    }
+
+    /// The app must not be suspended during a coordinated read, so the time in the background is needed until its end.
+    @Test func cancelledListingWaitsForItsRead() async throws {
+        let folder = try makeFolder("Trip", ["a.txt"])
+        let hasEnded = Mutex(false)
+        let (started, start) = AsyncStream.makeStream(of: Void.self)
+        let listing = Task {
+            try await OutsideFolder.list(
+                folder,
+                with: { _, isCancelled in
+                    start.yield()
+                    // On a thread of its own, not one of the cooperative pool.
+                    while !isCancelled() { Thread.sleep(forTimeInterval: 0.005) }
+                    Thread.sleep(forTimeInterval: 0.1)
+                    hasEnded.withLock { $0 = true }
+                    throw CancellationError()
+                })
+        }
+        for await _ in started { break }
+        listing.cancel()
+        await #expect(throws: CancellationError.self) { try await listing.value }
+        #expect(hasEnded.withLock { $0 })
+    }
+
+    @Test func cancelledListingReadsNothing() async throws {
+        let folder = try makeFolder("Trip", ["a.txt"])
+        let listing = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await OutsideFolder.list(folder)
+        }
+        await #expect(throws: CancellationError.self) { try await listing.value }
     }
 
     /// The time in the background ran out.
