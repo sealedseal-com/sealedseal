@@ -92,20 +92,34 @@ import VideoToolbox
         Issue.record("Nothing came in time", sourceLocation: location)
     }
 
+    /// The player gives up until the video is stuck. While it still reads ahead, the video rightly starts again once the
+    /// content is there, and a player without sound then gives up again. The video has only a few chunks to read.
+    private func giveUp(
+        _ player: RecordingPlayer, of video: VideoPlayerModel, notifies: Bool = true,
+        at location: SourceLocation = #_sourceLocation
+    ) async throws {
+        for _ in 0..<10 where !video.isStuck {
+            let starts = player.starts.count
+            player.giveUp(notifies: notifies)
+            try await wait(at: location) { video.isStuck || player.starts.count > starts }
+        }
+        #expect(video.isStuck, sourceLocation: location)
+    }
+
     @Test(arguments: [true, false]) func givingUpIsNoDamage(notifies: Bool) async throws {
         let (video, player) = open(try await reader())
         try await wait { video.isReady }
         video.seek(to: 4)
         try await wait { !video.isSeeking }
         player.hasNoSound = true
-        for count in 1...2 {
+        for _ in 1...2 {
+            let starts = player.starts.count
             video.togglePlayback()
-            #expect(player.starts.count == count)
+            #expect(player.starts.count == starts + 1)
             #expect(!video.isStuck)
             try await wait { video.isPlaying && !video.isRunning }
-            player.giveUp(notifies: notifies)
-            try await wait { video.isStuck }
-            #expect(!video.isPlaying)
+            try await giveUp(player, of: video, notifies: notifies)
+            try await wait { !video.isPlaying }
             #expect(video.isReady && video.time == 4)
         }
         // The sound is back.
@@ -136,8 +150,7 @@ import VideoToolbox
         player.hasNoSound = true
         // The missing sound has nothing to do with the damage; the rest of the video can still be played.
         video.togglePlayback()
-        player.giveUp()
-        try await wait { video.isStuck }
+        try await giveUp(player, of: video)
         #expect(failures.all.isEmpty)
         video.togglePlayback()
         player.giveUp(cause: 0)
@@ -257,8 +270,7 @@ import VideoToolbox
         try await wait { video.isReady }
         player.hasNoSound = true
         video.togglePlayback()
-        player.giveUp()
-        try await wait { video.isStuck }
+        try await giveUp(player, of: video)
         player.failItem(Self.noSound)
         // Only another report of the same failure.
         player.giveUp(cause: 0)
@@ -340,8 +352,7 @@ import VideoToolbox
         video.togglePlayback()
         video.seek(to: 4)
         try await wait { !video.isSeeking }
-        player.giveUp(notifies: false)
-        try await wait { video.isStuck }
+        try await giveUp(player, of: video, notifies: false)
         #expect(video.time == 4)
         video.close()
     }
