@@ -29,7 +29,7 @@ The structure of the vault, so folders, items, names and places, must reach the 
 
 1. **Account and zones.** The account must be the one the vault belongs to and the zones must have the identifiers this device knows. Otherwise the sync stops and nothing is sent, received or released.
 2. **Fetch.** Changes of the catalog come by pages. Each page and the position after it are stored together, so an interruption loses nothing. When iCloud no longer knows the position, everything is fetched again.
-3. **Apply.** The open vault merges what came. While it is locked, the changes wait on the device, still sealed.
+3. **Apply.** The open vault merges what came. While it is locked, the changes wait on the device, still sealed. A record that cannot be read or stored waits there too and holds back no other one. An item whose folder has not arrived is shown nowhere for a day at most, see below.
 4. **Send.** The header and entries, then deletions. When the fetch fails, entries are sent all the same and deletions wait.
 
 What follows runs next to the cycles, and the next cycle does not wait for it: thumbnails, the entries of files whose content is complete, the removal of deleted content and the questions whether content is still in iCloud. Chunks are uploaded and downloaded next to both, six and three at once; what somebody is watching goes first. Only one of the two works with the entries at a time, and what runs next to the cycle never holds them while it waits for an answer about chunks.
@@ -45,6 +45,26 @@ A request of the catalog is small, so it is repeated after 30 seconds without an
 After a return to the app the transfers go on at once, without waiting for the cycle, once a cycle has checked the account and the zones since they were last stopped. The answers count only under the conditions below.
 
 One device cannot know about changes another one has not sent yet. Nothing in iCloud says that they exist.
+
+### An item without its folder
+
+An item can arrive before the folder it is in, for example when the folder was renamed while a long import was being sent, or when iCloud refused only the folder. It does not belong to the root, so it is not shown there. The status says how many such items there are, and they appear in their place when the folder arrives. After a day they are shown in the root, so that nothing stays invisible for good. An item whose folder was deleted is shown in the root at once: nobody waits for that folder.
+
+### What the status of the vault says
+
+Only the first of these that applies is shown:
+
+1. What stops the sync, or what has failed.
+2. **Loading the catalog**, in a vault that was just joined.
+3. **Checking for changes**, when this device has not known for a minute or longer that it has everything: after an unlock, a start, a return to the app or to the network. It stays until the changes of the other devices are applied, whatever else waits.
+4. **Changes waiting to be sent.** They are counted right after each change and after each request that sent some. They come before the upload, because without them the other devices show another structure.
+5. **Uploading**, or **Waiting for Wi-Fi**.
+6. Items that cannot be read, or that wait for their folder.
+7. **Synchronized**, only when iCloud had nothing new less than a minute ago and the open vault has applied everything. Otherwise **Last checked** with the day and time.
+
+"Synchronized" is therefore about what iCloud has. It cannot know about changes that are still only on another device.
+
+When the subscription or the registration for notifications fails, the sync still works by asking. The settings say so in a note; the status bar does not.
 
 A locked vault has no key. It can still send and receive sealed data, but it merges nothing until the unlock. A new entry is sent only when the device still remembers from the time before the lock whether it is a file or a folder. Only that is kept, only in memory and only until the entry is sent.
 
@@ -119,6 +139,7 @@ The trash is emptied after 30 days by the first device that is unlocked and onli
 | The device is full | Downloads stop, uploads go on |
 | The app ends at any moment | The next start goes on from what was confirmed; at most the chunks on their way are sent again |
 | A damaged header in iCloud | A device with the vault keeps its own and says so; a change of the password repairs iCloud. A new device cannot join until then |
+| An entry cannot be read, or the database refuses it | It waits in the `inbox`, the others are applied. The status says how many there are. Each cycle tries it again |
 | A chunk is missing or damaged in iCloud | It is tried once more, then the file is shown as damaged |
 
 ### Transfers that stand still
@@ -137,7 +158,7 @@ The icon of a status is animated by that and by nothing else:
 
 - **A file** when it is in `moving` and its status is uploading or downloading. One that waits for its turn, waits for a repeat or stands is still.
 - **A folder** when that applies to a file in it and to the direction its own status tells. A folder that waits for an upload is still although a file in it is being downloaded.
-- **The status bar** while it speaks of the upload and a file being uploaded moves. It has no arrow for downloads.
+- **The status bar** while it speaks of the upload or of unsent changes and a file being uploaded moves. It has no arrow for downloads.
 - **After the return to an upload that went on without the app** what arrived meanwhile changes the percentage, but only new progress moves the icon. The reports of the first 5 seconds after attaching to an operation are taken for old ones.
 - Without a connection, an account or the vault in iCloud nothing is animated, even when the last progress was a moment ago.
 - Rows outside the screen, a covered or locked vault, an app that is not active and Reduce Motion: no animation. VoiceOver does not announce it.
@@ -194,6 +215,7 @@ When the account changes in the middle of an upload, a few sealed chunks and ent
 - `StalledTransferTests`: requests without an answer, a transfer that stops in the middle or is only slow, a suspension, a long throttling and the return after an expired background task, with a clock the test controls.
 - `CatalogFirstTests`: changes of the structure during a long import and while a transfer, a thumbnail, a question or the subscription stands; the catalogs of two devices are compared whole.
 - `FinishedFilesTests`: a file is finished while others wait, also with the vault locked; the other device gets it at once; a failed chunk goes before later files; an account that is not ready; a chunk or an entry that iCloud has lost.
+- `TruthfulStatusTests`: when the vault counts as checked, the number of unsent changes, missing notifications. `WaitingForFolderTests` of `SealedSealStorage`: an item before its folder and a refused record.
 - `CatalogWatchTests`: the questions every 10 seconds, when they stop and how they slow down.
 - `CatalogSimulation`: how many seconds a change takes to the other device during an import of 130 files with 1.8 GB. It measures and runs only with `SIMULATE=1`.
 - `ElsewhereTests`: the progress of another device, how often and about what iCloud is asked, an entry that comes late or never.

@@ -59,6 +59,14 @@ Prepare two different made-up videos of about 2 GB and a folder with about 100 s
 | C5 | During an upload, **iPhone:** import the folder with small files. At once, **Mac:** rename a folder, move a file into another folder, put one into the trash, restore it and delete another one permanently | Within 30 seconds after the last change both devices show the same folders, names, places, trash and numbers of items. Files not uploaded yet are in their right places too |
 | C6 | **Mac:** lock the vault. **iPhone:** make two folders and rename a third one. **Mac:** unlock | All three changes within a few seconds, before any content |
 
+**What the status says.** With both apps open:
+
+| # | Do | Expect |
+| --- | --- | --- |
+| C7 | **Mac:** lock the vault for 2 minutes, make a folder on the iPhone meanwhile, unlock and watch the status bar | **Checking for changes…** (Kontrolují se změny…) until the folder is there, then **Synchronized** (Synchronizováno). It may take less than a second |
+| C8 | **iPhone:** turn on airplane mode, rename a folder, then turn it off | **Waiting for a connection** (Čeká se na připojení), then **Checking for changes…** or the number of changes waiting to be sent, then **Synchronized**. Never **Synchronized** while the Mac still shows the old name for more than 30 seconds |
+| C9 | Open the settings of both apps | No note that iCloud does not announce changes to this device. If it is there, send it together with the version of the system |
+
 **What the numbers mean.** Send all of them, also when they are good.
 
 - C2 about as fast as C1: the system does not hold the catalog back. Nothing more is needed.
