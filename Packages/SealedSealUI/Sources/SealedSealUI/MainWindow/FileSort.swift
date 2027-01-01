@@ -30,17 +30,6 @@ enum FileSort: CaseIterable {
     /// The system does not say that these are documents.
     private static let oldDocuments: Set = ["doc", "xls", "ppt"]
 
-    var icon: String {
-        switch self {
-        case .picture: "photo"
-        case .video: "play.rectangle"
-        case .sound: "waveform"
-        case .archive: "archivebox"
-        case .document: "doc.text"
-        case .other: "doc"
-        }
-    }
-
     var title: LocalizedStringResource {
         switch self {
         case .picture: .mainWindow("Picture")

@@ -30,6 +30,17 @@ public enum Theme {
         public static let error = Color(hex: 0xF2A09A)
     }
 
+    /// The pictures of folders and of files without a thumbnail. The gradients go from the top down.
+    enum ItemIcons {
+        static let folderBack = Gradient(colors: [Color(hex: 0x4FB9B0), Color(hex: 0x3FA39B)])
+        /// Also the turned corner of a file.
+        static let folderFront = Gradient(colors: [Color(hex: 0x9DF0E6), Color(hex: 0x68D2C7)])
+        static let folderEdge = Color.white.opacity(0.55)
+        static let sheet = Gradient(colors: [Color(hex: 0xFBFDFD), Color(hex: 0xDDE5E8)])
+        static let sign = Color(hex: 0x2F9A91)
+        static let signWithIncreasedContrast = Color(hex: 0x12635C)
+    }
+
     public enum Fonts {
         #if os(macOS)
         public static let title = Font.system(size: 22, weight: .semibold)
