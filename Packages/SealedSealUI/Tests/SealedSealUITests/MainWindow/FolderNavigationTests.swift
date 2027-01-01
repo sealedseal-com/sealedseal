@@ -163,7 +163,9 @@ import Testing
         }
     }
 
-    /// On iPad also at the edges of the targets, which are higher than the text.
+    /// On iPad at the edges of the targets, which are higher than the text. The drag is the one of the Mac also there: a
+    /// pasteboard cannot stand for a drag on iPad, because macOS 26 gives no data of our type from it. What iPad drags is
+    /// in `ItemsDragTests`.
     @Test(arguments: [false, true]) func foldersOfPathTakeDrops(isTouch: Bool) async throws {
         for (names, size) in [(Self.short, CGSize(width: 1000, height: 90)), (Self.long, Self.narrowest)] {
             let fixture = try await makeFixture(names)
@@ -179,18 +181,15 @@ import Testing
                     let file = try await fixture.service.addFile(
                         named: "\(name) \(edge).txt", content: Data("made up".utf8), into: open)
                     await browser.reload()
-                    // iPad has no drag of the Mac, only the identifiers in the dropped data.
-                    let drag = isTouch ? nil : try #require(browser.startDrag(of: [file]))
+                    let drag = try #require(browser.startDrag(of: [file]))
                     let window = header(of: browser, isTouch: isTouch, size: size)
                     defer { window.close() }
                     let place = try #require(Self.element(name, in: window)?.frame)
                     let point = CGPoint(x: place.midX, y: place.minY + place.height * edge)
-                    let info = Drop(
-                        of: isTouch ? try JSONEncoder().encode([file.id]) : Data(),
-                        at: window.convertPoint(fromScreen: point), in: window)
+                    let info = Drop(at: window.convertPoint(fromScreen: point), in: window)
                     defer { info.draggingPasteboard.releaseGlobally() }
-                    try #require(info.perform())
-                    #expect(drag?.takeForMove() == nil)
+                    try #require(info.perform(), "\(name) at \(edge) of the height of \(place)")
+                    #expect(drag.takeForMove() == nil)
                     try await wait(for: "the move to \(name)") { !browser.items.contains { $0.id == file.id } }
                     #expect(try await fixture.service.children(of: folder).contains { $0.id == file.id })
                 }
@@ -450,12 +449,12 @@ import Testing
     var numberOfValidItemsForDrop = 1
     let springLoadingHighlight = NSSpringLoadingHighlight.none
 
-    init(of data: Data, at place: CGPoint, in window: NSWindow) {
+    init(at place: CGPoint, in window: NSWindow) {
         draggingLocation = place
         draggingDestinationWindow = window
         super.init()
         let item = NSPasteboardItem()
-        item.setData(data, forType: .vaultItems)
+        item.setData(Data(), forType: .vaultItems)
         draggingPasteboard.writeObjects([item])
     }
 

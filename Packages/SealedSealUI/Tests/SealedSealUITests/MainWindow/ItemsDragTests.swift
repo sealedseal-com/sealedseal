@@ -218,6 +218,16 @@ import Testing
         #expect(try fixture.written.isEmpty && browser.exportQuestion == nil)
     }
 
+    /// iPhone and iPad have no `ItemsDrag`, only the identifiers in the dragged data.
+    @Test func itemsDraggedByTouchAreMoved() async throws {
+        let fixture = try await Fixture()
+        let browser = fixture.browser
+        let ids = fixture.files.prefix(2).map(\.id)
+        #expect(browser.takeDrop([VaultItemsDrag.provider(for: ids)], into: fixture.photos.id, isTouch: true))
+        try await fixture.wait(for: "the move") { !browser.items.contains { ids.contains($0.id) } }
+        #expect(try await Set(fixture.service.children(of: fixture.photos.id).map(\.id)) == Set(ids))
+    }
+
     @Test func fileFromOutsideIsImportedAfterDrag() async throws {
         let fixture = try await Fixture()
         let browser = fixture.browser
