@@ -2,7 +2,11 @@
 import AppKit
 
 /// Passes the events of the Mac to the app: locks when the screen locks, another user takes over or the Mac sleeps,
-/// covers the windows while the app is not active and reports the activity of the user to `AutoLock`.
+/// covers the windows while the app is in the background and tells that to `BackgroundLock`, and reports the activity of
+/// the user to `AutoLock`.
+///
+/// The app is in the background when another app is active, when it is hidden and when none of its windows is open. Its
+/// own sheets, panels, popovers and menus do not count as windows, but they do not make another app active either.
 @MainActor
 public final class MacLockMonitor: NSObject {
     /// Not documented by Apple, but there is no documented notification of a locked screen.
@@ -12,29 +16,37 @@ public final class MacLockMonitor: NSObject {
 
     private let model: AppModel
     private let autoLock: AutoLock
+    private let backgroundLock: BackgroundLock
     private let workspaceCenter: NotificationCenter
     private let distributedCenter: NotificationCenter
     private let appCenter: NotificationCenter
     private let windows: () -> [NSWindow]
     private var isStarted = false
+    private var isActive = true
+    private var isHidden = false
+    private var isInBackground = false
+    /// Windows that are being minimized or closed, which are still visible.
+    private var leavingWindows: Set<ObjectIdentifier> = []
     /// Windows above the cover are made transparent. The value is the transparency to return to.
     private var hiddenWindows: [NSWindow: CGFloat] = [:]
     /// Run while the app is covered, because a window can also be presented in the background.
     private var hidingObservers: [CFRunLoopObserver] = []
 
-    public convenience init(model: AppModel, autoLock: AutoLock) {
+    public convenience init(model: AppModel, autoLock: AutoLock, backgroundLock: BackgroundLock) {
         self.init(
-            model: model, autoLock: autoLock, workspaceCenter: NSWorkspace.shared.notificationCenter,
+            model: model, autoLock: autoLock, backgroundLock: backgroundLock,
+            workspaceCenter: NSWorkspace.shared.notificationCenter,
             distributedCenter: DistributedNotificationCenter.default(), appCenter: .default)
     }
 
     init(
-        model: AppModel, autoLock: AutoLock, workspaceCenter: NotificationCenter,
-        distributedCenter: NotificationCenter, appCenter: NotificationCenter,
+        model: AppModel, autoLock: AutoLock, backgroundLock: BackgroundLock,
+        workspaceCenter: NotificationCenter, distributedCenter: NotificationCenter, appCenter: NotificationCenter,
         windows: @escaping () -> [NSWindow] = { NSApp?.windows ?? [] }
     ) {
         self.model = model
         self.autoLock = autoLock
+        self.backgroundLock = backgroundLock
         self.workspaceCenter = workspaceCenter
         self.distributedCenter = distributedCenter
         self.appCenter = appCenter
@@ -68,8 +80,17 @@ public final class MacLockMonitor: NSObject {
         for (center, name, selector) in [
             (workspaceCenter, NSWorkspace.sessionDidResignActiveNotification, #selector(lock)),
             (workspaceCenter, NSWorkspace.willSleepNotification, #selector(lockBeforeSleep)),
-            (appCenter, NSApplication.willResignActiveNotification, #selector(cover)),
-            (appCenter, NSApplication.didBecomeActiveNotification, #selector(uncover)),
+            (appCenter, NSApplication.willResignActiveNotification, #selector(appWillResignActive)),
+            (appCenter, NSApplication.didBecomeActiveNotification, #selector(appDidBecomeActive)),
+            (appCenter, NSApplication.didHideNotification, #selector(appDidHide)),
+            (appCenter, NSApplication.didUnhideNotification, #selector(appDidUnhide)),
+            // Before the animation, so that it already shows the cover.
+            (appCenter, NSWindow.willMiniaturizeNotification, #selector(windowWillLeave)),
+            (appCenter, NSWindow.willCloseNotification, #selector(windowWillLeave)),
+            (appCenter, NSWindow.didMiniaturizeNotification, #selector(windowDidLeave)),
+            (appCenter, NSWindow.didDeminiaturizeNotification, #selector(windowDidAppear)),
+            (appCenter, NSWindow.didBecomeKeyNotification, #selector(windowDidAppear)),
+            (appCenter, NSWindow.didChangeOcclusionStateNotification, #selector(windowDidChange)),
         ] {
             center.addObserver(self, selector: selector, name: name, object: nil)
         }
@@ -90,7 +111,73 @@ public final class MacLockMonitor: NSObject {
         _ = isDone.wait(timeout: .now() + Self.longestDelayOfSleep)
     }
 
-    @objc private func cover() {
+    // MARK: Background
+
+    @objc private func appWillResignActive() {
+        isActive = false
+        update()
+    }
+
+    @objc private func appDidBecomeActive() {
+        isActive = true
+        update()
+    }
+
+    @objc private func appDidHide() {
+        isHidden = true
+        update()
+    }
+
+    @objc private func appDidUnhide() {
+        isHidden = false
+        update()
+    }
+
+    @objc private func windowWillLeave(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow, !Self.isAboveCover(window) else { return }
+        leavingWindows.insert(ObjectIdentifier(window))
+        update()
+    }
+
+    @objc private func windowDidLeave(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow else { return }
+        leavingWindows.remove(ObjectIdentifier(window))
+        update()
+    }
+
+    @objc private func windowDidAppear(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow else { return }
+        leavingWindows.remove(ObjectIdentifier(window))
+        // It is on its way to the screen, whatever it says itself.
+        update(appearing: window)
+    }
+
+    /// Also a window that appears or goes away without any other notification.
+    @objc private func windowDidChange(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow else { return }
+        if !window.isVisible { leavingWindows.remove(ObjectIdentifier(window)) }
+        update()
+    }
+
+    private func update(appearing: NSWindow? = nil) {
+        let hasWindow = windows().contains { window in
+            !Self.isAboveCover(window) && !leavingWindows.contains(ObjectIdentifier(window))
+                && (window === appearing || (window.isVisible && !window.isMiniaturized))
+        }
+        let isInBackground = !isActive || isHidden || !hasWindow
+        guard isInBackground != self.isInBackground else { return }
+        self.isInBackground = isInBackground
+        if isInBackground {
+            cover()
+            backgroundLock.sceneChanged(to: .background)
+        } else {
+            // First the lock, if the time is over, so that nothing of the vault appears.
+            backgroundLock.sceneChanged(to: .active)
+            showHiddenWindows()
+        }
+    }
+
+    private func cover() {
         model.isCovered = true
         hideWindowsAboveCover()
         guard hidingObservers.isEmpty else { return }
@@ -105,12 +192,11 @@ public final class MacLockMonitor: NSObject {
         for observer in hidingObservers { CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes) }
     }
 
-    @objc private func uncover() {
+    private func showHiddenWindows() {
         for observer in hidingObservers { CFRunLoopObserverInvalidate(observer) }
         hidingObservers = []
         for (window, alpha) in hiddenWindows { window.alphaValue = alpha }
         hiddenWindows = [:]
-        model.isCovered = false
     }
 
     private func hideWindowsAboveCover() {

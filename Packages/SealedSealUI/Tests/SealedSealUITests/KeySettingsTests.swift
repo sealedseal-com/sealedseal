@@ -304,8 +304,7 @@ struct SettingsRenderings {
         await service.damageRecoveryPart()
         let model = AppModel(service: service)
         await model.start()
-        let defaults = MemoryDefaults()
-        let view = SettingsView(model: model, autoLock: AutoLock(defaults: defaults, onExpire: {}))
+        let view = macSettings(model)
         func render(_ name: String) async throws {
             try await OffscreenRenderer.render(view, named: name, size: CGSize(width: 460, height: 640))
         }

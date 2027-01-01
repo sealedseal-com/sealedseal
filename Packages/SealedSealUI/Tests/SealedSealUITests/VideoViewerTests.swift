@@ -395,9 +395,13 @@ import VideoToolbox
             onExpire: { model.beginLocking() })
         model.autoLock = autoLock
         let center = NotificationCenter()
+        let window = WindowStub()
+        let backgroundLock = BackgroundLock(model: model, autoLock: autoLock, defaults: MemoryDefaults())
+        // At once the lock would close the video before the test looks at it.
+        backgroundLock.minutes = 5
         let monitor = MacLockMonitor(
-            model: model, autoLock: autoLock, workspaceCenter: NotificationCenter(),
-            distributedCenter: NotificationCenter(), appCenter: center, windows: { [] })
+            model: model, autoLock: autoLock, backgroundLock: backgroundLock, workspaceCenter: NotificationCenter(),
+            distributedCenter: NotificationCenter(), appCenter: center, windows: { [window] })
         monitor.observe()
         // The lock asks for the time when it starts to wait and whenever the video starts or stops.
         autoLock.registerActivity()

@@ -93,7 +93,9 @@ public final class VaultBrowser {
     public internal(set) var importOutcome: ImportOutcome? {
         didSet { if oldValue?.photoDeletion == .checking, !isPhotoCheckRunning { onPhotoCheckEnd() } }
     }
-    var runningExports = 0
+    private var runningExports = 0
+    /// How far each of them is.
+    @ObservationIgnored private var exportSteps: [UUID: ExportStep] = [:]
     public var isExporting: Bool { runningExports > 0 }
     #if os(macOS)
     /// The dragged files that wait for the answer of the user before they are written.
@@ -166,6 +168,8 @@ public final class VaultBrowser {
     /// Called when a running import ends or is told to end, also by a lock. It may be called more than once.
     @ObservationIgnored var onImportEnd: () -> Void = {}
     @ObservationIgnored var backgroundImport: BackgroundImport?
+    /// Only on the Mac.
+    @ObservationIgnored var backgroundHold: BackgroundHold?
     /// Tests replace it.
     @ObservationIgnored var photoLibrary: any PhotoLibrary = SystemPhotoLibrary()
     /// The check of the originals in Photos before they are deleted.
@@ -417,6 +421,34 @@ public final class VaultBrowser {
         selection.formIntersection(ids)
         if let id = cursor, !ids.contains(id) { cursor = nil }
         if let id = anchor, !ids.contains(id) { anchor = nil }
+    }
+
+    // MARK: Export
+
+    /// Runs the writing of one file outside of the vault and follows its progress.
+    func trackExport(
+        _ writing: (_ progress: @escaping @Sendable (ExportStep) -> Void) async throws -> Void
+    ) async throws {
+        let id = UUID()
+        exportSteps[id] = .writing(0)
+        runningExports += 1
+        defer {
+            exportSteps[id] = nil
+            runningExports -= 1
+            // After a lock another browser may be exporting.
+            if !isExporting, !isLocked { backgroundHold?.end(.exporting) }
+        }
+        backgroundHold?.keep(.exporting)
+        try await writing { [weak self] step in
+            Task { @MainActor in self?.advanceExport(id, to: step) }
+        }
+    }
+
+    /// Reports come from any thread and may arrive late or out of order.
+    private func advanceExport(_ id: UUID, to step: ExportStep) {
+        guard !isLocked, let earlier = exportSteps[id], step.isAhead(of: earlier) else { return }
+        exportSteps[id] = step
+        backgroundHold?.keep(.exporting)
     }
 
     // MARK: Lock and errors

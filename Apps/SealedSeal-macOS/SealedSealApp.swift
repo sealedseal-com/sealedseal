@@ -8,6 +8,7 @@ struct SealedSealApp: App {
     @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
     @State private var model: AppModel
     @State private var autoLock: AutoLock
+    @State private var backgroundLock: BackgroundLock
     @State private var lockMonitor: MacLockMonitor
     @State private var about = AboutPresenter(bundle: .main)
 
@@ -20,7 +21,10 @@ struct SealedSealApp: App {
         model.autoLock = autoLock
         _model = State(initialValue: model)
         _autoLock = State(initialValue: autoLock)
-        _lockMonitor = State(initialValue: MacLockMonitor(model: model, autoLock: autoLock))
+        let backgroundLock = BackgroundLock(model: model, autoLock: autoLock)
+        _backgroundLock = State(initialValue: backgroundLock)
+        _lockMonitor = State(
+            initialValue: MacLockMonitor(model: model, autoLock: autoLock, backgroundLock: backgroundLock))
         if cloud != nil {
             let triggers = SyncTriggers(target: service)
             AppDelegate.syncTriggers = triggers
@@ -45,7 +49,7 @@ struct SealedSealApp: App {
         .commands { AboutCommands(about: about) }
 
         Settings {
-            SettingsView(model: model, autoLock: autoLock)
+            SettingsView(model: model, autoLock: autoLock, backgroundLock: backgroundLock)
                 // A typed password must not wait in a closed window.
                 .onDisappear { model.keys.cancel() }
         }

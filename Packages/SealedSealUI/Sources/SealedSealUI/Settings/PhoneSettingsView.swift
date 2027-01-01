@@ -117,11 +117,7 @@ private struct MinutesPicker: View {
         Text(title).accessibilityHidden(true)
         Picker(selection: $minutes) {
             ForEach(choices, id: \.self) { minutes in
-                if minutes == 0 {
-                    Text(.settings("Immediately"))
-                } else {
-                    Text(Duration.seconds(minutes * 60), format: .units(allowed: [.minutes], width: .wide))
-                }
+                MinutesText(minutes: minutes)
             }
         } label: {
             Text(title)

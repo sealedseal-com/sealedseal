@@ -131,6 +131,8 @@ extension VaultBrowser {
 
     private func run(_ jobs: [ImportJob]) async {
         guard !isLocked, !jobs.isEmpty else { return }
+        backgroundHold?.keep(.importing)
+        guard !isLocked else { return }
         importQueue += jobs
         if importProgress != nil {
             importProgress?.totalFiles += jobs.count

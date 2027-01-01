@@ -167,3 +167,16 @@ extension LocalizedStringResource {
         .settings("The stored recovery key is damaged and cannot open the vault. Create a new one.")
     }
 }
+
+/// A choice of the time before a lock.
+struct MinutesText: View {
+    let minutes: Int
+
+    var body: some View {
+        if minutes == 0 {
+            Text(.settings("Immediately"))
+        } else {
+            Text(Duration.seconds(minutes * 60), format: .units(allowed: [.minutes], width: .wide))
+        }
+    }
+}

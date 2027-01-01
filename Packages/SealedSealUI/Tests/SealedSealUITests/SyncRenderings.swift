@@ -50,7 +50,7 @@ struct SyncRenderings {
             await service.setCloudVault(cloud)
             let model = try await unlocked(service)
             try await OffscreenRenderer.render(
-                SettingsView(model: model, autoLock: AutoLock {}), named: "sync-settings-\(name)",
+                macSettings(model), named: "sync-settings-\(name)",
                 size: CGSize(width: 460, height: 720))
             model.openSettings()
             try await OffscreenRenderer.render(
@@ -75,7 +75,7 @@ struct SyncRenderings {
             await model.sync.refresh()
             let isReady = { model.sync.state == state && model.sync.missingFiles.count == 3 }
             try await OffscreenRenderer.render(
-                SettingsView(model: model, autoLock: AutoLock {}), named: "decision-settings-\(name)",
+                macSettings(model), named: "decision-settings-\(name)",
                 size: CGSize(width: 460, height: 860), when: isReady)
             model.openSettings()
             for isLarge in [false, true] {
@@ -104,7 +104,7 @@ struct SyncRenderings {
                 RootView(model: model).environment(AutoLock {}), named: "sync-main-\(name)",
                 size: CGSize(width: 860, height: 720), when: isReady)
             try await OffscreenRenderer.render(
-                SettingsView(model: model, autoLock: AutoLock {}), named: "sync-settings-\(name)",
+                macSettings(model), named: "sync-settings-\(name)",
                 size: CGSize(width: 460, height: 720), languages: ["cs"])
             try await OffscreenRenderer.render(
                 phone(RootView(model: model)), named: "sync-iphone-\(name)", size: CGSize(width: 300, height: 640),

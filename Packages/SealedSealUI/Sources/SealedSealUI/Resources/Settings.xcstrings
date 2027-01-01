@@ -241,6 +241,16 @@
         }
       }
     },
+    "The content is hidden at once. A running import or export is finished first." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obsah se skryje hned. Běžící import nebo export se nejdřív dokončí."
+          }
+        }
+      }
+    },
     "The content is hidden at once. Locking the device locks the vault without waiting, if the system tells the app." : {
       "localizations" : {
         "cs" : {

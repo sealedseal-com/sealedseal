@@ -301,11 +301,14 @@ import AppKit
     }
 
     private func monitor(
-        _ model: AppModel, _ defaults: UserDefaults, _ centers: Centers, windows: @escaping () -> [NSWindow] = { [] }
+        _ model: AppModel, _ defaults: UserDefaults, _ centers: Centers, windows: @escaping () -> [NSWindow]
     ) -> MacLockMonitor {
+        let autoLock = AutoLock(defaults: defaults, onExpire: {})
         let monitor = MacLockMonitor(
-            model: model, autoLock: AutoLock(defaults: defaults, onExpire: {}), workspaceCenter: centers.workspace,
-            distributedCenter: centers.distributed, appCenter: centers.app, windows: windows)
+            model: model, autoLock: autoLock,
+            backgroundLock: BackgroundLock(model: model, autoLock: autoLock, defaults: defaults),
+            workspaceCenter: centers.workspace, distributedCenter: centers.distributed, appCenter: centers.app,
+            windows: windows)
         monitor.observe()
         return monitor
     }
@@ -315,7 +318,8 @@ import AppKit
             let service = InMemoryVaultService(password: password)
             let model = try await unlockedModel(service)
             let centers = Centers()
-            let monitor = monitor(model, defaults, centers)
+            let window = WindowStub()
+            let monitor = monitor(model, defaults, centers, windows: { [window] })
             for (center, name) in [
                 (centers.distributed, MacLockMonitor.screenIsLocked),
                 (centers.workspace, NSWorkspace.sessionDidResignActiveNotification),
@@ -339,7 +343,8 @@ import AppKit
             await service.finish()
             let model = try await unlockedModel(service)
             let centers = Centers()
-            let monitor = monitor(model, defaults, centers)
+            let window = WindowStub()
+            let monitor = monitor(model, defaults, centers, windows: { [window] })
             centers.workspace.post(name: NSWorkspace.willSleepNotification, object: nil)
             #expect(service.finishedLocks.value == 1)
             withExtendedLifetime(monitor) {}
@@ -350,7 +355,8 @@ import AppKit
         try await withDefaults { defaults in
             let model = AppModel(service: InMemoryVaultService(password: password))
             let centers = Centers()
-            let monitor = monitor(model, defaults, centers)
+            let window = WindowStub()
+            let monitor = monitor(model, defaults, centers, windows: { [window] })
             #expect(!model.isCovered)
             centers.app.post(name: NSApplication.willResignActiveNotification, object: nil)
             #expect(model.isCovered)
@@ -391,7 +397,7 @@ import AppKit
     /// For example the result of an import that ends while the user works in another app.
     @Test func windowsPresentedWhileCoveredStayHidden() async throws {
         try await withDefaults { defaults in
-            let main = window(NSWindow.self)
+            let main = WindowStub()
             let windows = Windows()
             windows.all = [main]
             let centers = Centers()
@@ -425,7 +431,7 @@ import AppKit
 
     @Test func closedSheetDoesNotBlockTheOthers() async throws {
         try await withDefaults { defaults in
-            let main = window(NSWindow.self)
+            let main = WindowStub()
             let (closed, open) = (sheet(of: main), sheet(of: main))
             open.alphaValue = 0.75
             let windows = Windows()

@@ -32,15 +32,7 @@ public final class ShareOut {
         /// The steps may arrive late or out of order. Returns whether the file really moved forward: more of it is
         /// downloaded or written than before.
         mutating func advance(to next: ExportStep) -> Bool {
-            let isAhead =
-                switch (step, next) {
-                case (.downloading(let earlier), .downloading(let part)), (.writing(let earlier), .writing(let part)):
-                    part > earlier
-                case (.downloading, .writing): true
-                case (.writing(let earlier), .downloading(let part)):
-                    // A download comes only before the writing.
-                    earlier == 0 && part > 0
-                }
+            let isAhead = next.isAhead(of: step)
             // The start of a download is shown, but nothing has moved yet.
             if isAhead || (step == .writing(0) && next == .downloading(0)) { step = next }
             return isAhead
