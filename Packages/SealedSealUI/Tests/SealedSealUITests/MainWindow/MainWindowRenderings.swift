@@ -3,6 +3,7 @@ import Foundation
 import SealedSealCore
 import SealedSealInMemoryVault
 import SwiftUI
+import Synchronization
 import Testing
 
 @testable import SealedSealUI
@@ -120,7 +121,8 @@ struct MainWindowRenderings {
 
     /// The columns of the list in the narrowest, a middle and a wide window, with and without the marks.
     @Test func columns() async throws {
-        let (service, browser) = try await makeVault()
+        let now = Mutex(Date(timeIntervalSince1970: 1_700_000_000))
+        let (service, browser) = try await makeVault(now: { now.withLock { $0 } })
         try await Self.addStates(to: service)
         _ = try await service.createFolder(named: "Smlouvy a dokumenty k bytu v Brně", in: nil)
         let elsewhere = try await service.addFile(
@@ -138,12 +140,18 @@ struct MainWindowRenderings {
             }
         }
         browser.sort(by: .date)
-        await browser.moveToTrash([elsewhere.id])
-        for (name, location) in [("date", VaultLocation.folder(nil)), ("trash", .trash)] {
+        browser.endSelecting()
+        for id in [elsewhere.id] + browser.items.prefix(3).map(\.id) {
+            now.withLock { $0 += 40 * 86_400 }
+            await browser.moveToTrash([id])
+        }
+        for (name, location, width) in [
+            ("date", VaultLocation.folder(nil), 1280), ("trash", .trash, 1280), ("trash-narrow", .trash, 860),
+        ] {
             await browser.go(to: location)
             try await OffscreenRenderer.render(
                 MainWindowView(model: browser, layout: .constant(.list)).environment(AutoLock {}),
-                named: "main-12-columns-\(name)", size: CGSize(width: 1280, height: 720))
+                named: "main-12-columns-\(name)", size: CGSize(width: width, height: 720))
         }
     }
 
@@ -207,8 +215,10 @@ struct MainWindowRenderings {
         }
     }
 
-    private func makeVault() async throws -> (InMemoryVaultService, VaultBrowser) {
-        let service = InMemoryVaultService(chunkSize: 1 << 20)
+    private func makeVault(
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) async throws -> (InMemoryVaultService, VaultBrowser) {
+        let service = InMemoryVaultService(chunkSize: 1 << 20, now: now)
         _ = try await service.createVault(password: "made-up password")
         return (service, VaultBrowser(service: service, defaults: MemoryDefaults(), onLocked: {}))
     }

@@ -3,6 +3,7 @@ import AppKit
 import SealedSealCore
 import SealedSealInMemoryVault
 import SwiftUI
+import Synchronization
 import Testing
 
 @testable import SealedSealUI
@@ -125,14 +126,9 @@ import Testing
         if isSelecting { browser.startSelecting() }
         func draw(_ item: CatalogEntry, inWindow width: CGFloat) throws -> Pixels {
             let size = CGSize(width: Self.row(inWindow: width), height: ListMetrics.columnsHeight)
-            let view = ItemRow(
-                model: browser, entry: item, isSelected: false, columns: Self.columns([width], language))
-            let host = NSHostingView(
-                rootView: view.environment(\.isTouch, false).environment(\.locale, Locale(identifier: language))
-                    .environment(\.colorScheme, .dark).frame(width: size.width, height: size.height)
-                    .background(Theme.Colors.background))
-            host.frame = CGRect(origin: .zero, size: size)
-            return try Pixels(pointsOf: host)
+            return try Self.draw(
+                ItemRow(model: browser, entry: item, isSelected: false, columns: Self.columns([width], language)),
+                size, language)
         }
         let item = try #require(browser.items.first { $0.name == name })
         let other = try #require(browser.items.first { $0.name != name })
@@ -197,12 +193,131 @@ import Testing
         }
     }
 
-    /// It is ordered by another date, and the other columns are as elsewhere.
-    @Test func trashHasNoDate() {
-        for width in [860, 1000, 1280] as [CGFloat] {
-            let columns = Self.columns([width], "en")
-            #expect(!columns.withoutDate.hasDate && columns.withoutDate.hasType == columns.hasType)
+    // MARK: Trash
+
+    @Test func trashHasDateOfDeletion() async throws {
+        let days = (1...4).map { Date(timeIntervalSince1970: Double($0) * 86_400) }
+        let now = Mutex(days[0])
+        let service = InMemoryVaultService(now: { now.withLock { $0 } })
+        _ = try await service.createVault(password: "made up")
+        let browser = VaultBrowser(service: service, defaults: MemoryDefaults(), onLocked: {})
+        let folder = try await service.createFolder(named: "Folder", in: nil)
+        let inside = try await service.addFile(named: "inside.txt", content: Data([1]), into: folder.id)
+        let file = try await service.addFile(named: "file.txt", content: Data([1]))
+        let kept = try await service.addFile(named: "kept.txt", content: Data([1]))
+        func dates() -> [FileID: Date?] {
+            Dictionary(uniqueKeysWithValues: browser.items.map { ($0.id, browser.listDate(of: $0)) })
         }
+        await browser.reload()
+        #expect(dates() == [folder.id: days[0], file.id: days[0], kept.id: days[0]])
+
+        now.withLock { $0 = days[1] }
+        await browser.moveToTrash([file.id])
+        now.withLock { $0 = days[2] }
+        await browser.moveToTrash([folder.id])
+        now.withLock { $0 = days[3] }
+        #expect(dates() == [kept.id: days[0]])
+        await browser.go(to: .trash)
+        // What was deleted with its folder is only in it.
+        #expect(browser.items.map(\.id) == [folder.id, file.id])
+        #expect(dates() == [folder.id: days[2], file.id: days[1]])
+
+        await browser.restore([folder.id])
+        await browser.go(to: .folder(folder.id))
+        #expect(dates() == [inside.id: days[0]])
+    }
+
+    /// As drawn: only the column of the date depends on the deletion, and only in the trash. Without a date it is empty
+    /// and the others keep their places.
+    @Test(arguments: languages) func onlyDateOfTrashDependsOnDeletion(language: String) async throws {
+        let (_, browser) = try await makeBrowser()
+        await browser.reload()
+        func item(_ deletion: Date?) -> CatalogEntry {
+            CatalogEntry(
+                id: id, parentID: nil, name: "a.pdf", kind: .pdf, layout: nil,
+                createdAt: Date(timeIntervalSince1970: 1_000_000_000), modifiedAt: .now, trashedAt: deletion)
+        }
+        let id = FileID()
+        let (deleted, unknown) = (item(Date(timeIntervalSince1970: 1_700_000_000)), item(nil))
+        let columns = Self.columns([1280], language)
+        try #require(columns.hasDate)
+        let size = CGSize(width: Self.row(inWindow: 1280), height: ListMetrics.columnsHeight)
+        func draw(_ item: CatalogEntry) throws -> Pixels {
+            try Self.draw(
+                ItemRow(model: browser, entry: item, isSelected: false, columns: columns), size, language)
+        }
+        func differences(_ one: Pixels, _ two: Pixels) -> [Int] {
+            (0..<one.width).filter { column in
+                (0..<one.height).contains { one[column, $0].distance(to: two[column, $0]) > 0.1 }
+            }
+        }
+        let texts = Self.texts(language)
+        let end = size.width - ListColumns.padding - texts.status - ListColumns.sizeWidth - 2 * ListColumns.spacing
+        let space = Int(end - texts.date)...Int(end)
+
+        let inFolder = try draw(deleted)
+        #expect(try differences(inFolder, draw(unknown)).isEmpty)
+        await browser.go(to: .trash)
+        let (inTrash, empty) = (try draw(deleted), try draw(unknown))
+        for changed in [differences(inFolder, inTrash), differences(inTrash, empty)] {
+            #expect(!changed.isEmpty && changed.allSatisfy(space.contains))
+        }
+        let background = empty[0, 0]
+        #expect(
+            space.allSatisfy { column in
+                (0..<empty.height).allSatisfy { empty[column, $0].distance(to: background) < 0.01 }
+            })
+    }
+
+    @Test func headingOfTrashNamesDeletion() throws {
+        typealias Criterion = ItemOrder.Criterion
+        func titles(_ title: (Criterion) -> LocalizedStringResource, _ language: String) throws -> [String] {
+            try Criterion.allCases.map { try StringCatalogTests.text(title($0), in: language) }
+        }
+        #expect(try titles(\.titleInTrash, "en") == ["Name", "Deleted", "Size", "Type"])
+        #expect(try titles(\.titleInTrash, "cs") == ["Název", "Smazáno", "Velikost", "Typ"])
+        #expect(try titles(\.title, "en") == ["Name", "Date", "Size", "Type"])
+        #expect(try titles(\.title, "cs") == ["Název", "Datum", "Velikost", "Typ"])
+        let spoken = LocalizedStringResource.mainWindow("Deleted on \("1. 3. 2026")")
+        #expect(try StringCatalogTests.text(spoken, in: "en", argument: "1. 3. 2026") == "Deleted on 1. 3. 2026")
+        #expect(try StringCatalogTests.text(spoken, in: "cs", argument: "1. 3. 2026") == "Smazáno 1. 3. 2026")
+    }
+
+    @Test(arguments: ["en_US", "cs_CZ", "en_CZ", "de_DE", "ja_JP"]) func headingOfTrashFits(locale: String) throws {
+        let language = locale.hasPrefix("cs") ? "cs" : "en"
+        let title = try StringCatalogTests.text(ItemOrder.Criterion.date.titleInTrash, in: language)
+        let heading = Text(verbatim: title).font(Theme.Fonts.sectionHeading)
+            .tracking(Theme.Fonts.sectionHeadingTracking).textCase(.uppercase)
+        let width = NSHostingController(rootView: heading).view.fittingSize.width
+        #expect(width <= ListTextWidths.of(Locale(identifier: locale)).date)
+    }
+
+    /// The order of the folders leaves no mark in the trash.
+    @Test func headingOfTrashShowsNoOrder() async throws {
+        let (_, browser) = try await makeBrowser()
+        let size = CGSize(width: Self.row(inWindow: 1280), height: 34)
+        func draw() throws -> [Pixels.RGB] {
+            try Self.draw(ListHeading(model: browser, columns: Self.columns([1280], "en")), size, "en").all
+        }
+        await browser.reload()
+        let byName = try draw()
+        browser.sort(by: .date)
+        #expect(try draw() != byName)
+        await browser.go(to: .trash)
+        let inTrash = try draw()
+        await browser.go(to: .folder(nil))
+        browser.sort(by: .name)
+        await browser.go(to: .trash)
+        #expect(try draw() == inTrash)
+    }
+
+    private static func draw(_ view: some View, _ size: CGSize, _ language: String) throws -> Pixels {
+        let host = NSHostingView(
+            rootView: view.environment(\.isTouch, false).environment(\.locale, Locale(identifier: language))
+                .environment(\.colorScheme, .dark).frame(width: size.width, height: size.height)
+                .background(Theme.Colors.background))
+        host.frame = CGRect(origin: .zero, size: size)
+        return try Pixels(pointsOf: host)
     }
 }
 #endif
