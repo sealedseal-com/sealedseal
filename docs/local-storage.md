@@ -62,17 +62,18 @@ The extension reads the key only through the target `SealedSealKeychain`, which 
 
 ## Database
 
-SQLite from the system, in the write-ahead log mode. Every commit is flushed to the drive, deleted values are overwritten, and temporary data stay in memory. The version of the schema is in `user_version`, now 5. A vault of an older version is migrated in one transaction when it is opened, with or without the key. A database of a newer version is refused and left unchanged.
+SQLite from the system, in the write-ahead log mode. Every commit is flushed to the drive, deleted values are overwritten, and temporary data stay in memory. The version of the schema is in `user_version`, now 6. A vault of an older version is migrated in one transaction when it is opened, with or without the key. A database of a newer version is refused and left unchanged.
 
 | Table | One row is | Columns |
 | --- | --- | --- |
 | `meta` | A value of the whole vault: the header needed to unlock it with no network, the identifier of the iCloud account, and for each zone in iCloud its identifier and the token of the last fetch; `joining` until a vault joined from iCloud has its whole catalog; `loss` after content in iCloud was lost, until the user decides (1) and then until everything is checked (2); `suspensions`, how many times the confirmations of iCloud were suspended or lost; `handover.…`, an upload handed over to the system: its identifier, chunks and the number of suspensions before it, until its end is known; and the changes of the header described in "Header of a synchronized vault" | `key`, `value` |
 | `entries` | One sealed catalog entry, a file or a folder | `record_name` (a random UUID), `sealed`; the version iCloud confirmed last: `base_sealed`, `system_fields`, `cloud_content` (0 uploading, 1 complete, 2 removed), all null for an entry that is not there. After the loss of the chunks only `cloud_content` is null, of folders too, so that it does not tell them from files |
 | `thumbnails` | One sealed thumbnail; a file from which none can be made has no row | `file_id`, `sealed` |
+| `old_thumbnails` | A thumbnail known to be replaced by another one, so that it does not come back from iCloud. Goes with the file | `file_id`, `nonce` (the one of the sealed thumbnail; empty when the user chose one for a file without any) |
 | `contents` | A file whose content this device has or had | `file_id`, `chunk_count` (of the whole file), `uploaded` (safely in iCloud), `last_use` (a growing counter, not a time), `checked` (whether the confirmation in `uploaded` holds now; with `uploaded` = 0 it says that iCloud has all chunks except those here with `uploaded` = 0), `release_when_uploaded` (the user has released it, but it could not be removed yet) |
 | `chunks` | A chunk present on this device; goes with its row in `contents` | `file_id`, `idx`, `size` (sealed), `uploaded` (confirmed by iCloud), `verified` (0 for a chunk downloaded without the key, until it is checked) |
 | `modes` | A file or folder with a mode of its own, on this device only. Until version 4 these were `pins`, which became always offline | `file_id`, `mode` (0 automatic, 1 always offline, 2 always online) |
-| `outbox` | A change to send to iCloud. Content to upload is not here: it is what `contents` has with `uploaded` = 0 | `sequence` (random), `kind` (`header`, `entry`, `thumbnail`, `content`), `key`, `operation` (`save`, `delete`), `chunk_count` (of a file whose content is to be deleted from iCloud; 0 for a waiting tombstone of an item that expired by itself) |
+| `outbox` | A change to send to iCloud. Content to upload is not here: it is what `contents` has with `uploaded` = 0 | `sequence` (random), `kind` (`header`, `entry`, `thumbnail`, `content`), `key`, `operation` (`save`, `delete`), `chunk_count` (of a file whose content is to be deleted from iCloud; 0 for a waiting tombstone of an item that expired by itself), `choice` (of a thumbnail: 0 a copy, 1 chosen by the user, 2 chosen and maybe already stored in iCloud) |
 | `sent` | A version of an entry sent to iCloud since the last confirmed one, with no answer yet | `record_name`, `sealed` |
 | `inbox` | A sealed entry received from iCloud, waiting for the open vault | `record_name`, `system_fields` (null when the zone it came from was lost), `sealed`, `content` (as `cloud_content`) |
 | `downloads` | A file whose content waits to be downloaded | `sequence`, `file_id`, `chunk_count`, `chunk_size` (before sealing), `priority` (0 kept on this device, 1 opened, 2 playback) |
@@ -119,7 +120,9 @@ The thumbnail is a JPEG in sRGB, at most 512 pixels wide and high, never enlarge
 
 It is made by ImageIO, AVFoundation and PDFKit from the source in place and exists only in memory until it is sealed. QuickLook is never used, because it keeps previews of its own. With the first video a process renders, macOS 26 may store its own compiled programs for the graphics chip in the cache directory of the user (`com.apple.metal`); they are the same for every video and hold nothing of it. A test checks that nothing else is written. `thumbnail(of:)` returns it also when the content is only in iCloud or the file is in the trash, and nothing when it is missing or cannot be opened. Files imported before thumbnails existed have none.
 
-The interface asks for a thumbnail only when its row or tile is on the screen, at most four at a time, and decodes it outside the main thread. It keeps the pictures used last, at most 64 MB, only in memory, and a lock wipes them. A file without a thumbnail shows the icon of its type. The picture that follows the pointer while items are dragged has neither names nor thumbnails, because it can leave the window.
+For a video the user can choose another frame in the viewer. The frame of the time the player shows is read again through the loader of the player, by chunks and in memory, and `setThumbnail(_:of:)` makes the same kind of JPEG from it, seals it and writes `thumbnails`, `old_thumbnails` and `outbox` in one transaction. The entry does not change. How it gets to the other devices is in [sync.md](sync.md), section "Thumbnails".
+
+The interface asks for a thumbnail only when its row or tile is on the screen, at most four at a time, and decodes it outside the main thread. It keeps the pictures used last, at most 64 MB, only in memory, and a lock wipes them. After a thumbnail was replaced, here or on another device, the shown ones are read again. A file without a thumbnail shows the icon of its type. The picture that follows the pointer while items are dragged has neither names nor thumbnails, because it can leave the window.
 
 ### Modes, release and the cache limit
 
@@ -211,7 +214,7 @@ The vault itself does not move to the container shared with the extension, so th
 
 Somebody with access to the disk, but without the key, can see:
 
-- the number of entries, files and thumbnails, and the sizes of files, sealed entries and sealed thumbnails;
+- the number of entries, files and thumbnails, the sizes of files, sealed entries and sealed thumbnails, and of which files the thumbnail was changed;
 - which random identifiers have which mode, are uploaded or present on the device, and the order of their last use;
 - after the sync is set up, the identifier of the iCloud account, the zones, and which entries were sent or received;
 - which changes wait to be sent, which entries are waiting tombstones (in random order, so not what was deleted together) and which of them expired by themselves, which files wait to be downloaded and how urgently, the size of their chunks, and the times the system keeps for the files;

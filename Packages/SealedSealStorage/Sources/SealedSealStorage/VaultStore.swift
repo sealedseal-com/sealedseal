@@ -169,7 +169,7 @@ public actor VaultStore {
             """
             INSERT INTO outbox (kind, key, operation) VALUES (?, ?, ?)
             ON CONFLICT (kind, key) DO UPDATE SET sequence = excluded.sequence, operation = excluded.operation,
-                chunk_count = excluded.chunk_count
+                chunk_count = excluded.chunk_count, choice = excluded.choice
             """,
             [.text(kind.rawValue), .text(key), .text(operation.rawValue)])
     }

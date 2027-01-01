@@ -44,7 +44,7 @@ public struct OutgoingRecord: Sendable, Equatable {
     /// which starts with 0, or a folder, which always has 1. Must be set before sending.
     public var content: Int?
     /// Of the version in iCloud this one is based on, `nil` for a new record.
-    public let systemFields: Data?
+    public var systemFields: Data?
 }
 
 /// The state of the sync in the database of the vault. Works also while the vault is locked, because it has no key and
@@ -174,22 +174,22 @@ public actor SyncStore {
     /// Stores the changes together with the token, so an interruption can never skip a page. Entries wait in the inbox
     /// for the open vault; a newer version replaces one that is still waiting.
     ///
-    /// Throws `StorageError.wrongVaultKey` for a header of another vault and stores nothing of the page.
-    public func receive(_ page: ReceivedPage) throws {
+    /// Throws `StorageError.wrongVaultKey` for a header of another vault and stores nothing of the page. Returns whether a
+    /// thumbnail was replaced by another one.
+    @discardableResult
+    public func receive(_ page: ReceivedPage) throws -> Bool {
         try database.transaction {
+            var hasReplaced = false
             switch page.changes {
             case .catalog(let entries, let header):
                 if let header { try noteReceivedHeader(header) }
                 for entry in entries { try storeInInbox(entry) }
                 try setValue(page.token, of: Self.tokenKey(.catalog))
             case .thumbnails(let thumbnails):
-                for (id, sealed) in thumbnails {
-                    try database.run(
-                        "INSERT OR REPLACE INTO thumbnails (file_id, sealed) VALUES (?, ?)",
-                        [.text(id.hex), .blob(sealed)])
-                }
+                hasReplaced = try thumbnails.map { try takeThumbnail($1, of: $0) }.contains(.replaced)
                 try setValue(page.token, of: Self.tokenKey(.thumbnails))
             }
+            return hasReplaced
         }
     }
 

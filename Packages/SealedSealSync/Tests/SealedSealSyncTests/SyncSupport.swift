@@ -7,10 +7,10 @@ import Testing
 @testable import SealedSealStorage
 @testable import SealedSealSync
 
-/// Every image gets the same made-up thumbnail; other files get none.
+/// Every image and video gets the same made-up thumbnail; other files get none.
 private struct FixedThumbnail: ThumbnailRendering {
     func render(_ source: URL, named name: String, kind: EntryKind) async -> Data? {
-        kind == .photo ? Data("thumbnail".utf8) : nil
+        [.photo, .video].contains(kind) ? Data("thumbnail".utf8) : nil
     }
 }
 
@@ -209,6 +209,7 @@ struct Device: Sendable {
             let state = try await state
             expected.checkedAt = state.checkedAt
             (expected.thumbnailVersion, expected.contentVersion) = (state.thumbnailVersion, state.contentVersion)
+            expected.replacedThumbnailVersion = state.replacedThumbnailVersion
             expected.finishedFiles = state.finishedFiles
             return state == expected
         }

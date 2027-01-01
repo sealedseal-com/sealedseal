@@ -271,6 +271,36 @@
         }
       }
     },
+    "Use as Thumbnail" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Použít jako náhled"
+          }
+        }
+      }
+    },
+    "The thumbnail was changed." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Náhled byl změněn."
+          }
+        }
+      }
+    },
+    "The thumbnail could not be changed. Try again." : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Náhled se nepodařilo změnit. Zkuste to znovu."
+          }
+        }
+      }
+    },
     "Volume" : {
       "localizations" : {
         "cs" : {

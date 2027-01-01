@@ -90,7 +90,7 @@ public struct CloudPage: Equatable, Sendable {
 public enum SavePolicy: Sendable {
     /// Refuses with `conflict` when the server has another version than the one in `systemFields`.
     case ifServerRecordUnchanged
-    /// Replaces whatever the server has. For records that are the same on all devices.
+    /// Replaces whatever the server has. Only for records that are the same on all devices.
     case allKeys
 }
 

@@ -394,17 +394,21 @@ import Testing
         // The user has turned the switch off and the content waited to be removed.
         _ = try vault.query(
             "UPDATE contents SET release_when_uploaded = 1 WHERE file_id = ?", [.text(files[1].hex)])
+        _ = try vault.query("DROP TABLE old_thumbnails")
+        _ = try vault.query("ALTER TABLE outbox DROP COLUMN choice")
         _ = try vault.query("PRAGMA user_version = 4")
-        let tables = ["entries", "chunks", "outbox", "downloads"]
-        let before = try tables.map { try vault.query("SELECT * FROM \($0) ORDER BY 1, 2") }
+        let tables = [
+            "* FROM entries", "* FROM chunks", "sequence, kind, key, operation FROM outbox", "* FROM downloads",
+        ]
+        let before = try tables.map { try vault.query("SELECT \($0) ORDER BY 1, 2") }
 
         let migrated = try vault.open()
         #expect(try await migrated.status(of: pinned) == .offline(.onDevice))
         #expect(try await migrated.status(of: files[0]) == .offline(.onDevice, by: pinned))
         for file in files[1...] { #expect(try await migrated.status(of: file) == ItemStatus(state: .onDevice)) }
-        #expect(try tables.map { try vault.query("SELECT * FROM \($0) ORDER BY 1, 2") } == before)
+        #expect(try tables.map { try vault.query("SELECT \($0) ORDER BY 1, 2") } == before)
         #expect(try vault.query("SELECT 1 FROM contents WHERE release_when_uploaded = 1").isEmpty)
-        #expect(try vault.query("PRAGMA user_version") == [[.int(5)]])
+        #expect(try vault.query("PRAGMA user_version") == [[.int(Int64(Schema.version))]])
     }
 
     // MARK: Large vault

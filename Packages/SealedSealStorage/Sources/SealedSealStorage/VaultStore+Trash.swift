@@ -238,12 +238,15 @@ extension VaultStore {
         try enqueue(.entry, key: stored.recordName, operation, in: database)
     }
 
-    private static func forgetContent(of id: FileID, keepsThumbnail: Bool, in database: Database) throws {
-        try SyncStore.forgetCellular(of: id, in: database)
-        let id = SQLValue.text(id.hex)
+    private static func forgetContent(
+        of file: FileID, keepsThumbnail: Bool, removesThumbnailFromCloud: Bool = false, in database: Database
+    ) throws {
+        try SyncStore.forgetCellular(of: file, in: database)
+        let id = SQLValue.text(file.hex)
         if !keepsThumbnail {
             try database.run("DELETE FROM thumbnails WHERE file_id = ?", [id])
             try database.run("DELETE FROM outbox WHERE kind = 'thumbnail' AND key = ?", [id])
+            try OldThumbnails.forget(file, removesFromCloud: removesThumbnailFromCloud, in: database)
         }
         // The rows in `chunks` go with it.
         try database.run("DELETE FROM contents WHERE file_id = ?", [id])
@@ -413,7 +416,7 @@ extension VaultStore {
     /// To be called in a transaction. Returns whether there may be files to remove after it.
     static func finishDeletion(_ tombstone: CatalogEntry, isOwn: Bool, in database: Database) throws -> Bool {
         let rows = try database.rows("SELECT uploaded FROM contents WHERE file_id = ?", [.text(tombstone.id.hex)])
-        try forgetContent(of: tombstone.id, keepsThumbnail: false, in: database)
+        try forgetContent(of: tombstone.id, keepsThumbnail: false, removesThumbnailFromCloud: true, in: database)
         guard let layout = tombstone.layout else { return false }
         let isUploading = rows == [[.int(0)]]
         if isOwn || isUploading { try queueRemoval(of: tombstone.id, layout, in: database) }

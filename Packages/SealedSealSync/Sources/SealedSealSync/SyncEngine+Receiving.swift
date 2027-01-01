@@ -49,8 +49,14 @@ extension SyncEngine {
         while true {
             do {
                 let page = try await request { [token] in try await cloud.changes(in: zone, since: token) }
-                try await store.receive(ReceivedPage(changes: try changes(page.records), token: page.token))
-                if zone == .thumbnails, !page.records.isEmpty { publisher.update { $0.thumbnailVersion += 1 } }
+                let hasReplaced = try await store.receive(
+                    ReceivedPage(changes: try changes(page.records), token: page.token))
+                if zone == .thumbnails, !page.records.isEmpty {
+                    publisher.update {
+                        $0.thumbnailVersion += 1
+                        if hasReplaced { $0.replacedThumbnailVersion += 1 }
+                    }
+                }
                 try await afterPage()
                 guard page.hasMore else { return }
                 token = page.token

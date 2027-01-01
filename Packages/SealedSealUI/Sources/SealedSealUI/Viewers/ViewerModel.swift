@@ -35,6 +35,13 @@ public final class ViewerModel {
     private(set) var modeChoice: ModeChoice?
     /// Why the content could not be removed from this device.
     var refusal: VaultError?
+    enum ThumbnailNotice { case saved, failed }
+    /// Shown for a short while after `useAsThumbnail()`.
+    private(set) var thumbnailNotice: ThumbnailNotice?
+    private var isMakingThumbnail = false
+    private var isInTrash = false
+    @ObservationIgnored var noticeDuration = Duration.seconds(2)
+    @ObservationIgnored private var noticeEnd: Task<Void, Never>?
 
     var photo: DecodedPhoto? {
         if case .photo(let photo) = content { photo } else { nil }
@@ -51,6 +58,7 @@ public final class ViewerModel {
     @ObservationIgnored private let onClose: () -> Void
     @ObservationIgnored private let onLocked: () -> Void
     @ObservationIgnored private let onDeleted: () -> Void
+    @ObservationIgnored private let onThumbnailChange: () -> Void
     @ObservationIgnored private let isSharing: @MainActor () -> Bool
     @ObservationIgnored private let playbackSession: (any PlaybackSession)?
     @ObservationIgnored private var loading: Task<DecodedContent, any Error>?
@@ -63,12 +71,14 @@ public final class ViewerModel {
     ///   - onClose: The user leaves the viewer or its view disappears; the content is already released.
     ///   - onLocked: The vault turned out to be locked; the content is already released.
     ///   - onDeleted: The file is no longer in the vault; the content is already released.
+    ///   - onThumbnailChange: The file has another thumbnail.
     ///   - isSharing: Whether the picture or sound leaves the device right now; asked before a video starts.
     init(
         service: any VaultService, entry: CatalogEntry, folderItems: [CatalogEntry], folderName: String?,
         onClose: @escaping () -> Void, onLocked: @escaping () -> Void, onDeleted: @escaping () -> Void = {},
         isSharing: @escaping @MainActor () -> Bool = { false },
-        playbackSession: (any PlaybackSession)? = PlaybackSessions.system()
+        playbackSession: (any PlaybackSession)? = PlaybackSessions.system(),
+        onThumbnailChange: @escaping () -> Void = {}
     ) {
         self.service = service
         self.entry = entry
@@ -76,6 +86,7 @@ public final class ViewerModel {
         self.onClose = onClose
         self.onLocked = onLocked
         self.onDeleted = onDeleted
+        self.onThumbnailChange = onThumbnailChange
         self.isSharing = isSharing
         self.playbackSession = playbackSession
         photos = entry.kind == .photo ? folderItems.filter { $0.kind == .photo } : []
@@ -144,7 +155,9 @@ public final class ViewerModel {
         let id = entry.id
         guard isShowing(id) else { return }
         do {
-            _ = try await service.item(id)
+            // Also with a folder above it.
+            let items = try await [service.item(id)] + service.path(to: id)
+            let isInTrash = items.contains { $0.trashedAt != nil }
             var newStatus: ItemStatus?
             var folderName: String?
             if try await service.isSynchronized() {
@@ -152,6 +165,7 @@ public final class ViewerModel {
                 if case .folder(let folder) = newStatus?.source { folderName = try? await service.item(folder).name }
             }
             guard isShowing(id) else { return }
+            self.isInTrash = isInTrash
             status = newStatus
             modeChoice = newStatus.flatMap { ModeChoice([(entry.kind, $0)]) { _ in folderName } }
         } catch {
@@ -175,6 +189,39 @@ public final class ViewerModel {
     /// Only this once. The content goes when the viewer closes; when it cannot, `refusal` says why.
     func removeFromDevice() async {
         await change { [service] id in _ = try await service.removeFromDevice(id) }
+    }
+
+    var canUseAsThumbnail: Bool {
+        guard case .video(let video) = content else { return false }
+        return video.canTakeFrame && !isMakingThumbnail && !isInTrash
+    }
+
+    /// Makes the thumbnail of the video from the frame that is shown now.
+    func useAsThumbnail() async {
+        guard canUseAsThumbnail, case .video(let video) = content else { return }
+        isMakingThumbnail = true
+        defer { isMakingThumbnail = false }
+        let id = entry.id
+        let frame = await video.shownFrame()
+        guard isShowing(id) else { return }
+        guard let frame else { return show(.failed) }
+        do {
+            try await service.setThumbnail(frame, of: id)
+            onThumbnailChange()
+            if isShowing(id) { show(.saved) }
+        } catch {
+            await change { _ in throw error }
+            if isShowing(id), refusal == nil { show(.failed) }
+        }
+    }
+
+    private func show(_ notice: ThumbnailNotice) {
+        thumbnailNotice = notice
+        noticeEnd?.cancel()
+        noticeEnd = Task { [weak self, noticeDuration] in
+            try? await Task.sleep(for: noticeDuration)
+            if !Task.isCancelled { self?.thumbnailNotice = nil }
+        }
     }
 
     private func change(_ action: (FileID) async throws -> Void) async {
@@ -244,6 +291,8 @@ public final class ViewerModel {
         }
         content = .closed
         (status, modeChoice, refusal) = (nil, nil, nil)
+        noticeEnd?.cancel()
+        thumbnailNotice = nil
     }
 
     /// Called also when the view disappears, which includes locking the vault and closing the window.

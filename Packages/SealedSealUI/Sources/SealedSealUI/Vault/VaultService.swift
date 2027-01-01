@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import SealedSealCore
 
@@ -139,6 +140,9 @@ public protocol VaultService: Sendable {
 
     // MARK: Changes
 
+    /// Replaces the thumbnail of a video on all devices by one made from `frame`, a picture that is upright. What is not a
+    /// video or is in the trash is `.itemNotFound`.
+    func setThumbnail(_ frame: CGImage, of id: FileID) async throws
     func createFolder(named name: String, in parent: FileID?) async throws -> CatalogEntry
     /// Allows a name that a sibling already has.
     func rename(_ id: FileID, to name: String) async throws -> CatalogEntry

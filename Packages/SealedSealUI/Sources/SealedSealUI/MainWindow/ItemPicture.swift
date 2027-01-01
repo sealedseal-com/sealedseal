@@ -8,6 +8,8 @@ struct ItemPicture: View {
     let size: Thumbnails.Size
     /// Held only while it is on the screen: a lazy stack keeps the state of every row that was ever shown.
     @State private var image: CGImage?
+    /// The `pictureVersion` the picture is from.
+    @State private var version = 0
     @Environment(\.isTouch) private var isTouch
 
     /// The side of the square in a row.
@@ -35,10 +37,11 @@ struct ItemPicture: View {
             alignment: size == .row && isTouch ? .leading : .center
         )
         .accessibilityHidden(true)
-        .task(id: [model.revision, model.thumbnailVersion]) {
-            guard image == nil else { return }
+        .task(id: [model.revision, model.thumbnailVersion, model.pictureVersion]) {
+            let current = model.pictureVersion
+            guard image == nil || version != current else { return }
             let loaded = await model.thumbnail(of: entry, size)
-            if !Task.isCancelled { image = loaded }
+            if !Task.isCancelled { (image, version) = (loaded, current) }
         }
         .onDisappear { image = nil }
     }

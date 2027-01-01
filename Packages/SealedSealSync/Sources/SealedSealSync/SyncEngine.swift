@@ -528,36 +528,20 @@ extension SyncEngine {
         try? await vault?.enforceCacheLimit()
     }
 
-    private func sendThumbnails() async throws {
-        var position: Int64 = 0
-        while true {
-            let waiting = try await store.nextThumbnails(
-                after: position, limit: limit(in: .thumbnails), maxBytes: configuration.maxBatchBytes)
-            guard let last = waiting.last else { return }
-            let records = waiting.filter { !refused.contains($0.name) }
-            if records.isEmpty {
-                position = last.sequence
-            } else {
-                let saved = try await save(records, in: .thumbnails).saved
-                try await store.confirm(records, systemFields: saved, ifSuspensionsAre: suspensions)
-            }
-        }
-    }
-
     /// Saves one batch. What is in neither part of the answer is sent again, or is in `refused` until the next cycle.
-    private func save(
-        _ records: [OutgoingRecord], in zone: CloudZone
+    func save(
+        _ records: [OutgoingRecord], in zone: CloudZone, attempts: SaveAttempts = SaveAttempts()
     ) async throws -> (saved: [String: Data], conflicts: [String: CloudRecord]) {
         let cloud = cloud
         let batch = records.map {
             CloudRecord(name: $0.name, sealed: $0.sealed, content: $0.content, systemFields: $0.systemFields)
         }
-        // Thumbnails never change, so they need no versions.
-        let policy = zone == .catalog ? SavePolicy.ifServerRecordUnchanged : .allKeys
         var results: [String: Result<Data, CloudError>] = [:]
         do {
             results = try await request {
-                let results = try await cloud.save(batch, in: zone, policy: policy)
+                let results = try await attempts.send {
+                    try await cloud.save(batch, in: zone, policy: .ifServerRecordUnchanged)
+                }
                 // Waiting or a decision may be asked for with a single record too.
                 for case .failure(let error) in results.values where error.stopsSync || error.asksToWait { throw error }
                 return results

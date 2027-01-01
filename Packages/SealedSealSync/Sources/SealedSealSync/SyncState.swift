@@ -93,6 +93,8 @@ public struct SyncState: Sendable, Equatable {
     public internal(set) var contentVersion = 0
     /// Grows with every page of thumbnails that arrived.
     public internal(set) var thumbnailVersion = 0
+    /// Grows when a thumbnail this device already had was replaced by one chosen on another device.
+    public internal(set) var replacedThumbnailVersion = 0
     /// About the password and the recovery key.
     public internal(set) var keyNotice: KeyNotice?
 

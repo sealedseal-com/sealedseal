@@ -3,7 +3,7 @@ enum Schema {
     static var version: Int { steps.count }
 
     /// The statements leading from each version to the next one. A released step never changes.
-    static let steps = [version1, version2, version3, version4, version5]
+    static let steps = [version1, version2, version3, version4, version5, version6]
 
     /// Brings the database to the current version. A database of a newer version of the app stays unchanged.
     static func migrate(_ database: Database) throws {
@@ -202,5 +202,17 @@ enum Schema {
         "DROP TABLE pins",
         // Turning off a pin used to remove the content. What still waited for that is automatic now, so it stays.
         "UPDATE contents SET release_when_uploaded = 0 WHERE release_when_uploaded = 1",
+    ]
+
+    /// Thumbnails that can change, see `ThumbnailChoice`.
+    private static let version6 = [
+        "ALTER TABLE outbox ADD COLUMN choice INTEGER NOT NULL DEFAULT 0 CHECK (choice IN (0, 1, 2))",
+        """
+        CREATE TABLE old_thumbnails (
+            file_id TEXT NOT NULL,
+            nonce BLOB NOT NULL,
+            PRIMARY KEY (file_id, nonce)
+        ) STRICT, WITHOUT ROWID
+        """,
     ]
 }

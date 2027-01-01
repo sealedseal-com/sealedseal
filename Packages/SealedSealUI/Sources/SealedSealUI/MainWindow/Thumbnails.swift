@@ -27,6 +27,7 @@ import SealedSealCore
         let image: CGImage
         let cost: Int
         var lastUse: Int
+        let generation: Int
     }
 
     static let concurrentLoads = 4
@@ -39,6 +40,8 @@ import SealedSealCore
     private let read: @Sendable (FileID) async throws -> Data?
     private var items: [Key: Item] = [:]
     private var useCount = 0
+    /// Pictures of an older one are shown only until they are read again.
+    private var generation = 0
     private var isClosed = false
     private var runningLoads = 0
     private var waiting: [CheckedContinuation<Void, Never>] = []
@@ -59,16 +62,22 @@ import SealedSealCore
 
     /// `nil` when there is no thumbnail, it is damaged, or the calling task was cancelled before its turn came.
     func load(_ id: FileID, _ size: Size) async throws -> CGImage? {
-        if let image = cached(id, size) { return image }
+        let key = Key(id: id, size: size)
+        if let image = cached(id, size), items[key]?.generation == generation { return image }
         await beginLoad()
         defer { endLoad() }
         // A fast scroll leaves many requests behind for what is no longer on the screen.
-        guard !Task.isCancelled, !isClosed, let data = try await read(id) else { return nil }
+        guard !Task.isCancelled, !isClosed else { return nil }
+        let generation = generation
+        guard let data = try await read(id) else { return nil }
         guard !isClosed, let image = await Self.decode(data, maximumSide: size.maximumSide), !isClosed
         else { return nil }
-        keep(image, for: Key(id: id, size: size))
+        keep(image, for: key, generation)
         return image
     }
+
+    /// Some of them have changed in the vault.
+    func expire() { generation += 1 }
 
     /// Wipes everything. Loads that are still running end without a picture.
     func close() {
@@ -82,11 +91,11 @@ import SealedSealCore
         autoreleasepool { try? PhotoDecoder.decode(data, maximumSide: maximumSide) }
     }
 
-    private func keep(_ image: CGImage, for key: Key) {
+    private func keep(_ image: CGImage, for key: Key, _ generation: Int) {
         let newCost = max(image.bytesPerRow * image.height, Self.minimumCost)
         useCount += 1
         cost += newCost - (items[key]?.cost ?? 0)
-        items[key] = Item(image: image, cost: newCost, lastUse: useCount)
+        items[key] = Item(image: image, cost: newCost, lastUse: useCount, generation: generation)
         while cost > limit, let oldest = items.min(by: { $0.value.lastUse < $1.value.lastUse }) {
             items[oldest.key] = nil
             cost -= oldest.value.cost
