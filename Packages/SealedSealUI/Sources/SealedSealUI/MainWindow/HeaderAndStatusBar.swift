@@ -48,7 +48,9 @@ struct HeaderView: View {
                 .accessibilityLabel(Text(.mainWindow("Actions")))
                 .help(Text(.mainWindow("Actions")))
             }
-            if model.location != .trash {
+            if model.location == .trash {
+                EmptyTrashButton(model: model, onPrompt: onPrompt).buttonStyle(.themeSecondary).fixedSize()
+            } else {
                 Button {
                     onPrompt(.newFolder)
                 } label: {
@@ -226,6 +228,7 @@ struct StatusBar: View {
                     .buttonStyle(.plain)
                     .foregroundStyle(Theme.Colors.accent)
             }
+            if let progress = model.emptyTrashProgress { EmptyTrashStatus(progress: progress) }
             if model.isExporting { Text(.mainWindow("Exporting…")) }
             // There is no room for both; the import ends soon.
             if let sync, model.importProgress == nil { SyncStatusLabel(sync: sync, onSettings: onSettings) }

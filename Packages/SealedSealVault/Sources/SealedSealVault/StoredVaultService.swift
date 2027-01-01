@@ -363,36 +363,6 @@ public actor StoredVaultService: VaultService {
         }
     }
 
-    // MARK: Trash
-
-    public func moveToTrash(_ id: FileID) async throws {
-        try await change { try await $0.moveToTrash(id) }
-    }
-
-    public func trash() async throws -> [CatalogEntry] {
-        let store = try openStore()
-        return try await mappingErrors { try await store.trash() }
-    }
-
-    public func restore(_ id: FileID) async throws -> CatalogEntry {
-        try await change { store in
-            try await Self.checkIsListedInTrash(id, of: store)
-            return try await store.restore(id)
-        }
-    }
-
-    public func deletePermanently(_ id: FileID) async throws {
-        try await change { store in
-            try await Self.checkIsListedInTrash(id, of: store)
-            try await store.deletePermanently(id)
-        }
-    }
-
-    /// The storage also accepts an item inside a folder in the trash, which `VaultService` does not allow.
-    private static func checkIsListedInTrash(_ id: FileID, of store: VaultStore) async throws {
-        guard try await store.item(id).trashedAt != nil else { throw VaultError.itemNotFound }
-    }
-
     // MARK: Content
 
     public func openContent(_ id: FileID) async throws -> any SealedSealUI.ContentReader {
@@ -420,7 +390,7 @@ public actor StoredVaultService: VaultService {
     }
 
     /// Runs a change of the open vault, which is then sent to iCloud.
-    private func change<T: Sendable>(_ body: @Sendable (VaultStore) async throws -> T) async throws -> T {
+    func change<T: Sendable>(_ body: @Sendable (VaultStore) async throws -> T) async throws -> T {
         let store = try openStore()
         let result = try await mappingErrors { try await body(store) }
         await engine?.vaultChanged()

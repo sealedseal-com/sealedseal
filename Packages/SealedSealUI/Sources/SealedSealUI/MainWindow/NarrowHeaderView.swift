@@ -61,7 +61,17 @@ struct NarrowHeaderView: View {
                 if typeSize.isAccessibilitySize { CancelSearchButton(model: model) }
                 VaultSearchField(model: model)
             } else {
-                model.title.font(Theme.Fonts.title).lineLimit(2).accessibilityAddTraits(.isHeader)
+                // Very large text has no room for the button next to the title.
+                let layout =
+                    typeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
+                layout {
+                    model.title.font(Theme.Fonts.title).lineLimit(2).accessibilityAddTraits(.isHeader)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if model.location == .trash {
+                        EmptyTrashButton(model: model, onPrompt: onPrompt).buttonStyle(.themeSecondary)
+                    }
+                }
             }
         }
         .padding(.horizontal, Theme.Metrics.narrowEdge)

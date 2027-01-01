@@ -29,6 +29,8 @@ public enum BrowserProblem: Equatable, Sendable {
     case filesStay(count: Int)
     /// Another device has deleted the file that was open in the viewer.
     case openFileDeleted
+    /// These items are still in the trash after emptying it.
+    case trashNotEmptied(count: Int, VaultError)
     /// These files from the share extension could not be added. They wait outside of the vault.
     case sharedFilesWait([SharedFileProblem])
 }
@@ -58,6 +60,9 @@ public final class VaultBrowser {
     var statuses: [FileID: ItemStatus] = [:]
     /// The items belong to `location`. Until then nothing is known about them, not even that there are none.
     public private(set) var isLoaded = false
+    public private(set) var isTrashEmpty = true
+    /// `nil` unless the trash is being emptied.
+    public internal(set) var emptyTrashProgress: EmptyTrashProgress?
     /// The last load failed and there is nothing to show.
     public private(set) var loadFailed = false
     /// Grows with every finished load, so that rows know when to ask for their status again.
@@ -250,10 +255,11 @@ public final class VaultBrowser {
         do {
             let (newFolders, newTree) = try await loadFolders()
             let newLocation = remainingLocation(in: newFolders)
+            let trash = try await service.trash()
             let newItems =
                 switch newLocation {
                 case .folder(let id): await ItemOrder.byName(try await service.children(of: id))
-                case .trash: try await service.trash()
+                case .trash: trash
                 }
             let newIsSynchronized = try await service.isSynchronized()
             guard number == loadNumber else { return }
@@ -268,6 +274,7 @@ public final class VaultBrowser {
             location = newLocation
             loadedItems = newItems
             search.index = newIndex
+            isTrashEmpty = trash.isEmpty
             isSynchronized = newIsSynchronized
             isLoaded = true
             loadFailed = false
@@ -433,6 +440,8 @@ public final class VaultBrowser {
         scrollRequest = nil
         usage = nil
         isSynchronized = false
+        isTrashEmpty = true
+        emptyTrashProgress = nil
         statuses = [:]
         isLoaded = false
         loadFailed = false

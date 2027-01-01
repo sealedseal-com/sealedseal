@@ -97,6 +97,12 @@ struct MainWindowRenderings {
         await browser.go(to: .trash)
         try await OffscreenRenderer.render(
             MainWindowView(model: browser, layout: .constant(.list)), named: "main-6-trash")
+        let file = try await service.addFile(named: "a.txt", content: Data(count: 10), into: nil).id
+        await browser.moveToTrash([file])
+        browser.emptyTrashProgress = EmptyTrashProgress(finished: 1, total: 3)
+        try await OffscreenRenderer.render(
+            MainWindowView(model: browser, layout: .constant(.list)), named: "main-6-emptying")
+        browser.emptyTrashProgress = nil
         await service.setFailure(.storage(code: 11), for: .children)
         await browser.go(to: .folder(nil))
         browser.problem = nil

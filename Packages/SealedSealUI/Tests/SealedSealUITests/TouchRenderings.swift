@@ -135,6 +135,17 @@ struct TouchRenderings {
         ) { viewer.modeChoice != nil }
     }
 
+    @Test func trash() async throws {
+        let service = InMemoryVaultService()
+        _ = try await service.createVault(password: "made up")
+        let file = try await service.addFile(named: "a.txt", content: Data(count: 10), into: nil).id
+        try await service.moveToTrash(file)
+        let browser = VaultBrowser(service: service, onLocked: {})
+        await browser.go(to: .trash)
+        try await render(
+            MainWindowView(model: browser, layout: .constant(.list), onSettings: {}), named: "trash")
+    }
+
     @Test func sharingOut() async throws {
         let service = InMemoryVaultService(password: "made up")
         try await service.unlock(password: "made up")

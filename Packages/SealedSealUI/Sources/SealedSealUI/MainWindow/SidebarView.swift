@@ -30,6 +30,9 @@ struct SidebarView: View {
                         }
                     )
                     .foregroundStyle(Theme.Colors.textSecondary)
+                    #if os(macOS)
+                    .contextMenu { EmptyTrashButton(model: model, onPrompt: onPrompt) }
+                    #endif
                     .padding(.top, 8)
                 }
                 .padding(.vertical, 18)

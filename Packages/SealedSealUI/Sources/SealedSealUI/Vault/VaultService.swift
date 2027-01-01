@@ -174,6 +174,11 @@ public protocol VaultService: Sendable {
     /// Only for an item listed in `trash()`; anything else is `.itemNotFound`. A folder is `.catalogIncomplete` until a
     /// joined vault has its whole catalog.
     func deletePermanently(_ id: FileID) async throws
+    /// Everything in the trash now, for emptying it.
+    func trashContents() async throws -> TrashContents
+    /// Deletes those of `contents.items` that are still in the trash, either all of them or none. What was restored or came
+    /// to the trash later stays and is no error; what came into a deleted folder later moves to the top level.
+    func deletePermanently(_ ids: [FileID], of contents: TrashContents) async throws
 
     // MARK: Content
 
