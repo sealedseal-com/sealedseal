@@ -64,7 +64,7 @@ extension VaultError {
 
     private static func mapped(_ error: CloudError) -> VaultError {
         switch error {
-        case .offline, .stalled, .throttled: .cloudUnavailable
+        case .offline, .stalled, .throttled, .accountUnavailable: .cloudUnavailable
         case .notSignedIn: .noCloudAccount
         default: .cloud(code: error.code)
         }
@@ -111,6 +111,7 @@ extension SealedSealUI.ItemState {
             case .uploading(let percent): .uploading(percent: percent)
             case .waitingForUpload: .waitingForUpload
             case .waitingForWiFi: .waitingForWiFi
+            case .finishing: .finishing
             case .onlyOnThisDevice: .onlyOnThisDevice
             case .notUploadedYet: .notUploadedYet
             case .uploadingElsewhere(let percent): .uploadingElsewhere(percent: percent)

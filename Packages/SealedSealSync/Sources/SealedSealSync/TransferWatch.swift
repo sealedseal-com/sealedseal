@@ -172,10 +172,12 @@ extension SyncEngine {
     ) async throws -> Value {
         let (publisher, now, key) = (publisher, now, UUID())
         let waited = Mutex(0.0)
+        let isUnavailable = Mutex(false)
         defer { publisher.endWaiting(key) }
         return try await retry.run(
             onWait: { error, delay in
                 if error == .stalled { patience.grow() }
+                if error == .accountUnavailable { isUnavailable.withLock { $0 = true } }
                 let seconds = waited.withLock {
                     $0 += delay
                     return $0
@@ -184,7 +186,26 @@ extension SyncEngine {
             },
             {
                 publisher.waitEnded(key)
-                return try await attempt()
+                // Until the account is ready nothing else may be asked.
+                if isUnavailable.withLock({ $0 }), try await self.isAccountLost() { throw CloudError.notSignedIn }
+                isUnavailable.withLock { $0 = false }
+                do { return try await attempt() } catch CloudError.notSignedIn {
+                    // One refused request does not mean that the account is gone.
+                    if try await self.isAccountLost() { throw CloudError.notSignedIn }
+                    throw CloudError.accountUnavailable
+                }
             })
+    }
+
+    /// Nobody is signed in, or somebody else is. Throws when it cannot be found out now.
+    private func isAccountLost() async throws -> Bool {
+        let (cloud, limit) = (cloud, configuration.catalogAnswerLimit)
+        do {
+            let account = try await Watchdog(sleep: sleep).run({ try await cloud.accountID() }, limit: { limit })
+            guard let known = try await store.account() else { return false }
+            return account != known
+        } catch CloudError.notSignedIn {
+            return true
+        }
     }
 }

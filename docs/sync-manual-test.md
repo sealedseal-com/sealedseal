@@ -95,6 +95,17 @@ Needs an iPhone with cellular data; it uses about 300 MB of them. Note for each 
 | 18h | Lock the iPhone and turn Wi-Fi on without opening SealedSeal, for example in the Control Center. **Mac:** look after 30 minutes. Then open SealedSeal | Note whether the second video moved before the app was opened. After that it goes on by itself |
 | 18i | Import another video of about 200 MB on Wi-Fi and turn Wi-Fi off in the middle. Look at the cellular data of SealedSeal in the system settings before and after | The video waits and the cellular data hardly grow. With Wi-Fi it goes on from where it was |
 
+## Finished files and the Dynamic Island
+
+On Wi-Fi, with two made-up videos of about 1 GB and ten small photos.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| F1 | **iPhone:** import both videos and then the photos, stay in the app. Write down when each file goes to **On device** (V zařízení) and the percentage of the others at that moment | Each file is done within about 10 seconds after **Finishing** (Dokončuje se) appears, while others are still being uploaded. The first video should be done well before the second one; if both grow together, note it: the system then ignores the order |
+| F2 | **Mac**, at the same time, with **Keep everything on this Mac** on | A finished file starts downloading within about 15 seconds, while the iPhone uploads the others |
+| F3 | **iPhone:** import another large video, go to the home screen and open the Dynamic Island now and then. Note the texts and any symbol with the time | The size grows. The end is either everything uploaded, or **The rest is uploaded in the background** (Zbytek se nahrává na pozadí), without an exclamation mark |
+| F4 | After that last text appears, lock the iPhone. Open the app after exactly 10 minutes and note the percentage; do the same with the app on the screen for 10 minutes | Note both numbers. They tell whether the system sends more slowly after the end of the task |
+
 ## Full iCloud
 
 Only with a test account, because it fills its storage.

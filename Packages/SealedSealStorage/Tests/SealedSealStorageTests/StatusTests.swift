@@ -72,11 +72,17 @@ import Testing
         let device = try StatusDevice()
         let folder = try await device.store.createFolder(named: "A", in: nil)
         let first = try await device.importFile("a.jpg", into: folder.id)
-        _ = try await device.importFile("b.jpg", into: folder.id)
+        let second = try await device.importFile("b.jpg", into: folder.id)
         for index in 0..<5 { try await device.sync.confirmChunk(index, of: first) }
         // Everything is sent, only the confirmation is missing.
-        #expect(try await device.store.status(of: first, transfers: [first: 0]).state == .uploading(percent: 99))
+        try await device.sync.bindAccount("account")
+        #expect(try await device.store.status(of: first, transfers: [first: 0]).state == .finishing)
+        #expect(try await device.store.status(of: first).state == .finishing)
         #expect(try await device.store.status(of: folder.id, transfers: [first: 0]).state == .uploading(percent: 50))
+        #expect(try await device.store.status(of: folder.id).state == .waitingForUpload)
+        #expect(
+            try await device.store.status(of: folder.id, transfers: [first: 0, second: 0]).state
+                == .uploading(percent: 50))
     }
 
     /// The icon must tell the truth, so only what moves in the direction of the state counts.

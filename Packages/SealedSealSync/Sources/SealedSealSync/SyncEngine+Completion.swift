@@ -25,6 +25,13 @@ extension SyncEngine {
         }
     }
 
+    /// To be called after each confirmed chunk. A whole file does not wait for the others, only a moment for those that end
+    /// at nearly the same time.
+    func chunkConfirmed(of id: FileID) {
+        hasConfirmedChunk = true
+        if recordNames[id] != nil, publisher.isWhole(id) { startCycleSoon() }
+    }
+
     /// Returns the files whose entries cannot be sent now.
     private func complete(_ ids: [FileID]) async throws -> [FileID] {
         var records: [OutgoingRecord] = []
@@ -60,6 +67,7 @@ extension SyncEngine {
         } catch let error as CloudError where !error.stopsSync {
             // Nothing is completed now, but the rest of the cycle goes on.
             publisher.update { $0.failure = .cloud(code: error.code) }
+            retryLater()
             return []
         }
         var complete: Set<FileID> = []

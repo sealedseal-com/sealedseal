@@ -254,8 +254,10 @@ import Testing
 
     // MARK: Return to the app
 
-    /// The cycle of the first return never ends, so the second one must not wait for it.
-    @Test func returnResumesTransfersDuringStuckCycle() async throws {
+    /// The cycle of the first return never ends, so the second one must not wait for it. Several at once, because the end of
+    /// the cancelled uploads may meet the second return, and must not take the wish to start them again with it.
+    @Test(arguments: 0..<10) func returnResumesTransfersDuringStuckCycle(_ run: Int) async throws {
+        let (vaults, cloud) = (try TestVaults(), FakeCloud())
         let mac = try await Device("Mac", vaults, cloud)
         await mac.sync()
         _ = try await mac.importFile("a.txt", chunks: 12, vaults)
@@ -326,6 +328,7 @@ private final class LateAnswer: Sendable {
 @MainActor private final class ReturningTarget: SyncTarget {
     func setVisible(_ isVisible: Bool) {}
     func sendChanges() {}
+    func isAllHandedOver() -> Bool { false }
 
     private(set) var isActive = false
     private(set) var isPaused = false

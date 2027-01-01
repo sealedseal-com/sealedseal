@@ -19,6 +19,8 @@ public struct SyncState: Sendable, Equatable {
         /// Not enough free space on this device. Only downloads are paused.
         case deviceFull
         case noAccount
+        /// There is an account, but iCloud has not been ready for more than a minute. It goes on by itself.
+        case accountUnavailable
         /// The vault belongs to another account. Nothing is sent or received.
         case otherAccount
         /// The account already has another vault. Nothing is sent over it.
@@ -60,6 +62,8 @@ public struct SyncState: Sendable, Equatable {
     public internal(set) var isHandedOver = false
     /// All chunks of a file are confirmed, but its entry is not, and this process knows which one it is.
     public internal(set) var hasFilesToFinish = false
+    /// How many files this process has uploaded whole.
+    public internal(set) var finishedFiles = 0
     /// Files being uploaded, in percent. It never falls and stays under 100 until iCloud confirms the whole file, which
     /// then leaves the list.
     public internal(set) var progress: [FileID: Int] = [:]
@@ -153,6 +157,7 @@ final class StatePublisher: Sendable {
         var wait: SyncState.Pause? {
             let reasons = waits.values.map(\.reason)
             if reasons.contains(.offline) { return .offline }
+            if reasons.contains(.accountUnavailable) { return .accountUnavailable }
             if reasons.contains(.busy), state.moving.isEmpty { return .busy }
             return reasons.contains(.stalled) || stands ? .stalled : nil
         }
@@ -221,6 +226,7 @@ final class StatePublisher: Sendable {
             case .offline: $0.waits[key] = Wait(reason: .offline)
             case .stalled: $0.waits[key] = Wait(reason: .stalled)
             case .throttled where seconds >= Self.patience: $0.waits[key] = Wait(reason: .busy, until: date)
+            case .accountUnavailable where seconds >= Self.patience: $0.waits[key] = Wait(reason: .accountUnavailable)
             default: break
             }
         }
@@ -317,6 +323,13 @@ final class StatePublisher: Sendable {
     // MARK: Uploads
 
     var uploading: Set<FileID> { content.withLock { Set($0.uploads.keys) } }
+
+    /// Whether iCloud confirmed all chunks of a file being uploaded.
+    func isWhole(_ id: FileID) -> Bool {
+        content.withLock { $0.uploads[id].map { $0.confirmed.count == $0.sizes.count } ?? false }
+    }
+
+    var hasFailure: Bool { content.withLock { $0.state.failure != nil } }
 
     func begin(_ item: UploadItem) {
         change(item.id) { upload in

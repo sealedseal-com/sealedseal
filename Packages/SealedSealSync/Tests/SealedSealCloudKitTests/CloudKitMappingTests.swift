@@ -34,7 +34,7 @@ struct CloudKitMappingTests {
         ErrorRow(code: .limitExceeded, expected: .tooLarge),
         ErrorRow(code: .quotaExceeded, expected: .storageFull),
         ErrorRow(code: .notAuthenticated, expected: .notSignedIn),
-        ErrorRow(code: .accountTemporarilyUnavailable, expected: .notSignedIn),
+        ErrorRow(code: .accountTemporarilyUnavailable, expected: .accountUnavailable),
         ErrorRow(code: .changeTokenExpired, expected: .tokenExpired),
         ErrorRow(code: .zoneNotFound, expected: .zoneMissing),
         ErrorRow(code: .userDeletedZone, expected: .zoneDeletedByUser),

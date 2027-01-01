@@ -247,7 +247,7 @@ struct UploaderTests {
         #expect(await cloud.contents().values.first == 1)
         #expect(try await isWaiting(file, on: mac))
         await #expect(throws: StorageError.notInCloudYet(files: 1)) { try await mac.vault.release(file.id) }
-        #expect(try await mac.vault.status(of: file.id).state == .waitingForUpload)
+        #expect(try await mac.vault.status(of: file.id).state == .finishing)
 
         await cloud.setAfterCall(nil)
         await mac.sync()

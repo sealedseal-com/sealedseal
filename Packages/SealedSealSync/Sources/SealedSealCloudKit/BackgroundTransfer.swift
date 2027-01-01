@@ -5,6 +5,8 @@ public struct TransferProgress: Equatable, Sendable {
     public private(set) var done: Int64 = 0
     public private(set) var total: Int64
     private var rest: Int64
+    /// Files finished meanwhile.
+    private(set) var finished: Int64 = 0
 
     init(rest: Int64) { (total, self.rest) = (rest, rest) }
 
@@ -14,6 +16,23 @@ public struct TransferProgress: Equatable, Sendable {
         if new > rest || isPostponed { total += new - rest } else { done += rest - new }
         rest = new
     }
+
+    mutating func finish(_ files: Int) { finished += Int64(files) }
+
+    /// For the system, which ends a task without progress. Each finished file is a step too, and the last one is missing
+    /// until everything is finished.
+    var units: (done: Int64, total: Int64) {
+        let steps = done + finished
+        return (steps, rest == 0 ? steps + 1 : steps + rest)
+    }
+}
+
+public enum TransferResult: Sendable {
+    case complete
+    /// The system goes on with the rest without the app, so the user need not do anything.
+    case handedOver
+    /// It goes on only when the user returns to the app, or does something about what stopped it.
+    case incomplete
 }
 
 /// The one task of the system during which the transfers go on after the user leaves the app.
@@ -22,7 +41,7 @@ public protocol TransferTask: AnyObject {
     /// Returns whether the system accepted it. `onExpiration` is called when the system or the user ends it.
     func start(_ progress: TransferProgress, onExpiration: @escaping @MainActor () -> Void) -> Bool
     func show(_ progress: TransferProgress)
-    func finish(isComplete: Bool)
+    func finish(_ result: TransferResult)
 }
 
 /// Asks the system for time in the background when the user adds a lot of content, and ends the task with the transfer.
@@ -30,6 +49,10 @@ public protocol TransferTask: AnyObject {
 public final class BackgroundTransfer {
     /// Less is usually sent before the user leaves the app.
     static let minimumBytes: Int64 = 50_000_000
+
+    /// Seconds without progress after which the task is left to the system in time: one that does not move may be ended by
+    /// force. The limit is not documented.
+    static let patience = 20.0
 
     private let target: any SyncTarget
     private let task: any TransferTask
@@ -39,9 +62,21 @@ public final class BackgroundTransfer {
     private var progress: TransferProgress?
     /// What waits for Wi-Fi: at the start of the task, and now.
     private var wifiBytes: (first: Int64, last: Int64) = (0, 0)
+    private var finishedFiles = 0
+    private let sleep: @Sendable (Double) async throws -> Void
+    private var watch: Task<Void, Never>?
+    private var quiet = 0.0
+    /// The task still waits for its result. Another one would get it, so it starts after that.
+    private var isEnding = false
+    private var missed: SyncState?
 
     /// `isActive` tells whether the user is in the app.
-    public init(target: any SyncTarget, task: any TransferTask, isActive: @escaping @MainActor () -> Bool) {
+    public init(
+        target: any SyncTarget, task: any TransferTask,
+        sleep: (@Sendable (Double) async throws -> Void)? = nil,
+        isActive: @escaping @MainActor () -> Bool
+    ) {
+        self.sleep = sleep ?? { try await Task.sleep(for: .seconds($0)) }
         self.target = target
         self.task = task
         self.isActive = isActive
@@ -60,18 +95,26 @@ public final class BackgroundTransfer {
     func take(_ state: SyncState) {
         // What waits for Wi-Fi may wait for days, so no task runs for it.
         let rest = max(0, state.waitingBytes - state.wifiBytes - state.sentBytes)
-        guard var new = progress else { return startIfNeeded(state, rest: rest) }
+        guard var new = progress else {
+            if isEnding { missed = state } else { startIfNeeded(state, rest: rest) }
+            return
+        }
         handledRequests = state.transferRequests
         new.update(rest: rest, isPostponed: state.wifiBytes > wifiBytes.last)
         wifiBytes.last = state.wifiBytes
+        new.finish(state.finishedFiles - finishedFiles)
+        finishedFiles = state.finishedFiles
         if new != progress {
+            quiet = 0
             progress = new
             task.show(new)
         }
         if let isComplete = Self.result(of: state) {
-            progress = nil
+            stopWatching()
             // Without Wi-Fi the task has not done all it began with.
-            task.finish(isComplete: isComplete && state.wifiBytes <= wifiBytes.first)
+            if isComplete, state.wifiBytes <= wifiBytes.first { return task.finish(.complete) }
+            guard isComplete else { return task.finish(.incomplete) }
+            finishWhenKnown()
         }
     }
 
@@ -84,14 +127,46 @@ public final class BackgroundTransfer {
         handledRequests = state.transferRequests
         wifiBytes = (state.wifiBytes, state.wifiBytes)
         let new = TransferProgress(rest: rest)
-        if task.start(new, onExpiration: { [weak self] in self?.expire() }) { progress = new }
+        guard task.start(new, onExpiration: { [weak self] in self?.expire() }) else { return }
+        (progress, finishedFiles, quiet) = (new, state.finishedFiles, 0)
+        watch = Task { [weak self, sleep] in
+            while (try? await sleep(5)) != nil, !Task.isCancelled { await self?.check(after: 5) }
+        }
+    }
+
+    private func stopWatching() {
+        progress = nil
+        watch?.cancel()
+        watch = nil
+    }
+
+    private func finishWhenKnown(after work: @escaping @MainActor () async -> Void = {}) {
+        isEnding = true
+        Task {
+            await work()
+            task.finish(await isHandedOver() ? .handedOver : .incomplete)
+            isEnding = false
+            if let state = missed {
+                missed = nil
+                take(state)
+            }
+        }
+    }
+
+    private func isHandedOver() async -> Bool { (try? await target.isAllHandedOver()) ?? false }
+
+    /// While the user is in the app, nothing ends the task.
+    private func check(after seconds: Double) async {
+        quiet = isActive() ? 0 : quiet + seconds
+        guard quiet >= Self.patience, await isHandedOver(), quiet >= Self.patience else { return }
+        expire()
     }
 
     /// Whether an upload goes on by itself.
     static func canGoOn(_ pause: SyncState.Pause?) -> Bool {
         switch pause {
         // A full device stops only downloads.
-        case nil, .offline, .stalled, .busy, .deviceFull: true
+        case nil, .offline, .stalled, .busy, .accountUnavailable, .deviceFull: true
         default: false
         }
     }
@@ -107,16 +182,14 @@ public final class BackgroundTransfer {
 
     private func expire() {
         guard progress != nil else { return }
-        progress = nil
+        stopWatching()
         let wasActive = isActive()
-        Task {
+        finishWhenKnown { [target, isActive] in
             // Nothing may run after the end of the task. While the user is in the app, the transfer needs no task.
-            if !wasActive {
-                await target.pauseTransfers()
-                // The user may have returned meanwhile, and `resumeTransfers` may have come before the pause.
-                if isActive() { await target.resumeTransfers() }
-            }
-            task.finish(isComplete: false)
+            guard !wasActive else { return }
+            await target.pauseTransfers()
+            // The user may have returned meanwhile, and `resumeTransfers` may have come before the pause.
+            if isActive() { await target.resumeTransfers() }
         }
     }
 }

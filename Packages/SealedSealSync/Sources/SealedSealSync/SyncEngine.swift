@@ -57,6 +57,11 @@ public actor SyncEngine {
     var uploads: Task<Void, Never>?
     var needsUploads = false
     var hasConfirmedChunk = false
+    /// In the running uploads.
+    var hasFailedChunk = false
+    /// How many times in a row something failed, and whether the next attempt is planned.
+    private var failedAttempts = 0
+    private var isRetryPlanned = false
     /// Chunks in operations handed over to the system, see `handOverWaiting`.
     var handedChunks: Set<Handover.Chunk> = []
     /// Otherwise the storage is full, and the running uploads only settle the operations handed over before.
@@ -153,14 +158,18 @@ public actor SyncEngine {
 
     /// To be called after each change of the vault.
     public func vaultChanged() async {
-        if changeTimer == nil {
-            changeTimer = Task { [weak self, sleep, configuration] in
-                guard (try? await sleep(configuration.changeDelay)) != nil, !Task.isCancelled else { return }
-                await self?.startCycle()
-            }
-        }
+        startCycleSoon()
         // The vault may be locked before the cycle begins.
         await rememberNewContents()
+    }
+
+    /// Later calls do not move it, so what comes one after another goes together and never waits long.
+    func startCycleSoon() {
+        guard changeTimer == nil, !hasLeft else { return }
+        changeTimer = Task { [weak self, sleep, configuration] in
+            guard (try? await sleep(configuration.changeDelay)) != nil, !Task.isCancelled else { return }
+            await self?.startCycle()
+        }
     }
 
     private func rememberNewContents() async {
@@ -192,7 +201,7 @@ public actor SyncEngine {
     public func startCycle() {
         guard !hasLeft else { return }
         for task in [timer, changeTimer] { task?.cancel() }
-        (timer, changeTimer) = (nil, nil)
+        (timer, changeTimer, isRetryPlanned) = (nil, nil, false)
         (needsCycle, wantsRest) = (true, true)
         if cycle == nil { cycle = Task { await SyncLane.run(.catalog) { await runCycles() } } }
     }
@@ -204,6 +213,16 @@ public actor SyncEngine {
             await self?.startCycle()
         }
     }
+
+    /// Something failed that waiting inside one request did not help with.
+    func retryLater() {
+        guard !isRetryPlanned, publisher.stop == nil, !hasLeft else { return }
+        let delay = configuration.retryDelay * pow(2, Double(min(failedAttempts, 16)))
+        (failedAttempts, isRetryPlanned) = (failedAttempts + 1, true)
+        schedule(after: min(delay, configuration.interval))
+    }
+
+    func forgetFailedAttempts() { failedAttempts = 0 }
 
     private func runCycles() async {
         while needsCycle, !Task.isCancelled {
@@ -336,19 +355,13 @@ public actor SyncEngine {
         try await checkNotSuspended()
         try Task.checkCancellation()
         startDownloads()
+        // First, because the other devices wait for the finished files.
+        show(.sending)
+        try await sendIfPossible { try await completeContents() }
         show(.fetching)
         try await fetchThumbnails()
-
         show(.sending)
-        if mayUpload {
-            do {
-                try await sendThumbnails()
-                try await completeContents()
-            } catch CloudError.storageFull {
-                setStorageFull(true)
-                mayUpload = false
-            }
-        }
+        try await sendIfPossible { try await sendThumbnails() }
         if try await removeDeletedContent(), !Task.isCancelled {
             // The other devices learn about it from the entries, and there may be space again.
             triesFullStorage = isStorageFull
@@ -369,6 +382,14 @@ public actor SyncEngine {
             startUploads(sends: false)
         }
         if !isCheckDue { _ = try await checkConfirmations(ifSuspensionsAre: suspensions) }
+    }
+
+    private func sendIfPossible(_ work: () async throws -> Void) async throws {
+        guard mayUpload else { return }
+        do { try await work() } catch CloudError.storageFull {
+            setStorageFull(true)
+            mayUpload = false
+        }
     }
 
     /// Before the confirmations are suspended. Its late answers would be refused anyway. Not by itself, because it still
@@ -396,7 +417,9 @@ public actor SyncEngine {
         case StorageError.wrongVaultKey:
             await stopSync(.otherVault)
             do { try await store.rejectFirstSync() } catch { publisher.update { $0.failure = .other } }
-        case let error as CloudError: publisher.update { $0.failure = .cloud(code: error.code) }
+        case let error as CloudError:
+            publisher.update { $0.failure = .cloud(code: error.code) }
+            retryLater()
         case let error as StorageError: publisher.update { $0.failure = .storage(error) }
         default: publisher.update { $0.failure = .other }
         }
@@ -486,6 +509,7 @@ extension SyncEngine {
         let completed = contents.filter { confirmed[$0.key] != nil }.map(\.value)
         guard !completed.isEmpty else { return }
         publisher.end(completed)
+        publisher.update { $0.finishedFiles += completed.count }
         try await checkNotSuspended()
         // Only bookkeeping, which is done again at the next opportunity.
         try? await vault?.enforceCacheLimit()
@@ -564,7 +588,10 @@ extension SyncEngine {
         } else {
             refusedInCycle.formUnion(wrong.keys)
         }
-        if let error = wrong.values.first { publisher.update { $0.failure = .cloud(code: error.code) } }
+        if let error = wrong.values.first {
+            publisher.update { $0.failure = .cloud(code: error.code) }
+            retryLater()
+        }
         if !saved.isEmpty { isProbing = false }
         return (saved, conflicts)
     }

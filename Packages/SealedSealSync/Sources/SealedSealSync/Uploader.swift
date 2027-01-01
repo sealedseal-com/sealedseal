@@ -20,7 +20,9 @@ extension SyncEngine {
         if sends || uploads == nil { maySend = sends }
         needsUploads = true
         uploadSignal?.yield()
-        if uploads == nil { uploads = Task { await SyncLane.run(nil) { await runUploads() } } }
+        if uploads == nil {
+            (hasFailedChunk, uploads) = (false, Task { await SyncLane.run(nil) { await runUploads() } })
+        }
     }
 
     func cancelUploads() {
@@ -48,7 +50,7 @@ extension SyncEngine {
         uploads = nil
         // Asked for after these were cancelled.
         if needsUploads { return startUploads(sends: maySend) }
-        // The entries of the finished files go together in the next cycle.
+        if !hasFailedChunk, !publisher.hasFailure, !Task.isCancelled { forgetFailedAttempts() }
         if hasConfirmedChunk, !Task.isCancelled { startCycle() }
     }
 
@@ -57,9 +59,17 @@ extension SyncEngine {
         try await withThrowingTaskGroup(of: Void.self) { group in
             var running = 0
             while true {
+                // What was asked for after the cancellation is for the next uploads.
+                try Task.checkCancellation()
+                if needsUploads {
+                    // From the first file again, so that a chunk that failed goes before new files.
+                    needsUploads = false
+                    queue = UploadQueue()
+                }
                 // A full storage is tried with one chunk.
                 let limit = isStorageFull ? 1 : configuration.parallelUploads
                 while running < limit, let next = try await nextChunk(&queue) {
+                    handedChunks.insert(Handover.Chunk(next.index, of: next.item.id))
                     group.addTask { try await self.upload(next.index, of: next.item) }
                     running += 1
                 }
@@ -107,7 +117,10 @@ extension SyncEngine {
     private func upload(_ index: Int, of item: UploadItem) async throws {
         let (id, cloud, publisher) = (item.id, cloud, publisher)
         chunkStarts(of: id)
-        defer { chunkEnds(of: id) }
+        defer {
+            handedChunks.remove(Handover.Chunk(index, of: id))
+            chunkEnds(of: id)
+        }
         do {
             let suspensions = try await currentSuspensions()
             let file = try await store.uploadFile(index, of: id)
@@ -125,10 +138,12 @@ extension SyncEngine {
             // The file may have been deleted while it was being read.
             guard (try? await store.uploadFile(index, of: id)) != nil else { return publisher.end([id]) }
             publisher.setProgress(nil, of: index, in: id)
-            return publisher.update { $0.failure = .cloud(code: error.code) }
+            hasFailedChunk = true
+            publisher.update { $0.failure = .cloud(code: error.code) }
+            return retryLater()
         }
         publisher.confirm(index, of: id)
-        hasConfirmedChunk = true
+        chunkConfirmed(of: id)
         setStorageFull(false)
     }
 }

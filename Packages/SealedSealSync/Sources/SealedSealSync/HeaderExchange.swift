@@ -113,7 +113,7 @@ extension CloudError {
     /// Nothing was saved. After any other error it may have been.
     fileprivate var isRefusal: Bool {
         switch self {
-        case .storageFull, .tooLarge, .notSignedIn, .zoneMissing, .zoneDeletedByUser: true
+        case .storageFull, .tooLarge, .notSignedIn, .accountUnavailable, .zoneMissing, .zoneDeletedByUser: true
         default: isAboutVersion
         }
     }

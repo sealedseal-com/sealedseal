@@ -11,6 +11,8 @@ extension StoredVaultService {
         await engine?.setVisible(isVisible)
     }
 
+    public func isAllHandedOver() async throws -> Bool { try await engine?.isAllHandedOver() ?? false }
+
     public func sendChanges() async { await engine?.sendChanges() }
 
     public func networkChanged(to network: NetworkKind) async {

@@ -129,11 +129,6 @@ extension SyncEngine {
                     }
                 }
                 if running.values.allSatisfy({ $0 == 0 }) { return group.cancelAll() }
-                // Otherwise the entries of the finished files would wait for Wi-Fi too.
-                if hasConfirmedChunk, running[true, default: 0] == 0, publisher.network == .cellular {
-                    hasConfirmedChunk = false
-                    startCycle()
-                }
                 if let ended = try await group.next() ?? nil {
                     running[ended, default: 0] -= 1
                 } else {
@@ -207,8 +202,9 @@ extension SyncEngine {
             handoverLimit = delivery.rest.count / 2
             startUploads()
         } catch let error as CloudError where !error.stopsSync {
-            // They wait for the next cycle.
+            hasFailedChunk = true
             publisher.update { $0.failure = .cloud(code: error.code) }
+            retryLater()
         }
         return delivery.allowsCellular
     }
@@ -399,7 +395,7 @@ extension SyncEngine {
         publisher.confirm(chunk.index, of: id)
         // The chunk may have arrived long ago.
         publisher.moved(.up, id, at: now(), isNow: false)
-        hasConfirmedChunk = true
+        chunkConfirmed(of: id)
         // An operation from before says nothing about the storage now.
         if maySend { setStorageFull(false) }
     }

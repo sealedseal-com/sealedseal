@@ -1225,6 +1225,16 @@
         }
       }
     },
+    "Finishing" : {
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dokončuje se"
+          }
+        }
+      }
+    },
     "Waiting for upload" : {
       "localizations" : {
         "cs" : {

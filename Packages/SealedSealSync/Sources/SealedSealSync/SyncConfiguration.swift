@@ -17,6 +17,8 @@ public struct SyncConfiguration: Sendable {
     public var changeDelay = 1.0
     /// Seconds between the questions whether the catalog has changed, while the user can see the open vault.
     public var watchInterval = 10.0
+    /// Seconds to the next attempt after something failed. Doubles up to `interval`.
+    public var retryDelay = 5.0
     /// Seconds between cycles when nothing happens.
     public var interval = 900.0
     /// Seconds after which a full storage is tried again without the user.

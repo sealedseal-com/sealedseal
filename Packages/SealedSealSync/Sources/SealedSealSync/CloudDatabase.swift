@@ -106,6 +106,8 @@ public enum CloudError: Error, Equatable {
     /// The request has too many records or bytes; a smaller one may pass.
     case tooLarge
     case notSignedIn
+    /// There is an account, but it is not ready. Nothing may be concluded from it, only waited.
+    case accountUnavailable
     case tokenExpired
     case zoneMissing
     /// The user removed the data of the app in the iCloud settings.
@@ -131,7 +133,7 @@ extension CloudError {
 
     var asksToWait: Bool {
         switch self {
-        case .offline, .stalled, .throttled: true
+        case .offline, .stalled, .throttled, .accountUnavailable: true
         default: false
         }
     }
@@ -144,6 +146,7 @@ extension CloudError {
         case .storageFull: 25
         case .tooLarge: 27
         case .notSignedIn: 9
+        case .accountUnavailable: 36
         case .tokenExpired: 21
         case .zoneMissing: 26
         case .zoneDeletedByUser: 28

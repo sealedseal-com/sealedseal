@@ -39,6 +39,7 @@ struct StatusText {
             motion = status.isMoving ? .up : nil
         case .waitingForUpload: (text, icon) = (.mainWindow("Waiting for upload"), "icloud.and.arrow.up")
         case .waitingForWiFi: (text, icon) = (.mainWindow("Waiting for Wi-Fi"), "wifi")
+        case .finishing: (text, icon) = (.mainWindow("Finishing"), "checkmark.icloud")
         case .notUploadedYet:
             (text, icon) = (
                 status.isKept ? Self.willDownload : .mainWindow("Not uploaded yet from another device"), "hourglass"
@@ -230,7 +231,7 @@ extension ItemState {
     fileprivate func canBeRemoved(isFolder: Bool) -> Bool {
         switch self {
         case .onDevice, .partial: true
-        case .uploading, .waitingForUpload, .waitingForWiFi, .downloading: isFolder
+        case .uploading, .waitingForUpload, .waitingForWiFi, .finishing, .downloading: isFolder
         case .missing, .onlyOnThisDevice, .notUploadedYet, .uploadingElsewhere, .inCloudOnly: false
         }
     }

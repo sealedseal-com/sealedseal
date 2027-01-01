@@ -9,6 +9,9 @@ public enum UploadTaskText {
         .sync("\(done, format: .vaultSize) of \(total, format: .vaultSize)")
     }
 
+    /// The last text, when the system goes on alone. It must not look as if everything were uploaded.
+    public static var handedOver: LocalizedStringResource { .sync("The rest is uploaded in the background") }
+
     /// Inside the app, after the system has got a large upload.
     static var hintTitle: LocalizedStringResource { .sync("The upload goes on without the app") }
     /// `isForWiFi`: large files are uploaded only over Wi-Fi.

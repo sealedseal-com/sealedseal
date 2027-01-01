@@ -51,7 +51,7 @@ The upload is correct in all these cases. They decide only how much is done with
 
 The files need no change. No protection class is set, so by the default of iOS they are readable from the first unlock after a restart, also with the phone locked. A release and the limit of the cache touch only files that are whole in iCloud, and the trash keeps the content until the permanent deletion.
 
-**What Apple sees** is the same as before: names of chunks, their sizes and times. The records on the device have only identifiers of operations and of chunks, which the database has anyway. Nothing of it is logged.
+**What Apple sees** is the same as without the app (the time of the last entry is in the [plan of the sync](2026-12-30-sync.md)): names of chunks, their sizes and times. The records on the device have only identifiers of operations and of chunks, which the database has anyway. Nothing of it is logged.
 
 ## Wi-Fi
 
@@ -83,9 +83,31 @@ The app hands over up to 64 operations at once. The documentation of CloudKit do
 
 **Only a device can tell.** The measurement is in `docs/sync-manual-test.md`, "The structure during a large upload". It compares an iPhone, which hands chunks over, with a Mac, which sends them itself. The number of handed-over operations stays until it shows that the catalog waits for them, because fewer operations mean less sent without the app.
 
+## The order (#255)
+
+The chunks are handed over in the order of the import, those for any network before those that wait for Wi-Fi. What is documented about the order in the system:
+
+| Statement | Source |
+| --- | --- |
+| "The operation executes at the priority and quality of service (QoS) that you specify using the `queuePriority` and `qualityOfService` properties." | [`CKDatabase.add`](https://developer.apple.com/documentation/cloudkit/ckdatabase/add(_:)) |
+| The priority "is used to influence the order in which operations are dequeued and executed" and is not for dependencies | [`queuePriority`](https://developer.apple.com/documentation/foundation/operation/queuepriority-swift.property) |
+
+Not documented: whether the daemon keeps to the priority for long-lived operations, how many it runs at once, whether dependencies work for them or survive the end of the app, and any influence of `CKOperationGroup` on the order.
+
+So all chunks have the priority `low` and everything else the usual one. That is allowed, costs nothing and may let the catalog go first. Dependencies are not used: an operation that waits for one that failed could stand without the app. Everything stays handed over at once, because a suspended app cannot add anything.
+
+## The task of the system
+
+The continued processing task shows the upload outside the app, on an iPhone in the Dynamic Island. Its header `BGTask.h` says that tasks that appear stalled may be expired by force; neither the limit nor how that looks is documented. On 1 January 2027 the owner saw an exclamation mark there. Its cause is not proved.
+
+- **Progress is only what really happened:** bytes, and since #255 also each finished file. The last step is missing until everything is finished.
+- **When nothing has moved for 20 seconds outside the app** and every chunk is in an operation, the app ends the task itself, as successful. The last text is "The rest is uploaded in the background", so that it does not look finished.
+- **When the system ends it** in the same situation, the end is the same. It is unsuccessful only when the rest cannot go on without the app or the user.
+- **Not known:** whether the daemon sends more slowly after the end of the task. It is in the manual test.
+
 ## The last entry
 
-After the last chunk the entry with `content = 1` must be sent, otherwise other devices do not see the file as complete. Only the open vault knows which entry belongs to which file, and the storage never writes it down, so that the database does not reveal it. The sync remembers it in memory.
+About a second after the last chunk of a file the entry with `content = 1` is sent, otherwise other devices do not see the file as complete. Only the open vault knows which entry belongs to which file, and the storage never writes it down, so that the database does not reveal it. The sync remembers it in memory.
 
 - **The process survived** in the background: the entry can be sent also while the vault is locked.
 - **The system ended the process**, which is common overnight: the chunks are confirmed at the next start, but the entry waits for the next unlock.
