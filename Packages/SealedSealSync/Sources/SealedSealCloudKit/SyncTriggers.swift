@@ -1,3 +1,4 @@
+import CloudKit
 import Foundation
 import Network
 import SealedSealSync
@@ -22,8 +23,11 @@ public final class SyncTriggers: Sendable {
     }
 
     /// Runs as long as the sources do. `activations` tells that the app became active, `network` which
-    /// connection there is.
-    public func run(activations: AsyncStream<Void>, network: AsyncStream<NetworkKind>) async {
+    /// connection there is, `accounts` that the iCloud account may have changed.
+    public func run(
+        activations: AsyncStream<Void>, network: AsyncStream<NetworkKind>,
+        accounts: AsyncStream<Void> = AsyncStream { $0.finish() }
+    ) async {
         let target = target
         await withTaskGroup(of: Void.self) { group in
             group.addTask { await target.synchronize() }
@@ -35,6 +39,10 @@ public final class SyncTriggers: Sendable {
                         cycles.addTask { await target.synchronize() }
                     }
                 }
+            }
+            group.addTask {
+                // The requests that wait for the account are repeated, and a cycle checks whose it is.
+                for await _ in accounts { await target.networkReturned() }
             }
             group.addTask {
                 var last = NetworkKind.wifi
@@ -76,6 +84,8 @@ extension SyncTriggers {
         continuation.onTermination = { _ in task.cancel() }
         return stream
     }
+
+    public static func accounts() -> AsyncStream<Void> { activations(.CKAccountChanged) }
 
     public static func network() -> AsyncStream<NetworkKind> {
         let (stream, continuation) = AsyncStream<NetworkKind>.makeStream()

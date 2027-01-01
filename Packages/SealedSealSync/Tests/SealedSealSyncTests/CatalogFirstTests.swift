@@ -157,6 +157,44 @@ extension VaultStore {
         await phone.close()
     }
 
+    /// The system says for a moment that the account is not available, to one chunk.
+    @Test func accountUnavailableForMomentDoesNotStopSync() async throws {
+        let phone = try await Device("Phone", vaults, cloud, configuration: quick)
+        let isFirst = Mutex(true)
+        await cloud.setFailure(.notSignedIn) { call in
+            guard call.operation == .saveChunk else { return false }
+            return isFirst.withLock { first in
+                defer { first = false }
+                return first
+            }
+        }
+        _ = try await phone.importFile("a.bin", chunks: 2, vaults)
+        await phone.sync()
+        #expect(await eventually { await cloud.contents().values.allSatisfy { $0 == 1 } })
+        #expect(try await phone.state.pause == nil)
+        await phone.close()
+    }
+
+    // MARK: Content
+
+    /// A finished file does not wait for the others (#255).
+    @Test func finishedFileIsCompletedWhileOthersAreSent() async throws {
+        let daemon = await FakeDaemon(cloud)
+        let phone = try await Device("Phone", vaults, cloud, configuration: quick, daemon: daemon)
+        let small = try await phone.importFile("a.bin", chunks: 1, vaults)
+        let large = try await phone.importFile("b.bin", chunks: 40, vaults)
+        let last = "\(large.id.hex)-39"
+        let hold = await hold { $0.operation == .saveChunk && $0.names == [last] }
+        await phone.engine.startCycle()
+        #expect(await eventually { hold.held > 0 })
+        let isCompleted = try await eventually {
+            try await phone.vault.status(of: small.id).state == .onDevice
+        }
+        let percent = try await phone.state.progress[small.id] ?? -1
+        #expect(isCompleted, "percent \(percent)")
+        hold.release()
+        await phone.close()
+    }
     // MARK: Whole catalogs
 
     /// Everything the user can do with the structure, while the content of two large files stands.

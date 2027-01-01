@@ -34,7 +34,8 @@ public struct CloudKitDatabase: CloudDatabase {
         try await sorted {
             switch try await container.accountStatus() {
             case .available: break
-            case .noAccount, .restricted, .temporarilyUnavailable: throw CloudError.notSignedIn
+            case .noAccount, .restricted: throw CloudError.notSignedIn
+            case .temporarilyUnavailable: throw CloudError.accountUnavailable
             // Not the same as signed out, so nothing may be concluded from it.
             case .couldNotDetermine: throw CloudError(.internalError)
             @unknown default: throw CloudError(.internalError)
@@ -266,6 +267,10 @@ public struct CloudKitDatabase: CloudDatabase {
         return configuration
     }
 
+    /// Chunks let the small requests go first, which have the usual priority. It is not documented whether the system
+    /// keeps to it also between long-lived operations and others.
+    static let chunkPriority = Operation.QueuePriority.low
+
     private func request<Value: Sendable>(
         _ body: @escaping @Sendable (CKDatabase) async throws -> Value
     ) async throws -> Value {
@@ -299,6 +304,7 @@ public struct CloudKitDatabase: CloudDatabase {
     ) async throws -> Value {
         // A chunk of several MiB on a slow line needs more time than the other requests.
         operation.configuration = Self.configuration(timeout: 3600)
+        operation.queuePriority = Self.chunkPriority
         return try await answer(discard: discard) { finish in
             prepare(finish)
             container.privateCloudDatabase.add(operation)

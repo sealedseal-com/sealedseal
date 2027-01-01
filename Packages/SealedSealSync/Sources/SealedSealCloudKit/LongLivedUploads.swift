@@ -30,6 +30,7 @@ extension CloudKitDatabase: BackgroundUploads {
         // The daemon keeps the rule also while the app does not run. A personal hotspot is Wi-Fi.
         configuration.allowsCellularAccess = allowsCellular
         operation.configuration = configuration
+        operation.queuePriority = chunkPriority
         return operation
     }
 

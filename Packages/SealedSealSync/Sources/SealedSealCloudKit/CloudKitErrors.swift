@@ -21,7 +21,8 @@ extension CloudError {
         case .requestRateLimited, .zoneBusy, .serviceUnavailable: self = .throttled(after: error.retryAfterSeconds)
         case .quotaExceeded: self = .storageFull
         case .limitExceeded: self = .tooLarge
-        case .notAuthenticated, .accountTemporarilyUnavailable: self = .notSignedIn
+        case .notAuthenticated: self = .notSignedIn
+        case .accountTemporarilyUnavailable: self = .accountUnavailable
         case .changeTokenExpired: self = .tokenExpired
         case .zoneNotFound: self = .zoneMissing
         case .userDeletedZone: self = .zoneDeletedByUser
@@ -39,8 +40,8 @@ extension CloudError {
     /// Whether the error is about the whole request, although CloudKit reports it with a record.
     var concernsWholeRequest: Bool {
         switch self {
-        case .offline, .stalled, .throttled, .storageFull, .tooLarge, .notSignedIn, .tokenExpired, .zoneMissing,
-            .zoneDeletedByUser:
+        case .offline, .stalled, .throttled, .storageFull, .tooLarge, .notSignedIn, .accountUnavailable, .tokenExpired,
+            .zoneMissing, .zoneDeletedByUser:
             true
         case .conflict, .notFound, .other: false
         }

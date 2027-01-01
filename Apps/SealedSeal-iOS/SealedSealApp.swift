@@ -45,7 +45,9 @@ struct SealedSealApp: App {
         AppDelegate.syncTriggers = triggers
         Visibility(target: service).followApp()
         let activations = SyncTriggers.activations(UIApplication.didBecomeActiveNotification)
-        Task { await triggers.run(activations: activations, network: SyncTriggers.network()) }
+        Task { await triggers.run(
+                activations: activations, network: SyncTriggers.network(), accounts: SyncTriggers.accounts())
+        }
 
         let task = PhoneTransferTask(title: String(localized: UploadTaskText.title)) {
             String(localized: UploadTaskText.subtitle(done: $0.done, total: $0.total))

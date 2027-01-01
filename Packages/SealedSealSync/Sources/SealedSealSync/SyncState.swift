@@ -153,6 +153,7 @@ final class StatePublisher: Sendable {
         var wait: SyncState.Pause? {
             let reasons = waits.values.map(\.reason)
             if reasons.contains(.offline) { return .offline }
+            if reasons.contains(.noAccount) { return .noAccount }
             if reasons.contains(.busy), state.moving.isEmpty { return .busy }
             return reasons.contains(.stalled) || stands ? .stalled : nil
         }
@@ -221,6 +222,7 @@ final class StatePublisher: Sendable {
             case .offline: $0.waits[key] = Wait(reason: .offline)
             case .stalled: $0.waits[key] = Wait(reason: .stalled)
             case .throttled where seconds >= Self.patience: $0.waits[key] = Wait(reason: .busy, until: date)
+            case .accountUnavailable where seconds >= Self.patience: $0.waits[key] = Wait(reason: .noAccount)
             default: break
             }
         }
@@ -317,6 +319,13 @@ final class StatePublisher: Sendable {
     // MARK: Uploads
 
     var uploading: Set<FileID> { content.withLock { Set($0.uploads.keys) } }
+
+    /// Whether iCloud confirmed all chunks of a file being uploaded.
+    func isWhole(_ id: FileID) -> Bool {
+        content.withLock { $0.uploads[id].map { $0.confirmed.count == $0.sizes.count } ?? false }
+    }
+
+    var hasFailure: Bool { content.withLock { $0.state.failure != nil } }
 
     func begin(_ item: UploadItem) {
         change(item.id) { upload in

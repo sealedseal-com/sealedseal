@@ -41,7 +41,7 @@ public struct RetryPolicy: Sendable {
                 var delay = min(maxDelay, firstDelay * pow(2, Double(failures)))
                 failures += 1
                 switch error {
-                case .offline, .stalled:
+                case .offline, .stalled, .accountUnavailable:
                     onWait(error, delay)
                     // From the first delay again: the network was back, so this is a new failure.
                     if try await waitForNetwork(atMost: delay, returnsBefore: returnsBefore) { failures = 0 }
