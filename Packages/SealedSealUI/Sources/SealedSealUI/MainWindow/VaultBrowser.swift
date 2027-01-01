@@ -122,6 +122,8 @@ public final class VaultBrowser {
     @ObservationIgnored var usageUpdates: Task<Void, Never>?
     /// Tests replace it.
     @ObservationIgnored var pauseUsageUpdates: (Duration) async -> Void = VaultBrowser.sleep
+    /// Tests replace it.
+    @ObservationIgnored var now: () -> ContinuousClock.Instant = { .now }
     /// The items whose status is from after the last load.
     @ObservationIgnored var currentStatuses: Set<FileID> = []
     /// How many times each item is on the screen with its status. More than once while the list changes to the grid.

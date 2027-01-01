@@ -51,11 +51,11 @@ extension VaultBrowser {
         guard usageUpdates == nil else { return }
         usageUpdates = Task {
             while isUsageStale, !isLocked {
-                let start = ContinuousClock.now
+                let start = now()
                 // After another error the next change asks again.
                 do { try await loadUsage() } catch { if error as? VaultError == .locked { report(error) } }
-                // A large vault takes longer and must have time for other work.
-                await pauseUsageUpdates(max(.seconds(1), start.duration(to: .now) * 20))
+                // A large vault takes longer and must have time for other work. But the app may also have been suspended.
+                await pauseUsageUpdates(min(max(.seconds(1), start.duration(to: now()) * 20), .seconds(30)))
             }
             usageUpdates = nil
         }

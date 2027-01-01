@@ -1,4 +1,4 @@
-import SealedSealUI
+@testable import SealedSealUI
 
 /// Made-up sharing. Tests never look at the real screen and audio of the Mac they run on.
 @MainActor final class SharingStub: SharingSource {
@@ -18,7 +18,11 @@ import SealedSealUI
 }
 
 extension AppModel {
+    /// Without the real pauses of the sync. They grow with the time the main actor is busy with other tests, and a test
+    /// would wait for several of them.
     convenience init(service: any VaultService) {
-        self.init(service: service, sharingSource: SharingStub())
+        self.init(
+            service: service, sharingSource: SharingStub(), clipboard: RecoveryKeyClipboard(),
+            pauseSync: { _ in await Task.yield() })
     }
 }

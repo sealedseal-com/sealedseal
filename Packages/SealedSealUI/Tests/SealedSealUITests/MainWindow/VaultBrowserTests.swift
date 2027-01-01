@@ -309,6 +309,28 @@ import Testing
         await browser.usageUpdates?.value
     }
 
+    /// The app may be suspended, or the Mac asleep, while the vault counts.
+    @Test func totalIsNotOldForLongAfterSuspendedQuestion() async throws {
+        let fixture = try await makeUsageFixture()
+        let browser = fixture.browser
+        var questions = fixture.questions.makeAsyncIterator()
+        var time = ContinuousClock.now
+        browser.now = { time }
+        let (pauses, pause) = AsyncStream<Duration>.makeStream()
+        browser.pauseUsageUpdates = { _ = pause.yield($0) }
+        var waiting = pauses.makeAsyncIterator()
+        for (duration, expected) in [
+            (Duration.zero, Duration.seconds(1)), (.milliseconds(500), .seconds(10)), (.seconds(3600), .seconds(30)),
+        ] {
+            browser.contentDidMove()
+            let question = await questions.next()
+            time += duration
+            question?.resume()
+            #expect(await waiting.next() == expected)
+            await browser.usageUpdates?.value
+        }
+    }
+
     @Test func totalIsDroppedAfterLock() async throws {
         let fixture = try await makeUsageFixture()
         let browser = fixture.browser
