@@ -196,16 +196,23 @@ struct TouchRenderings {
         unlock.password = "made up"
         await unlock.submit()
         guard case .unlocked(let browser) = model.phase else { return }
+        let taken = Date(timeIntervalSince1970: 1_692_000_000)
         let documents = try await service.createFolder(named: "Dokumenty", in: nil).id
         _ = try await service.createFolder(named: "Smlouvy", in: documents)
-        try await service.addFile(named: "1.jpg", content: ViewerContentTests.photo(), into: documents)
-        try await service.addFile(named: "2.jpg", content: ViewerContentTests.photo(), into: documents)
+        try await service.addFile(
+            named: "1.jpg", content: ViewerContentTests.photo(), into: documents, originalDate: taken)
+        try await service.addFile(
+            named: "2.jpg", content: ViewerContentTests.photo(), into: documents, originalDate: taken)
         let pages = ["Made up contract", "Second page"]
         let pdf = "predavaci-protokol-k-bytu-v-prvnim-patre.pdf"
-        try await service.addFile(named: pdf, content: ViewerTests.pdf(pages: pages), into: documents)
-        try await service.addFile(named: "4.txt", content: Data("Příliš žluťoučký kůň".utf8), into: documents)
-        try await service.addFile(named: "5.mov", content: await VideoViewerTests.video.value, into: documents)
-        try await service.addFile(named: "6-zaloha.zip", content: Data(count: 48_000), into: documents)
+        try await service.addFile(
+            named: pdf, content: ViewerTests.pdf(pages: pages), into: documents, originalDate: taken)
+        try await service.addFile(
+            named: "4.txt", content: Data("Příliš žluťoučký kůň".utf8), into: documents, originalDate: taken)
+        try await service.addFile(
+            named: "5.mov", content: await VideoViewerTests.video.value, into: documents, originalDate: taken)
+        try await service.addFile(
+            named: "6-zaloha.zip", content: Data(count: 48_000), into: documents, originalDate: taken)
         await browser.go(to: .folder(documents))
         for (number, entry) in browser.items.enumerated() where ![.folder, .text, .other].contains(entry.kind) {
             let isPage = entry.kind == .pdf

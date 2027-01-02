@@ -367,9 +367,9 @@ import Testing
     // MARK: Accessibility and drops
 
     /// The element with the label, as VoiceOver finds it.
-    private static func element(_ label: String, in window: NSWindow) -> Element? {
-        func find(in object: Any) -> Element? {
-            guard let element = Element(object) else { return nil }
+    private static func element(_ label: String, in window: NSWindow) -> AccessibleElement? {
+        func find(in object: Any) -> AccessibleElement? {
+            guard let element = AccessibleElement(object) else { return nil }
             if element.names.contains(label) { return element }
             for child in element.children {
                 if let found = find(in: child) { return found }
@@ -384,7 +384,7 @@ import Testing
 /// One element of the accessibility tree. Those of SwiftUI have methods of `NSAccessibilityProtocol` without declaring
 /// it, and which ones depends on the element and the system. Calling a missing one would end the whole test process, so
 /// each is asked for first.
-@MainActor private struct Element {
+@MainActor struct AccessibleElement {
     private let object: NSObject
 
     init?(_ object: Any) {

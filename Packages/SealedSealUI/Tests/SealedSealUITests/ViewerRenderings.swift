@@ -15,15 +15,18 @@ struct ViewerRenderings {
     @Test func viewers() async throws {
         let vault = InMemoryVaultService(password: "made up", chunkSize: 4 << 20)
         try await vault.unlock(password: "made up")
+        let taken = Date(timeIntervalSince1970: 1_692_000_000)
         for suffix in ["", Self.longName] {
-            try await vault.addFile(named: "1\(suffix).jpg", content: ViewerContentTests.photo())
-            try await vault.addFile(named: "2\(suffix).jpg", content: Data("damaged".utf8))
+            try await vault.addFile(named: "1\(suffix).jpg", content: ViewerContentTests.photo(), originalDate: taken)
+            try await vault.addFile(named: "2\(suffix).jpg", content: Data("damaged".utf8), originalDate: taken)
             let pages = ["Made up contract", "Second page"]
-            try await vault.addFile(named: "3\(suffix).pdf", content: ViewerTests.pdf(pages: pages))
+            try await vault.addFile(
+                named: "3\(suffix).pdf", content: ViewerTests.pdf(pages: pages), originalDate: taken)
             let text = String(repeating: "Příliš žluťoučký kůň úpěl ďábelské ódy. ", count: 100)
-            try await vault.addFile(named: "4\(suffix).txt", content: Data(text.utf8))
-            try await vault.addFile(named: "5\(suffix).mov", content: await VideoViewerTests.video.value)
-            try await vault.addFile(named: "6\(suffix).docx", content: Data(count: 48_000))
+            try await vault.addFile(named: "4\(suffix).txt", content: Data(text.utf8), originalDate: taken)
+            try await vault.addFile(
+                named: "5\(suffix).mov", content: await VideoViewerTests.video.value, originalDate: taken)
+            try await vault.addFile(named: "6\(suffix).docx", content: Data(count: 48_000), originalDate: taken)
         }
         let items = try await vault.children(of: nil)
         for entry in items {

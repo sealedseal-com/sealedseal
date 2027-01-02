@@ -170,47 +170,17 @@ struct ItemColumns: View {
         } kind: {
             Text(entry.typeTitle).foregroundStyle(Theme.Colors.textSecondary)
         } day: {
-            ItemDate(date: model.listDate(of: entry), isDeletion: model.location == .trash)
+            if let date = model.listDate(of: entry) {
+                ItemDate(date: date, isDeletion: model.location == .trash)
+            } else {
+                // Without any view the column would be missing and the others would move.
+                Text(verbatim: " ").accessibilityHidden(true)
+            }
         } size: {
             ItemSize(model: model, entry: entry)
         } status: {
             ItemStatusLabel(model: model, id: entry.id, isOnTwoLines: true)
         }
-    }
-}
-
-/// The date of an item in its column: of the file, in the trash of the deletion, which only VoiceOver has to be told.
-private struct ItemDate: View {
-    let date: Date?
-    let isDeletion: Bool
-    @Environment(\.locale) private var locale
-
-    var body: some View {
-        if let date {
-            let short = CatalogEntry.shortDate(date, in: locale)
-            Text(verbatim: short)
-                .foregroundStyle(Theme.Colors.textSecondary)
-                .accessibilityLabel(isDeletion ? Text(.mainWindow("Deleted on \(short)")) : Text(verbatim: short))
-                .help(Text(verbatim: CatalogEntry.fullDate(date, in: locale)))
-        } else {
-            // Without any view the column would be missing and the others would move.
-            Text(verbatim: " ").accessibilityHidden(true)
-        }
-    }
-}
-
-extension VaultBrowser {
-    /// The date in the list, in the trash that of the deletion; `nil` when it is not known.
-    func listDate(of entry: CatalogEntry) -> Date? { location == .trash ? entry.trashedAt : entry.shownDate }
-}
-
-extension CatalogEntry {
-    static func shortDate(_ date: Date, in locale: Locale) -> String {
-        date.formatted(.dateTime.day().month().year().locale(locale))
-    }
-
-    static func fullDate(_ date: Date, in locale: Locale) -> String {
-        date.formatted(Date.FormatStyle(date: .long, time: .shortened).locale(locale))
     }
 }
 #endif
