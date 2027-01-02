@@ -14,15 +14,18 @@ final class HandleLock: Sendable {
 
     /// Returns nil when the directory cannot be locked. Such a handle still works, but never releases content by itself.
     init?(_ directory: URL) {
-        // A child process would otherwise keep the lock. Close-on-exec alone is not enough: until the child runs its
-        // own program, it has a copy of the file, and another handle would be refused although this one is gone.
-        file = open(directory.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_CLOFORK)
+        // Close-on-exec: a child process would otherwise keep the lock.
+        file = open(directory.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
         // When this fails, `deinit` closes the file.
         guard file >= 0, flock(file, LOCK_SH | LOCK_NB) == 0 else { return nil }
     }
 
     deinit {
-        if file >= 0 { close(file) }
+        guard file >= 0 else { return }
+        // Closing alone is not enough: until a child process runs its own program, it has a copy of the file, and another
+        // handle would be refused although this one is gone. The unlock holds for the copies too.
+        _ = flock(file, LOCK_UN)
+        close(file)
     }
 
     /// Runs `body` while no other handle is open. Returns nil without running it when there is one.
