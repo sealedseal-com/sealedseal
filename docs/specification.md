@@ -226,6 +226,7 @@ Everything is displayed from memory; no readable form is ever written to disk.
 - Mac: a save dialog or dragging out of the window.
 - Mac, dragging out: one or several files, not folders. After the drop the app shows the same warning, once for the whole drag, and writes nothing before the answer. The files are decrypted straight to the place the other app gives, without a temporary copy, and stay in the vault, whatever keys are held. An existing file is never overwritten and an unfinished one is removed. After a lock nothing that was dragged is written any more. The picture of the drag and the data that comes with it contain neither names nor thumbnails; the other app gets the name only when it asks for it.
 - Mac: an exported file is marked as downloaded (the quarantine of the system), so that the Mac checks it before it is opened for the first time. An earlier mark of a replaced file stays.
+- A file that leaves the vault in any of these ways gets its original date, as the vault remembers it, as the date of the last change and of the creation. A file without a known one gets what the system gives. When the place cannot keep the date, the export succeeds all the same.
 - No "Open in another app" without an export, and no vault content on the clipboard.
 
 #### Sharing to another app on iPhone and iPad

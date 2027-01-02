@@ -205,6 +205,8 @@ func export(
         unlink(target.path)
         throw error
     }
+    // The last step, because every write changes the date again.
+    if let date = reader.entry.originalDate { setDates(of: file, to: date) }
 }
 
 /// Marks the file as downloaded, so that the Mac checks a program or a document before it is opened, as it would have
@@ -219,6 +221,25 @@ private func quarantine(_ target: URL) {
     var target = target
     try? target.setResourceValues(values)
     #endif
+}
+
+/// Gives the file the date as the one of the last change and of the creation.
+///
+/// Some volumes cannot keep them, so a failure does not stop the export.
+private func setDates(of file: Int32, to date: Date) {
+    let seconds = date.timeIntervalSince1970.rounded(.down)
+    let nanoseconds = ((date.timeIntervalSince1970 - seconds) * 1_000_000_000).rounded()
+    // What APFS can store, the years 1678 to 2261. It would turn any other date into the nearest one of these.
+    guard abs(seconds) < 9_223_372_036 else { return }
+    var time = timespec(tv_sec: Int(seconds), tv_nsec: min(Int(nanoseconds), 999_999_999))
+    // The date of the last reading stays.
+    let times = [timespec(tv_sec: 0, tv_nsec: Int(UTIME_OMIT)), time]
+    _ = futimens(file, times)
+    // Separately, because a volume may keep only the first one.
+    var attributes = attrlist()
+    attributes.bitmapcount = UInt16(ATTR_BIT_MAP_COUNT)
+    attributes.commonattr = attrgroup_t(ATTR_CMN_CRTIME)
+    _ = fsetattrlist(file, &attributes, &time, MemoryLayout<timespec>.size, 0)
 }
 
 private func write(_ data: Data, to file: Int32) throws {
