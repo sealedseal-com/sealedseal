@@ -75,8 +75,8 @@ import Testing
         var views: [ItemMouseView] {
             host.layoutSubtreeIfNeeded()
             let edge = isWholeWindow ? Theme.Metrics.sidebarWidth : 0
-            return Self.mouseViews(in: host).filter { frame(of: $0).minX > edge }.sorted { first, second in
-                let (first, second) = (frame(of: first), frame(of: second))
+            return Self.mouseViews(in: host).filter { frame(of: $0).minX > edge }.sorted { one, other in
+                let (first, second) = (frame(of: one), frame(of: other))
                 return abs(first.midY - second.midY) > 5 ? first.midY > second.midY : first.midX < second.midX
             }
         }
@@ -205,9 +205,10 @@ import Testing
         private func isHighlighted(around point: CGPoint) throws -> Bool {
             let view = try #require((views + sidebar).first { frame(of: $0).contains(point) })
             let pixels = try Pixels(pointsOf: host)
-            let (frame, accent) = (frame(of: view), Pixels.RGB(red: 0.498, green: 0.89, blue: 0.847))
-            let row = pixels.height - Int(frame.midY)
-            return (Int(frame.minX)...Int(frame.minX) + 2).contains { pixels[$0, row].distance(to: accent) < 0.15 }
+            let edge = frame(of: view)
+            let accent = Pixels.RGB(red: 0.498, green: 0.89, blue: 0.847)
+            let row = pixels.height - Int(edge.midY)
+            return (Int(edge.minX)...Int(edge.minX) + 2).contains { pixels[$0, row].distance(to: accent) < 0.15 }
         }
 
         func content(of folder: FileID?) async throws -> Set<FileID> {
