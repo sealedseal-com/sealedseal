@@ -18,8 +18,16 @@ final class VideoLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sen
     private var isClosed = false
     /// Instead of a damaged first chunk; made only when it is needed.
     private var newBeginning: Task<Data?, Never>?
+    private struct Serving {
+        /// Kept, so that no new request can have its address, which is the key.
+        let request: AVAssetResourceLoadingRequest
+        let task: Task<Void, Never>
+        var hasGivenData = false
+        /// See `endRequests()`.
+        var endsAfterChunk = false
+    }
     /// Requests being served, also those the player has already given up.
-    private var running: [UUID: Task<Void, Never>] = [:]
+    private var running: [ObjectIdentifier: Serving] = [:]
 
     /// Both closures are called on any thread, before the player learns that a read failed. `onDamage` gets the
     /// index of a damaged chunk, also repeatedly; the rest of the video can still be read.
@@ -44,22 +52,32 @@ final class VideoLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sen
 
     /// Ends all requests; nothing is decrypted afterwards.
     func close() {
-        lock.withLock { isClosed = true }
-        endRequests()
+        let tasks = lock.withLock {
+            isClosed = true
+            return running.values.map(\.task)
+        }
+        for task in tasks { task.cancel() }
     }
 
     /// Ends the requests of this moment with what they already gave. To be called right after a seek, because the player
     /// cancels them late or not at all, and chunks for the old position would hold up the new one. The player asks again
     /// for what it still needs.
+    ///
+    /// One that gave nothing yet may already be for the new position. The player would take its empty end for the end of
+    /// the seek, without the picture. So it goes on until its first chunk, unless the player cancels it.
     func endRequests() {
-        for task in lock.withLock({ Array(running.values) }) { task.cancel() }
+        let tasks = lock.withLock {
+            for id in running.keys where running[id]?.hasGivenData == false { running[id]?.endsAfterChunk = true }
+            return running.values.filter(\.hasGivenData).map(\.task)
+        }
+        for task in tasks { task.cancel() }
     }
 
     var isReading: Bool { lock.withLock { !running.isEmpty } }
 
     /// Returns when the requests of this moment are served.
     func finishReading() async {
-        for task in lock.withLock({ Array(running.values) }) { await task.value }
+        for task in lock.withLock({ running.values.map(\.task) }) { await task.value }
     }
 
     func resourceLoader(
@@ -75,14 +93,31 @@ final class VideoLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sen
             loadingRequest.finishLoading()
             return true
         }
-        let id = UUID()
+        let id = ObjectIdentifier(loadingRequest)
         lock.withLock {
-            running[id] = Task {
-                await self.serve(loadingRequest)
-                self.lock.withLock { self.running[id] = nil }
-            }
+            running[id] = Serving(
+                request: loadingRequest,
+                task: Task {
+                    await self.serve(loadingRequest)
+                    self.lock.withLock { self.running[id] = nil }
+                })
         }
         return true
+    }
+
+    func resourceLoader(
+        _ resourceLoader: AVAssetResourceLoader, didCancel loadingRequest: AVAssetResourceLoadingRequest
+    ) {
+        lock.withLock { running[ObjectIdentifier(loadingRequest)]?.task }?.cancel()
+    }
+
+    /// Returns whether the request may go on with its next chunk.
+    private func hasGivenData(_ request: AVAssetResourceLoadingRequest) -> Bool {
+        lock.withLock {
+            let id = ObjectIdentifier(request)
+            running[id]?.hasGivenData = true
+            return running[id]?.endsAfterChunk == false
+        }
     }
 
     private func serve(_ request: AVAssetResourceLoadingRequest) async {
@@ -101,6 +136,7 @@ final class VideoLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sen
                 let next = min((offset / chunkSize + 1) * chunkSize, end)
                 data.respond(with: try await reader.read(offset..<next))
                 offset = next
+                guard hasGivenData(request) else { break }
             }
             if !request.isCancelled { request.finishLoading() }
         } catch VaultError.contentDamaged {

@@ -15,10 +15,13 @@ import Testing
     private final class Connection: @unchecked Sendable {
         private let lock = NSLock()
         private var held: Range<Int> = 0..<0
-        private var waiting: [UUID: CheckedContinuation<Void, any Error>] = [:]
+        private var waiting: [UUID: (chunk: Int, continuation: CheckedContinuation<Void, any Error>)] = [:]
         private var cancellations = 0
 
         var waitingCount: Int { lock.withLock { waiting.count } }
+        func isWaiting(for chunks: Range<Int>) -> Bool {
+            lock.withLock { waiting.values.contains { chunks.contains($0.chunk) } }
+        }
         var cancelledCount: Int { lock.withLock { cancellations } }
 
         func hold(_ chunks: Range<Int>) {
@@ -27,7 +30,7 @@ import Testing
                 defer { waiting = [:] }
                 return waiting
             }
-            for one in released.values { one.resume() }
+            for one in released.values { one.continuation.resume() }
         }
 
         func wait(for chunk: Int) async throws {
@@ -36,7 +39,7 @@ import Testing
                 try await withCheckedThrowingContinuation { continuation in
                     let isFree = lock.withLock {
                         if Task.isCancelled || !held.contains(chunk) { return true }
-                        waiting[id] = continuation
+                        waiting[id] = (chunk, continuation)
                         return false
                     }
                     if isFree { continuation.resume() }
@@ -47,7 +50,7 @@ import Testing
                     cancellations += 1
                     return waiting.removeValue(forKey: id)
                 }
-                one?.resume(throwing: CancellationError())
+                one?.continuation.resume(throwing: CancellationError())
             }
         }
     }
@@ -64,6 +67,29 @@ import Testing
         func read(_ range: Range<Int64>) async throws -> Data {
             try await connection.wait(for: Int(range.lowerBound) / chunkSize)
             return try await reader.read(range)
+        }
+    }
+
+    /// Returns from a seek only when the content of the new position is already being waited for, as on a busy device.
+    private final class LatePlayer: AVPlayer, @unchecked Sendable {
+        var isWaitingForTarget: () -> Bool = { true }
+
+        override func seek(
+            to time: CMTime, toleranceBefore: CMTime, toleranceAfter: CMTime,
+            completionHandler: @escaping @Sendable (Bool) -> Void
+        ) {
+            super.seek(
+                to: time, toleranceBefore: toleranceBefore, toleranceAfter: toleranceAfter,
+                completionHandler: completionHandler)
+            // It takes about a millisecond. The limit only ends a test that would wait forever.
+            let end = ContinuousClock.now + .seconds(10)
+            while !isWaitingForTarget() {
+                guard ContinuousClock.now < end else {
+                    Issue.record("The player did not ask for the new position")
+                    return
+                }
+                usleep(500)
+            }
         }
     }
 
@@ -132,11 +158,34 @@ import Testing
         let before = connection.cancelledCount
         // The seek that waits does not delay the next one.
         video.seek(to: 7)
-        #expect(connection.cancelledCount > before)
+        try await wait { connection.cancelledCount > before }
         try await wait { connection.waitingCount > 0 }
         connection.hold(0..<0)
         try await wait { !video.isSeeking }
         #expect(abs(video.player.currentTime().seconds - 7) < 0.01)
+        video.close()
+    }
+
+    /// The requests of the new position may come before those of the old one are ended. Without their content the seek must
+    /// not end. The second target is in the chunk the first one waits for.
+    @Test(arguments: [[6], [6, 6.1]]) func seekWaitsForContentRequestedAtOnce(targets: [Double]) async throws {
+        let reader = try await reader()
+        connection.hold(middle(of: reader))
+        let player = LatePlayer()
+        let video = open(reader, in: player)
+        try await wait { video.isReady && !video.isLoading }
+        // The player reads ahead only from the beginning, so far before the sixth second.
+        player.isWaitingForTarget = { [connection] in connection.isWaiting(for: 9..<100) }
+        for target in targets {
+            video.seek(to: target)
+            try await wait { video.isLoading || !video.isSeeking }
+            // Longer than the player needs to end a seek that got an empty answer.
+            try await Task.sleep(for: .milliseconds(200))
+            #expect(video.isSeeking && video.isLoading && video.time == target)
+        }
+        connection.hold(0..<0)
+        try await wait { !video.isSeeking }
+        #expect(try abs(video.player.currentTime().seconds - #require(targets.last)) < 0.01)
         video.close()
     }
 

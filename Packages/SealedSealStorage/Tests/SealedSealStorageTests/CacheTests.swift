@@ -187,6 +187,33 @@ import Testing
     }
 
     #if os(macOS)
+    /// A process being started has the files of this one until it runs its own program. It must not keep the lock of a
+    /// handle that is already gone. In a process of its own, because the copy would also have the locks of other tests.
+    @Test func startingProcessDoesNotKeepTheLock() async throws {
+        try FileManager.default.createDirectory(
+            at: vault.root.appending(path: "chunks"), withIntermediateDirectories: true)
+        let path = vault.root.appending(path: "chunks").path
+        await #expect(processExitsWith: .success) { [path = path as String] in
+            let directory = URL(filePath: path)
+            var first = HandleLock(directory)
+            let second = try #require(HandleLock(directory))
+            #expect(first != nil && second.whileAlone { true } == nil)
+
+            // Swift does not offer `fork`. The copy only waits here, exactly between `fork` and `exec`.
+            let symbol = try #require(dlsym(UnsafeMutableRawPointer(bitPattern: -2), "fork"))
+            let fork = unsafeBitCast(symbol, to: (@convention(c) () -> pid_t).self)
+            let child = fork()
+            if child == 0 { while true { pause() } }
+            try #require(child > 0)
+            defer {
+                kill(child, SIGKILL)
+                waitpid(child, nil, 0)
+            }
+            first = nil
+            #expect(second.whileAlone { true } == true)
+        }
+    }
+
     @Test func readerKeepsItsContentFromAnotherProcess() async throws {
         let store = try open()
         let files = try await importFiles(["a.jpg"], to: store)

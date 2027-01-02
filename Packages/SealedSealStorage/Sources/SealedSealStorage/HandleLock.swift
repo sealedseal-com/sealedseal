@@ -21,7 +21,11 @@ final class HandleLock: Sendable {
     }
 
     deinit {
-        if file >= 0 { close(file) }
+        guard file >= 0 else { return }
+        // Closing alone is not enough: until a child process runs its own program, it has a copy of the file, and another
+        // handle would be refused although this one is gone. The unlock holds for the copies too.
+        _ = flock(file, LOCK_UN)
+        close(file)
     }
 
     /// Runs `body` while no other handle is open. Returns nil without running it when there is one.
