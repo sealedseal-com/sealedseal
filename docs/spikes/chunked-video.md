@@ -79,7 +79,7 @@ Measured locally, on the MP4 with the index at the end:
 2. Expect several requests at once. Serve them outside the delegate queue, from a shared cache of a few decrypted chunks (4 were enough), and decrypt a chunk only once when more requests wait for it.
 3. Answer from `requestedOffset`, in pieces (1 MiB here), and check for cancellation before each piece.
 4. End each request after about 2 chunks with `finishLoading()`, even if it asked for more. The player asks again from the right place. Otherwise it may wait after a seek forward until an old request reaches the new position; in the seek that did not resume, the old request was streamed for 15 chunks and the player sent no new one.
-5. Right after `seek`, end all open requests the same way. The player cancels them late or not at all.
+5. Right after `seek`, end all open requests the same way. The player cancels them late or not at all. Not those that gave nothing yet: the player may have sent them for the new position already, and it takes an empty answer for the end of the seek, without the picture (#306). Let them go on until their first chunk, and stop them in `didCancel`.
 6. For cancellation use `loadingRequest.isCancelled`. Do not keep identifiers of cancelled requests: a late `didCancel` leaves the address of a finished request behind, a new request at that address is ignored and playback hangs. The prototype had this bug.
 7. Report a damaged or missing chunk to the user interface directly from the loader. `AVPlayerItem.status` and `error` do not show it. Pass an `NSError` from `NSURLErrorDomain` to `finishLoading(with:)`, not a Swift error.
 8. Keep `automaticallyWaitsToMinimizeStalling` on. When it is off, the player pauses once it runs out of data and does not continue by itself.
