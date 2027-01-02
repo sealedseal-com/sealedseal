@@ -171,7 +171,8 @@ public protocol VaultService: Sendable {
     /// Returns one problem for each file that stays where it was; the next call tries it again.
     func takeOverSharedFiles() async throws -> [SharedFileProblem]
     /// Writes the readable content of one file to `target`, which it replaces. A folder is `.itemNotFound`. An existing
-    /// `target` keeps its attributes. After an error or a cancellation no unfinished file stays there.
+    /// `target` keeps its attributes except the dates: they are the original date of the file, when it is known and can be
+    /// stored there. After an error or a cancellation no unfinished file stays there.
     /// `progress` is called on any thread.
     func export(_ id: FileID, to target: URL, progress: @escaping @Sendable (ExportStep) -> Void) async throws
 
