@@ -1,17 +1,22 @@
 #if os(macOS)
 import AppKit
+import SealedSealCore
 import SwiftUI
 
 /// Clicks and drags with the left button on an item. `onDrag` of SwiftUI places the picture by the middle of the item,
 /// which may be far from the pointer, and cannot promise files.
 struct ItemMouse: NSViewRepresentable {
-    let onClick: (_ count: Int) -> Void
+    /// The folder under it that takes drops, see `WindowDrop`.
+    var folder: FileID?
+    /// Gets the release of the button.
+    let onClick: (NSEvent) -> Void
     /// `nil` when the item cannot be dragged.
     let onDrag: () -> ItemsDrag?
 
     func makeNSView(context: Context) -> ItemMouseView { ItemMouseView() }
 
     func updateNSView(_ view: ItemMouseView, context: Context) {
+        view.folder = folder
         view.onClick = onClick
         view.onDrag = onDrag
     }
@@ -21,7 +26,8 @@ struct ItemMouse: NSViewRepresentable {
 class ItemMouseView: NSView {
     private static let dragDistance: CGFloat = 4
 
-    var onClick: (Int) -> Void = { _ in }
+    var folder: FileID?
+    var onClick: (NSEvent) -> Void = { _ in }
     var onDrag: () -> ItemsDrag? = { nil }
 
     override var isFlipped: Bool { true }
@@ -47,7 +53,7 @@ class ItemMouseView: NSView {
         while let event = Self.nextEvent(window) {
             let (start, now) = (press.locationInWindow, event.locationInWindow)
             if event.type == .leftMouseUp {
-                if bounds.contains(convert(now, from: nil)) { onClick(event.clickCount) }
+                if bounds.contains(convert(now, from: nil)) { onClick(event) }
                 return
             }
             if hypot(now.x - start.x, now.y - start.y) >= Self.dragDistance { return startDrag(from: press) }

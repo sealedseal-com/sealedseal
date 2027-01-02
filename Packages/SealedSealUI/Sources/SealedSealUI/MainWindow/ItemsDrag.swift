@@ -34,6 +34,9 @@ final class ItemsDrag: NSObject, Identifiable {
         self.model = model
     }
 
+    /// Whether the item is being dragged now.
+    func isDragging(_ id: FileID) -> Bool { isRunning && ids.contains(id) }
+
     /// The items for the move when they are dropped in the window; `nil` when this drag is over. They then stay in the
     /// vault, whatever another app may still ask for.
     func takeForMove() -> [FileID]? {

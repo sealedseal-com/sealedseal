@@ -435,7 +435,7 @@ import Testing
 }
 
 /// A drag of items of the vault over a window, without the mouse.
-@MainActor private final class Drop: NSObject, @preconcurrency NSDraggingInfo {
+@MainActor final class Drop: NSObject, @preconcurrency NSDraggingInfo {
     let draggingPasteboard = NSPasteboard.withUniqueName()
     let draggingLocation: CGPoint
     let draggingDestinationWindow: NSWindow?
@@ -466,14 +466,17 @@ import Testing
         using block: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void
     ) {}
 
+    /// The system asks the view that lies above the others.
+    private var target: NSView? {
+        guard let content = draggingDestinationWindow?.contentView else { return nil }
+        return Self.targets(in: content).last { $0.bounds.contains($0.convert(draggingLocation, from: nil)) }
+    }
+
+    /// Returns whether something there takes it.
+    func enter() -> Bool { target.map { !$0.draggingEntered(self).isEmpty } ?? false }
+
     func perform() -> Bool {
-        guard let content = draggingDestinationWindow?.contentView else { return false }
-        let targets = Self.targets(in: content).filter {
-            $0.bounds.contains($0.convert(draggingLocation, from: nil))
-        }
-        guard targets.count == 1, let target = targets.first, !target.draggingEntered(self).isEmpty else {
-            return false
-        }
+        guard enter(), let target else { return false }
         return target.prepareForDragOperation(self) && target.performDragOperation(self)
     }
 
