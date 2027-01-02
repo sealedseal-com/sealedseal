@@ -248,6 +248,8 @@ enum ListMetrics {
     static let lineSpacing: CGFloat = 1
     /// The height of a row with columns on the Mac. A status on two lines fits in it.
     static let columnsHeight: CGFloat = 40
+    /// Between the size, the date and the status on iPhone and iPad.
+    static let detailsSpacing: CGFloat = 12
 }
 
 struct ItemRow: View {
@@ -291,6 +293,7 @@ struct ItemRow: View {
         } details: {
             Group {
                 ItemSize(model: model, entry: entry)
+                ItemRowDate(model: model, entry: entry)
                 ItemStatusLabel(model: model, id: entry.id)
             }
             .font(Theme.Fonts.caption)
@@ -337,7 +340,7 @@ struct ItemLines<Mark: View, Picture: View, Name: View, Details: View>: View {
     private var detailsLayout: AnyLayout {
         typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: ListMetrics.lineSpacing))
-            : AnyLayout(HStackLayout(spacing: 12))
+            : AnyLayout(DetailsRow())
     }
 }
 

@@ -213,22 +213,43 @@ struct ProblemMessage: View {
     }
 }
 
-/// What is known about the file.
-private struct FileInfo: View {
+/// What is known about the file, on one line. What does not fit whole is left out: first the date it was added, then the
+/// type and then its own date. The size stays the longest.
+struct FileInfo: View {
+    private struct Parts {
+        var spacing: CGFloat = 20
+        var hasType = true
+        var hasDate = true
+        var hasAdded = true
+    }
+
     let entry: CatalogEntry
 
     private let dateFormat = Date.FormatStyle.dateTime.day().month().year()
     private var size: Int64 { entry.layout?.plaintextLength ?? 0 }
 
     var body: some View {
-        HStack(spacing: 20) {
-            Text(size, format: .byteCount(style: .file))
-            Text(verbatim: (entry.name as NSString).pathExtension.uppercased())
-            Text(.viewers("Added \(entry.createdAt, format: dateFormat)"))
+        ViewThatFits(in: .horizontal) {
+            line(Parts())
+            // Everything fits an ordinary iPhone only closer together.
+            line(Parts(spacing: 12))
+            line(Parts(hasAdded: false))
+            line(Parts(hasType: false, hasAdded: false))
+            line(Parts(hasType: false, hasDate: false, hasAdded: false))
+            Color.clear.frame(width: 0, height: 0)
         }
         .font(Theme.Fonts.caption)
         .foregroundStyle(Theme.Colors.textSecondary)
         .lineLimit(1)
+    }
+
+    private func line(_ parts: Parts) -> some View {
+        HStack(spacing: parts.spacing) {
+            Text(size, format: .byteCount(style: .file))
+            if parts.hasType { Text(verbatim: (entry.name as NSString).pathExtension.uppercased()) }
+            if parts.hasDate, let date = entry.originalDate { Text(.viewers("Date \(date, format: dateFormat)")) }
+            if parts.hasAdded { Text(.viewers("Added \(entry.createdAt, format: dateFormat)")) }
+        }
     }
 }
 
@@ -254,15 +275,7 @@ struct ControlBar<Controls: View>: View {
                 .padding(.vertical, 8)
             } else {
                 HStack(spacing: 12) {
-                    if isTouch {
-                        // The controls of a document leave no room for it on iPhone in landscape.
-                        ViewThatFits(in: .horizontal) {
-                            FileInfo(entry: entry).fixedSize()
-                            Color.clear.frame(width: 0, height: 0)
-                        }
-                    } else {
-                        FileInfo(entry: entry)
-                    }
+                    FileInfo(entry: entry)
                     Spacer(minLength: 0)
                     controls
                 }

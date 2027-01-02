@@ -125,13 +125,17 @@ public actor InMemoryVaultService: VaultService {
 
     /// Adds a file without going through a file on disk.
     @discardableResult
-    public func addFile(named name: String, content: Data, into parent: FileID? = nil) throws -> CatalogEntry {
+    public func addFile(
+        named name: String, content: Data, into parent: FileID? = nil, originalDate: Date? = nil
+    ) throws -> CatalogEntry {
         try checkUnlocked()
         let name = try Self.validatedName(name)
         let kind = CatalogCipher.kind(forFilename: name)
         try checkFolder(parent)
         let layout = ChunkLayout(chunkSize: chunkSize, plaintextLength: Int64(content.count))
-        let entry = insert(name: availableName(for: name, in: parent), kind: kind, layout: layout, parent: parent)
+        var entry = insert(name: availableName(for: name, in: parent), kind: kind, layout: layout, parent: parent)
+        entry.originalDate = originalDate
+        entries[entry.id] = entry
         contents[entry.id] = content
         return entry
     }
