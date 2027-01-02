@@ -52,7 +52,11 @@ struct MainWindowView: View {
                     Theme.Colors.border.frame(height: 1)
                 }
                 ItemsView(model: model, layout: layout, onPrompt: show)
-                    .dropsIntoFolder(currentFolder, of: model, isEnabled: model.canImport)
+                    #if os(macOS)
+                .modifier(WindowDrop(model: model))
+                    #else
+                .dropsIntoFolder(currentFolder, of: model, isEnabled: model.canImport)
+                    #endif
                     .modifier(ResultsAnnouncement(model: model))
                 Theme.Colors.border.frame(height: 1)
                 StatusBar(model: model, onSettings: onSettings)

@@ -108,6 +108,8 @@ public final class VaultBrowser {
     /// The dragged files that wait for the answer of the user before they are written.
     var exportQuestion: ItemsDrag?
     @ObservationIgnored var waitingQuestions: [ItemsDrag] = []
+    /// The folder among the items that `WindowDrop` found under a drag.
+    var folderUnderDrop: FileID?
     /// The last drag from this window.
     @ObservationIgnored var drag: ItemsDrag?
     /// The names of the files dragged since the unlock. Another app may ask for one when another folder is already open.

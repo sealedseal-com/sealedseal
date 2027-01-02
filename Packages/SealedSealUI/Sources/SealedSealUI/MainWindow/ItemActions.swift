@@ -153,13 +153,17 @@ struct ItemInteractions: ViewModifier {
             .contentShape(Rectangle())
             #if os(macOS)
         .overlay {
-            ItemMouse { count in
+            ItemMouse(folder: entry.kind == .folder && !isInTrash ? entry.id : nil) { click in
                 onClick()
-                if model.selectByClick(entry.id, Self.selectionMode, count: count) { open() }
+                let mode = Self.selectionMode(of: click.modifierFlags)
+                if model.selectByClick(entry.id, mode, count: click.clickCount) { open() }
             } onDrag: {
                 model.startDrag(of: targets)
             }
         }
+        // The right button, which `ItemMouse` leaves to the menu, is a tap too. Without this one the gesture around the
+        // items would clear the selection, and the open menu would change to the one for this item only.
+        .onTapGesture(perform: onClick)
             #else
         .onTapGesture {
             onClick()
@@ -167,6 +171,12 @@ struct ItemInteractions: ViewModifier {
         }
             #endif
             .contextMenu {
+                #if os(macOS)
+                // Nothing else tells that the menu is not for the selected items.
+                if !model.selection.isEmpty, !model.selection.contains(entry.id) {
+                    Section { Text(verbatim: entry.name) }
+                }
+                #endif
                 ItemMenu(
                     model: model, entries: targets, isInTrash: isInTrash, onPrompt: onPrompt, anchor: anchor,
                     onSelect: isTouch && !model.isSelecting ? { model.startSelecting(with: entry.id) } : nil)
@@ -181,7 +191,7 @@ struct ItemInteractions: ViewModifier {
         if isInTrash {
             item
         } else if entry.kind == .folder {
-            draggable(item).dropsIntoFolder(entry.id, of: model)
+            draggable(item).dropsIntoFolder(entry.id, of: model, isHighlighted: isUnderDrop)
         } else {
             draggable(item)
         }
@@ -201,6 +211,14 @@ struct ItemInteractions: ViewModifier {
         #endif
     }
 
+    private var isUnderDrop: Bool {
+        #if os(macOS)
+        model.folderUnderDrop == entry.id
+        #else
+        false
+        #endif
+    }
+
     private func tap() {
         if !model.selectByTap(entry.id) { open() }
     }
@@ -210,9 +228,8 @@ struct ItemInteractions: ViewModifier {
     }
 
     #if os(macOS)
-    private static var selectionMode: VaultBrowser.SelectionMode {
-        let flags = NSEvent.modifierFlags
-        return flags.contains(.shift) ? .extend : flags.contains(.command) ? .toggle : .replace
+    private static func selectionMode(of flags: NSEvent.ModifierFlags) -> VaultBrowser.SelectionMode {
+        flags.contains(.shift) ? .extend : flags.contains(.command) ? .toggle : .replace
     }
     #endif
 }
@@ -249,8 +266,19 @@ enum VaultItemsDrag {
 
 extension View {
     /// Files and folders from outside are imported into the folder, items of the vault are moved into it.
-    func dropsIntoFolder(_ folder: FileID?, of model: VaultBrowser, isEnabled: Bool = true) -> some View {
-        modifier(FolderDrop(model: model, folder: folder, isEnabled: isEnabled))
+    /// - Parameter isHighlighted: Something else found that the drag is over it.
+    func dropsIntoFolder(
+        _ folder: FileID?, of model: VaultBrowser, isEnabled: Bool = true, isHighlighted: Bool = false
+    ) -> some View {
+        modifier(FolderDrop(model: model, folder: folder, isEnabled: isEnabled, isHighlighted: isHighlighted))
+    }
+}
+
+struct DropHighlight: View {
+    var body: some View {
+        RoundedRectangle(cornerRadius: Theme.Metrics.smallRadius)
+            .strokeBorder(Theme.Colors.accent, lineWidth: 2)
+            .allowsHitTesting(false)
     }
 }
 
@@ -258,18 +286,13 @@ private struct FolderDrop: ViewModifier {
     let model: VaultBrowser
     let folder: FileID?
     let isEnabled: Bool
+    let isHighlighted: Bool
     @Environment(\.isTouch) private var isTouch
     @State private var isTargeted = false
 
     func body(content: Content) -> some View {
         content
-            .overlay {
-                if isTargeted, isEnabled {
-                    RoundedRectangle(cornerRadius: Theme.Metrics.smallRadius)
-                        .strokeBorder(Theme.Colors.accent, lineWidth: 2)
-                        .allowsHitTesting(false)
-                }
-            }
+            .overlay { if isHighlighted || isTargeted && isEnabled { DropHighlight() } }
             .onDrop(
                 of: isTouch ? [VaultItemsDrag.type] : [VaultItemsDrag.type, .fileURL], isTargeted: $isTargeted,
                 perform: { isEnabled && model.takeDrop($0, into: folder, isTouch: isTouch) })
@@ -282,6 +305,8 @@ extension VaultBrowser {
         #if os(macOS)
         // Own items are always moved, also when the system offers their promised files.
         if let ids = drag?.takeForMove() {
+            // A folder dropped on itself stays where it is, with everything dragged with it.
+            if let folder, ids.contains(folder) { return false }
             Task { await move(ids, into: folder) }
             return true
         }
